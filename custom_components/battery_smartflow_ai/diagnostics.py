@@ -122,6 +122,7 @@ def _multi_system_snapshot(hass: HomeAssistant) -> dict[str, Any]:
                 "group_control_members",
                 "group_control_last_targets",
                 "group_control_handover_pending",
+                "group_control_handover_observation",
                 "group_control_lead_state",
             )
             if isinstance(persisted, dict) and key in persisted

@@ -4177,6 +4177,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await runtime.async_execute_device_command(stop, device_id=device_id)
         self._persist["group_control_last_targets"] = {}
         self._persist.pop("group_control_handover_pending", None)
+        self._persist.pop("group_control_handover_observation", None)
 
     async def _execute_device_command(
         self,
@@ -4203,6 +4204,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     )
                 if group_plan is None:
                     self._persist.pop("group_control_handover_pending", None)
+                    self._persist.pop("group_control_handover_observation", None)
                     previous_members = self._persist.get("group_control_members", ())
                     selected_id = getattr(native_runtime, "selected_device_id", None)
                     if isinstance(previous_members, Sequence) and not isinstance(
@@ -4347,6 +4349,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
                     handover_ids: set[str] = set()
                     waiting_for_handover = False
+                    handover_observation: dict[str, dict[str, Any]] = {}
                     if pending_handover is not None:
                         pending_devices = pending_handover.get("devices", {})
                         if isinstance(pending_devices, Mapping):
@@ -4388,9 +4391,17 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                     flow_observed_after_request
                                     and observed_w <= GROUP_HANDOVER_POWER_TOLERANCE_W
                                 )
+                                setpoints_zero = zero_setpoints_confirmed(str(device_id))
+                                handover_observation[str(device_id)] = {
+                                    "flow_w": observed_w if flow_age_seconds is not None else None,
+                                    "flow_age_seconds": flow_age_seconds,
+                                    "flow_after_request": flow_observed_after_request,
+                                    "flow_still_active": flow_still_active,
+                                    "setpoints_zero": setpoints_zero,
+                                }
                                 if flow_still_active or not (
                                     flow_zero_confirmed
-                                    or zero_setpoints_confirmed(str(device_id))
+                                    or setpoints_zero
                                 ):
                                     waiting_for_handover = True
                         else:
@@ -4402,6 +4413,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                     **previous,
                                     device_id: {"direction": "idle", "power_w": 0.0},
                                 }
+                    self._persist["group_control_handover_observation"] = handover_observation
 
                     if pending_handover is None:
                         reductions: set[str] = set()
@@ -4495,22 +4507,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             )
                             self._persist["group_control_status"] = result.reason
                         else:
-                            current_pending = self._persist.get(
-                                "group_control_handover_pending", {}
-                            )
-                            pending_devices = (
-                                current_pending.get("devices", {})
-                                if isinstance(current_pending, Mapping)
-                                else {}
-                            )
-                            if isinstance(pending_devices, Mapping):
-                                for device_id, member_result in stop_results:
-                                    if member_result.status is CommandExecutionStatus.APPLIED:
-                                        item = pending_devices.get(device_id)
-                                        if isinstance(item, Mapping):
-                                            item["requested_at"] = dt_util.as_utc(
-                                                self._clock.utc_now()
-                                            ).isoformat()
+                            # Keep the original stop-request time across retries.
+                            # Replacing it after every accepted stop write makes
+                            # a zero-flow sample look older than the request.
+                            # Completion still needs fresh zero telemetry.
                             self._persist["group_control_status"] = (
                                 "group_control_handover_waiting_for_zero"
                             )
