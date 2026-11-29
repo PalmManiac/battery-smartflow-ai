@@ -40,6 +40,63 @@ def adapter() -> ZonneplanForecastAdapter:
 
 
 class ZonneplanPriceAdapterTests(unittest.TestCase):
+    def test_trace_counts_usable_and_past_zonneplan_intervals(self):
+        now = datetime(2026, 11, 29, 13, 54, tzinfo=timezone.utc)
+        attributes = {"forecast": [
+            {
+                "start_date": "2026-11-28T12:00:00+01:00",
+                "end_date": "2026-11-28T12:15:00+01:00",
+                "price_tax_included": {"amount": 3301702},
+            },
+            {
+                "start_date": "2026-11-29T14:45:00+01:00",
+                "end_date": "2026-11-29T15:00:00+01:00",
+                "price_tax_included": {"amount": 3861569},
+            },
+        ]}
+        states = {"sensor.zonneplan": SimpleNamespace(attributes=attributes)}
+        trace = {}
+        forecast = read_import_price_forecast(
+            entity_ids=("sensor.zonneplan", "sensor.zonneplan"),
+            state_getter=states.get,
+            now=now,
+            default_timezone=timezone(timedelta(hours=1)),
+            parse_datetime=parse_date,
+            active_currency="EUR",
+            diagnostics=trace,
+        )
+        self.assertEqual(len(forecast.points), 1)
+        self.assertEqual(trace["result"], "forecast_available")
+        self.assertEqual(trace["selected_adapter"], "zonneplan_forecast")
+        self.assertEqual(len(trace["sources"]), 1)
+        self.assertEqual(trace["sources"][0]["forecast_item_count"], 2)
+        self.assertEqual(trace["sources"][0]["past_intervals"], 1)
+        self.assertEqual(trace["sources"][0]["accepted_points"], 1)
+        self.assertNotIn("sensor.zonneplan", str(trace))
+
+    def test_trace_distinguishes_missing_attribute_and_invalid_timestamp(self):
+        states = {
+            "sensor.empty": SimpleNamespace(attributes={}),
+            "sensor.bad": SimpleNamespace(attributes={"forecast": [{
+                "start_date": "not-a-date",
+                "price_tax_included": {"amount": 3301702},
+            }]}),
+        }
+        trace = {}
+        forecast = read_import_price_forecast(
+            entity_ids=states,
+            state_getter=states.get,
+            now=NOW,
+            default_timezone=timezone(timedelta(hours=1)),
+            parse_datetime=parse_date,
+            active_currency="EUR",
+            diagnostics=trace,
+        )
+        self.assertEqual(forecast.points, ())
+        self.assertEqual(trace["result"], "no_usable_forecast")
+        self.assertEqual(trace["sources"][0]["result"], "unsupported_attributes")
+        self.assertEqual(trace["sources"][1]["invalid_timestamps"], 1)
+
     def test_existing_legacy_forecast_source_keeps_priority(self):
         states = {
             "sensor.legacy": SimpleNamespace(attributes={"rates": [{

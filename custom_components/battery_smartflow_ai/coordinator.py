@@ -4870,6 +4870,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             active_currency=self.price_currency.code,
         ).read()
 
+        forecast_trace: dict[str, object] | None = (
+            {} if self._debug_recorder.is_active else None
+        )
         forecast = read_import_price_forecast(
             entity_ids=(self.entities.price_export, self.entities.price_now),
             state_getter=self.hass.states.get,
@@ -4877,7 +4880,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             default_timezone=dt_util.get_default_time_zone(),
             parse_datetime=dt_util.parse_datetime,
             active_currency=self.price_currency.code,
+            diagnostics=forecast_trace,
         )
+        self._import_price_forecast_trace = forecast_trace
 
         return replace(current_price, forecast=forecast)
 
@@ -10250,6 +10255,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 
                 "price_now": price_now,
+                "import_price_forecast_trace": self._import_price_forecast_trace,
                 "feed_in_tariff": float(feed_in_tariff),
                 "feed_in_tariff_source": str(export_market_price.source),
                 "feed_in_tariff_is_dynamic": bool(

@@ -54,6 +54,7 @@ _RAW_VALUE_KEYS = (
 
 _PRICE_KEYS = (
     "price_now",
+    "import_price_forecast_trace",
     "feed_in_tariff",
     "pv_opportunity_price",
     "avg_charge_price",
