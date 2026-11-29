@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import logging
+import math
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -681,6 +682,7 @@ async def async_build_forecast_summary(
     forecast_base_load_w: float = 300.0,
     *,
     clock: Clock | None = None,
+    forecast_by_entry: dict[str, Any] | None = None,
 ) -> ForecastSummary:
     """Prefer HA Energy forecasts and retain legacy sensor compatibility."""
 
@@ -716,6 +718,8 @@ async def async_build_forecast_summary(
                 continue
             if forecast is not None:
                 forecasts.append(forecast)
+                if forecast_by_entry is not None:
+                    forecast_by_entry[entry_id] = forecast
             source_names.append(entry.title)
         return build_energy_forecast_summary(
             forecasts,
@@ -731,3 +735,64 @@ async def async_build_forecast_summary(
             source_name="Home Assistant Energy",
             pv_outlook=PV_OUTLOOK_UNKNOWN,
         )
+
+
+def device_forecast_energy_until(
+    pv_sources: list[dict[str, Any]],
+    forecast_by_entry: dict[str, Any],
+    *,
+    now_local: datetime,
+    deadline: datetime,
+    forecast_base_load_w: float,
+) -> dict[str, float | None]:
+    """Return usable forecast energy per explicitly bound battery system.
+
+    A missing provider leaves the device without a forecast-based block.
+    Unbound sources remain part of the shared forecast only.
+    """
+    bound = [source for source in pv_sources if source.get("device_id")]
+    if not bound:
+        return {}
+    per_source_load_w = max(0.0, forecast_base_load_w) / len(bound)
+    result: dict[str, float | None] = {}
+    for source in bound:
+        device_id = str(source["device_id"])
+        entry_ids = source.get("forecast_entry_ids", ())
+        if not entry_ids or any(entry_id not in forecast_by_entry for entry_id in entry_ids):
+            result[device_id] = None
+            continue
+        intervals = _energy_forecast_intervals(
+            [forecast_by_entry[entry_id] for entry_id in entry_ids]
+        )
+        energy = _energy_window_kwh(
+            intervals, now_local, deadline, per_source_load_w
+        )
+        if result.get(device_id) is not None:
+            result[device_id] = float(result[device_id]) + energy
+        elif device_id not in result:
+            result[device_id] = energy
+    return result
+
+
+def forecast_covers_planned_charge(
+    forecast_kwh: float | None,
+    capacity_kwh: float | None,
+    soc_pct: float | None,
+    target_soc_pct: float | None,
+) -> bool:
+    """Conservatively compare a device's usable PV forecast with its charge need."""
+
+    if any(
+        value is None
+        for value in (forecast_kwh, capacity_kwh, soc_pct, target_soc_pct)
+    ):
+        return False
+    if not all(
+        math.isfinite(float(value))
+        for value in (forecast_kwh, capacity_kwh, soc_pct, target_soc_pct)
+    ):
+        return False
+    if capacity_kwh <= 0 or target_soc_pct <= soc_pct:
+        return False
+    required_kwh = capacity_kwh * (target_soc_pct - soc_pct) / 100.0
+    return forecast_kwh * 0.9 >= required_kwh

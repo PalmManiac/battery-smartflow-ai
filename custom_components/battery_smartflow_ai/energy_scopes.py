@@ -168,6 +168,7 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
             source_forecasts = _string_list(
                 raw_source.get("forecast_entry_ids", ()), label="forecast_entry_ids"
             )
+            device_id = str(raw_source.get("device_id") or "").strip()
             if forecast_ids.intersection(source_forecasts):
                 raise ValueError(
                     "A forecast source may map to only one PV source per EnergyScope"
@@ -175,19 +176,20 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
             forecast_ids.update(source_forecasts)
             pv_ids.add(source_id)
             pv_names.add(normalized_source_name)
-            pv_sources.append(
-                {
-                    "id": source_id,
-                    "name": source_name,
-                    "mode": mode,
-                    "power_entities": power_entities,
-                    "forecast_entry_ids": source_forecasts,
-                    "installed_power_wp": _optional_nonnegative_number(
-                        raw_source.get("installed_power_wp"),
-                        label="installed_power_wp",
-                    ),
-                }
-            )
+            normalized_source = {
+                "id": source_id,
+                "name": source_name,
+                "mode": mode,
+                "power_entities": power_entities,
+                "forecast_entry_ids": source_forecasts,
+                "installed_power_wp": _optional_nonnegative_number(
+                    raw_source.get("installed_power_wp"),
+                    label="installed_power_wp",
+                ),
+            }
+            if device_id:
+                normalized_source["device_id"] = device_id
+            pv_sources.append(normalized_source)
         if set(all_grid_entities).intersection(pv_entities):
             raise ValueError("A sensor may not be assigned as both grid and PV power")
 

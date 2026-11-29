@@ -162,7 +162,11 @@ from .hardware.shelly_3em import (
     Shelly3EMError,
     async_read_shelly_3em_power,
 )
-from .forecast import async_build_forecast_summary
+from .forecast import (
+    async_build_forecast_summary,
+    device_forecast_energy_until,
+    forecast_covers_planned_charge,
+)
 from .learned_planning import (
     LearningSample,
     LearningChargePowerSample,
@@ -618,6 +622,18 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 offgrid_domains_by_device.setdefault(device_id, set()).add(
                     connection["load_domain_id"]
                 )
+        requested_mode = getattr(strategy_intent, "requested_mode", "idle")
+        requested_power = getattr(strategy_intent, "requested_power_w", None)
+        if requested_mode == "output":
+            target = -abs(
+                float(discharge_power_w if requested_power is None else requested_power)
+            )
+        elif requested_mode == "input":
+            target = abs(
+                float(charge_power_w if requested_power is None else requested_power)
+            )
+        else:
+            target = 0.0
         devices = tuple(
             ShadowDevice(
                 device_id=device_id,
@@ -643,28 +659,19 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         and device_id not in has_grid_output
                         else ()
                     )
+                    + (
+                        ("pv_forecast_covers_charge",)
+                        if target > 0
+                        and getattr(strategy_intent, "intent", None) == "planned_charge"
+                        and self._forecast_blocks_planned_ac_charge(device_id, snapshot)
+                        else ()
+                    )
                 ),
             )
             for device_id in members
             if (snapshot := snapshot_by_id.get(device_id)) is not None
         )
 
-        requested_mode = getattr(strategy_intent, "requested_mode", "idle")
-        requested_power = getattr(strategy_intent, "requested_power_w", None)
-        if requested_mode == "output":
-            target = -abs(
-                float(
-                    discharge_power_w
-                    if requested_power is None
-                    else requested_power
-                )
-            )
-        elif requested_mode == "input":
-            target = abs(
-                float(charge_power_w if requested_power is None else requested_power)
-            )
-        else:
-            target = 0.0
         if objective == GROUP_OBJECTIVE_UPS_PRICE_ARBITRAGE:
             if any(device_id not in has_grid_output for device_id in members):
                 return {
@@ -1397,6 +1404,15 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     else float(snapshot_by_id[device_id]["max_discharge_w"])
                 ),
                 circuit_ids=tuple(device_circuits[device_id]),
+                block_reasons=(
+                    ("pv_forecast_covers_charge",)
+                    if target_w > 0
+                    and getattr(strategy_intent, "intent", None) == "planned_charge"
+                    and self._forecast_blocks_planned_ac_charge(
+                        device_id, snapshot_by_id[device_id]
+                    )
+                    else ()
+                ),
             )
             for device_id in members
         )
@@ -1474,6 +1490,46 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
             )
         return ("group_control_active", targets)
+
+    def _forecast_blocks_planned_ac_charge(
+        self, device_id: str, snapshot: Mapping[str, Any]
+    ) -> bool:
+        """Use only a device's own available forecast to defer planned grid charge."""
+
+        forecast = getattr(self, "_device_forecast_charge_kwh", {}).get(device_id)
+        capacity = _to_float(snapshot.get("capacity_kwh"), None)
+        soc = _to_float(snapshot.get("soc_pct"), None)
+        commit = self._get_charge_commit()
+        target = _to_float(
+            commit.target_soc if commit.active else snapshot.get("maximum_soc_pct"),
+            None,
+        )
+        return forecast_covers_planned_charge(forecast, capacity, soc, target)
+
+    def _native_group_pv_power(self) -> tuple[bool, float | None]:
+        """Sum fresh native PV readings for the selected group, without partial totals."""
+
+        runtime = getattr(self, "native_zendure", None)
+        selected_id = getattr(runtime, "selected_device_id", None)
+        config = self.entry.options.get(CONF_BATTERY_GROUPS, {})
+        groups = config.get("groups", {}) if isinstance(config, Mapping) else {}
+        for group in groups.values():
+            members = group.get("members", ()) if isinstance(group, Mapping) else ()
+            if (
+                not isinstance(members, (list, tuple))
+                or selected_id not in members
+                or len(members) < 2
+            ):
+                continue
+            states = runtime.fresh_device_state_map()
+            power = []
+            for member in members:
+                reading = getattr(states.get(member), "pv_power_w", None)
+                if reading is None or not reading.valid:
+                    return True, None
+                power.append(float(reading.value))
+            return True, sum(power)
+        return False, None
 
     def __init__(
         self,
@@ -6593,7 +6649,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # Native Zendure setup can operate without an external PV
                 # entity; use the device telemetry for all PV-based logic.
                 if pv is None:
-                    pv = native_pv
+                    grouped, group_pv = self._native_group_pv_power()
+                    pv = group_pv if grouped else native_pv
 
             if soc is not None and (
                 not math.isfinite(float(soc))
@@ -7012,6 +7069,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 else ()
             )
 
+            forecast_by_entry: dict[str, Any] = {}
             forecast_summary = await async_build_forecast_summary(
                 hass=self.hass,
                 config_entry_ids=self.entities.pv_forecast_config_entries,
@@ -7020,6 +7078,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 installed_pv_wp=self._get_installed_pv_wp(),
                 forecast_base_load_w=float(forecast_base_load_w),
                 clock=self._clock,
+                forecast_by_entry=forecast_by_entry,
             )
 
             additional_battery_charge_w = _to_float(
@@ -7220,6 +7279,24 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 learned_typical_charge_power_w=learned_charge_power,
                 force_active=False,
                 peak_factor=peak_factor,
+            )
+
+            charge_commit = self._get_charge_commit()
+            forecast_deadline = (
+                charge_commit.deadline
+                if charge_commit.active and charge_commit.deadline is not None
+                else learned_charge_plan.planning_deadline
+            )
+            self._device_forecast_charge_kwh = (
+                device_forecast_energy_until(
+                    self._energy_scope.get("pv_sources", []),
+                    forecast_by_entry,
+                    now_local=self._clock.local_now(),
+                    deadline=forecast_deadline,
+                    forecast_base_load_w=float(forecast_base_load_w),
+                )
+                if forecast_deadline is not None
+                else {}
             )
 
             season = self._season_detection(

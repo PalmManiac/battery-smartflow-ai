@@ -1694,12 +1694,17 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 "forecast_entry_ids": user_input.get("forecast_entry_ids", []),
                 "installed_power_wp": user_input.get("installed_power_wp"),
             }
+            if user_input.get("device_id"):
+                source["device_id"] = user_input["device_id"]
             self._draft_energy_scope.setdefault("pv_sources", []).append(source)
             return await self.async_step_energy_scope_pv_sources()
         try:
             forecast_options = await async_energy_forecast_sources(self.hass)
         except Exception:
             forecast_options = []
+        device_options = self._pv_source_device_choices(
+            self._draft_energy_scope.get("group_ids", [])
+        )
         return self.async_show_form(
             step_id="energy_scope_pv_add",
             data_schema=vol.Schema(
@@ -1732,6 +1737,18 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                             multiple=True,
                             mode=selector.SelectSelectorMode.DROPDOWN,
                         )
+                    ),
+                    **(
+                        {
+                            vol.Optional("device_id"): selector.SelectSelector(
+                                selector.SelectSelectorConfig(
+                                    options=device_options,
+                                    mode=selector.SelectSelectorMode.DROPDOWN,
+                                )
+                            )
+                        }
+                        if device_options
+                        else {}
                     ),
                 }
             ),
@@ -2031,19 +2048,29 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_group_wizard_pv_add(self, user_input=None):
         if user_input is not None:
-            self._group_wizard_scope_draft.setdefault("pv_sources", []).append({
+            source = {
                 "id": uuid4().hex,
                 "name": user_input["source_name"],
                 "mode": user_input["source_mode"],
                 "power_entities": user_input.get("power_entities", []),
                 "forecast_entry_ids": user_input.get("forecast_entry_ids", []),
                 "installed_power_wp": user_input.get("installed_power_wp"),
-            })
+            }
+            if user_input.get("device_id"):
+                source["device_id"] = user_input["device_id"]
+            self._group_wizard_scope_draft.setdefault("pv_sources", []).append(source)
             return await self.async_step_group_wizard_pv_sources()
         try:
             forecast_options = await async_energy_forecast_sources(self.hass)
         except Exception:
             forecast_options = []
+        device_options = [
+            choice
+            for choice in self._group_device_choices(
+                include_members=self._group_wizard_draft.get("members", [])
+            )
+            if choice["value"] in self._group_wizard_draft.get("members", [])
+        ]
         return self.async_show_form(step_id="group_wizard_pv_add", data_schema=vol.Schema({
             vol.Required("source_name"): str,
             vol.Required("source_mode", default=PV_SOURCE_AGGREGATE): selector.SelectSelector(
@@ -2052,6 +2079,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             vol.Optional("power_entities", default=[]): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", multiple=True)),
             vol.Optional("installed_power_wp"): selector.NumberSelector(selector.NumberSelectorConfig(min=0, max=100000, step=10, mode=selector.NumberSelectorMode.BOX, unit_of_measurement="Wp")),
             vol.Optional("forecast_entry_ids", default=[]): selector.SelectSelector(selector.SelectSelectorConfig(options=forecast_options, multiple=True, mode=selector.SelectSelectorMode.DROPDOWN)),
+            **({vol.Optional("device_id"): selector.SelectSelector(selector.SelectSelectorConfig(options=device_options, mode=selector.SelectSelectorMode.DROPDOWN))} if device_options else {}),
         }))
 
     async def async_step_group_wizard_pv_remove_select(self, user_input=None):
@@ -2469,6 +2497,20 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
         return [
             {"value": device_id, "label": label}
             for device_id, label in sorted(choices.items(), key=lambda item: item[1].casefold())
+        ]
+
+    def _pv_source_device_choices(self, group_ids):
+        """Offer only systems in the groups assigned to this sensor scope."""
+        groups = self._group_config()["groups"]
+        members = {
+            device_id
+            for group_id in group_ids
+            for device_id in groups.get(group_id, {}).get("members", ())
+        }
+        return [
+            choice
+            for choice in self._group_device_choices(include_members=members)
+            if choice["value"] in members
         ]
 
     def _group_choices(self):

@@ -414,7 +414,20 @@
           "source_mode": "Measurement type",
           "power_entities": "PV power sensors",
           "installed_power_wp": "Installed PV capacity (Wp)",
-          "forecast_entry_ids": "Forecast providers for this PV system"
+          "forecast_entry_ids": "Forecast providers for this PV system",
+          "device_id": "Battery system using this PV forecast (optional)"
+        }
+      },
+      "group_wizard_pv_add": {
+        "title": "Add PV system",
+        "description": "Assign each forecast to the battery system connected to this PV installation. Leave the system empty for a shared forecast.",
+        "data": {
+          "source_name": "PV system name",
+          "source_mode": "Measurement type",
+          "power_entities": "PV power sensors",
+          "installed_power_wp": "Installed PV capacity (Wp)",
+          "forecast_entry_ids": "Forecast providers for this PV system",
+          "device_id": "Battery system using this PV forecast (optional)"
         }
       },
       "energy_scope_pv_remove_select": {

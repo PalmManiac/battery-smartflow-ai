@@ -364,6 +364,7 @@
   "shadow_soc_unavailable": "SoC indisponible",
   "shadow_soc_reserve": "Réserve de SoC atteinte",
   "shadow_soc_maximum": "SoC maximal atteint",
+  "shadow_pv_forecast_covers_charge": "La prévision PV propre couvre la cible de charge",
   "shadow_no_effective_power_limit": "Aucune limite de puissance effective disponible",
   "shadow_electrical_topology_invalid": "Topologie électrique invalide ; proposition bloquée par précaution",
   "shadow_offgrid_output_outside_grid_objective": "La sortie hors réseau n’entre pas dans cet objectif de puissance réseau",

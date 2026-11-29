@@ -18,6 +18,11 @@ from custom_components.battery_smartflow_ai.forecast import (  # noqa: E402
     async_build_forecast_summary,
     async_energy_forecast_sources,
     build_energy_forecast_summary,
+    device_forecast_energy_until,
+    forecast_covers_planned_charge,
+)
+from custom_components.battery_smartflow_ai.energy_scopes import (  # noqa: E402
+    normalize_energy_scope_config,
 )
 
 
@@ -27,6 +32,50 @@ class FixedClock:
 
 
 class EnergyForecastTests(unittest.TestCase):
+    def test_only_sufficient_own_forecast_defers_planned_grid_charge(self):
+        self.assertTrue(forecast_covers_planned_charge(2.0, 4.0, 20.0, 60.0))
+        self.assertFalse(forecast_covers_planned_charge(0.5, 4.0, 20.0, 60.0))
+        self.assertFalse(forecast_covers_planned_charge(None, 4.0, 20.0, 60.0))
+        self.assertFalse(forecast_covers_planned_charge(2.0, None, 20.0, 60.0))
+
+    def test_pv_source_device_binding_survives_scope_normalization(self):
+        source = {
+            "id": "roof", "name": "East roof", "mode": "aggregate",
+            "power_entities": [], "forecast_entry_ids": ["roof_east"],
+            "device_id": "hyper_east",
+        }
+        scope = {
+            "name": "Home", "group_ids": ["home"], "grid_mode": "none",
+            "pv_sources": [source],
+        }
+        normalized = normalize_energy_scope_config({"scopes": {"home": scope}})
+        self.assertEqual(
+            normalized["scopes"]["home"]["pv_sources"][0]["device_id"],
+            "hyper_east",
+        )
+        del source["device_id"]
+        legacy = normalize_energy_scope_config({"scopes": {"home": scope}})
+        self.assertNotIn("device_id", legacy["scopes"]["home"]["pv_sources"][0])
+
+    def test_device_forecast_keeps_roofs_separate_and_missing_data_open(self):
+        now = datetime(2026, 9, 9, 10, tzinfo=timezone.utc)
+        sources = [
+            {"device_id": "east", "forecast_entry_ids": ["roof_east"]},
+            {"device_id": "south", "forecast_entry_ids": ["roof_south"]},
+            {"device_id": "missing", "forecast_entry_ids": ["offline"]},
+            {"forecast_entry_ids": ["shared"]},
+        ]
+        forecasts = {
+            "roof_east": {"wh_hours": {now.isoformat(): 2000}},
+            "roof_south": {"wh_hours": {now.isoformat(): 500}},
+            "shared": {"wh_hours": {now.isoformat(): 9000}},
+        }
+        result = device_forecast_energy_until(
+            sources, forecasts, now_local=now,
+            deadline=now.replace(hour=11), forecast_base_load_w=0,
+        )
+        self.assertEqual(result, {"east": 2.0, "south": 0.5, "missing": None})
+
     def test_remaining_daily_forecast_ignores_elapsed_intervals(self):
         intervals = [
             {"period_start": "2026-09-09T09:00:00+00:00", "pv_estimate": 1.0},
