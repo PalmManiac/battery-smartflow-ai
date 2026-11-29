@@ -1562,7 +1562,14 @@ class NativeZendureRuntime:
                 available_transports=frozenset({control_transport}),
                 native_identities=(control_identity,),
             )
-            final_command = _skip_matching_writes(command, state)
+            final_command = _skip_matching_writes(
+                command,
+                state,
+                local_hyper=(
+                    control_transport is ZendureTransport.LOCAL_MQTT
+                    and active_device.profile_key == "Hyper 2000"
+                ),
+            )
             final_command = replace(
                 final_command,
                 metadata={
@@ -3128,7 +3135,9 @@ def _confirmed_zero_setpoints(
     return True
 
 
-def _skip_matching_writes(command: DeviceCommand, state: Any) -> DeviceCommand:
+def _skip_matching_writes(
+    command: DeviceCommand, state: Any, *, local_hyper: bool = False
+) -> DeviceCommand:
     mode = state.mode
     mode_matches = mode.valid and (
         (command.ac_mode == "input" and str(mode.value) in {"charge", "input"})
@@ -3166,6 +3175,22 @@ def _skip_matching_writes(command: DeviceCommand, state: Any) -> DeviceCommand:
         or stopping_active_discharge
         or stopping_previous_target
     )
+    if (
+        local_hyper
+        and zero_power_command
+        and not force_atomic_idle
+        and input_value.valid
+        and output_value.valid
+        and float(input_value.value) == 0
+        and float(output_value.value) == 0
+        and charge_power.valid
+        and discharge_power.valid
+        and float(charge_power.value) <= 30
+        and float(discharge_power.value) <= 30
+    ):
+        # An idle Hyper with both limits at zero is already safely stopped.
+        # Do not publish another automation stop only to force acMode=output.
+        mode_matches = True
     input_is_inactive = bool(
         float(command.input_limit_w) > 0
         and charge_power.valid
