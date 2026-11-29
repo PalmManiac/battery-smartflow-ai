@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import math
 from typing import Any
 
 
@@ -45,15 +46,15 @@ def cold_wakeup_evidence(state: Any, *, now: datetime) -> bool:
 
 
 def cold_wakeup_command(command: Any) -> bool:
-    """Only a mode switch with zero AC input and output may bypass protection."""
+    """Allow only the bounded experimental 0 W or explicit 50 W wakeup."""
 
     return bool(
         command.reason == "cold_protection_wakeup"
         and command.ac_mode == "input"
-        and command.input_limit_w == 0
+        and command.input_limit_w in (0, 50)
         and command.output_limit_w == 0
         and command.should_write_mode
-        and not command.should_write_input
+        and command.should_write_input == (command.input_limit_w == 50)
         and not command.should_write_output
         and not command.should_write_min_soc
         and not command.should_write_max_soc
@@ -73,4 +74,34 @@ def cold_wakeup_stop_command(command: Any) -> bool:
         and not command.should_write_min_soc
         and not command.should_write_max_soc
         and not command.should_write_offgrid_mode
+    )
+
+
+def cold_wakeup_50w_should_stop(
+    *, ac_input: Any, pv_input: Any, now: datetime,
+    active_seconds: float, enabled: bool,
+) -> bool:
+    """Fail closed if the bounded wakeup uses grid power or loses telemetry."""
+
+    def recent_watts(measured: Any) -> float | None:
+        observed = getattr(measured, "observed_at", None)
+        if not getattr(measured, "valid", False) or observed is None:
+            return None
+        age = (now - observed).total_seconds()
+        if age < 0 or age > MAX_DATA_AGE_SECONDS:
+            return None
+        try:
+            watts = float(measured.value)
+        except (TypeError, ValueError):
+            return None
+        return watts if math.isfinite(watts) else None
+
+    grid_w = recent_watts(ac_input)
+    pv_w = recent_watts(pv_input)
+    return bool(
+        not enabled
+        or grid_w is None
+        or grid_w > 5
+        or active_seconds >= 1800
+        or (active_seconds >= 60 and (pv_w is None or pv_w <= 5))
     )

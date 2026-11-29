@@ -134,7 +134,7 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
             raise TypeError("pv_sources must be a list")
         pv_sources: list[dict[str, Any]] = []
         pv_ids: set[str] = set()
-        pv_names: set[str] = set()
+        pv_names: dict[str, set[str]] = {}
         pv_entities: set[str] = set()
         forecast_ids: set[str] = set()
         for raw_source in raw_pv_sources:
@@ -144,13 +144,16 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
             source_name = str(raw_source.get("name") or "").strip()
             mode = str(raw_source.get("mode") or PV_SOURCE_AGGREGATE).strip().lower()
             normalized_source_name = source_name.casefold()
-            if (
-                not source_id
-                or source_id in pv_ids
-                or not source_name
-                or normalized_source_name in pv_names
+            device_id = str(raw_source.get("device_id") or "").strip()
+            previous_device_ids = pv_names.get(normalized_source_name, set())
+            if not source_id or source_id in pv_ids or not source_name:
+                raise ValueError("invalid_pv_source")
+            if normalized_source_name in pv_names and (
+                not device_id
+                or "" in previous_device_ids
+                or device_id in previous_device_ids
             ):
-                raise ValueError("Each PV source needs a unique ID and a name")
+                raise ValueError("duplicate_pv_source_name")
             if mode not in PV_SOURCE_MODES:
                 raise ValueError(f"Unsupported PV source mode: {mode}")
             power_entities = _string_list(
@@ -168,14 +171,11 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
             source_forecasts = _string_list(
                 raw_source.get("forecast_entry_ids", ()), label="forecast_entry_ids"
             )
-            device_id = str(raw_source.get("device_id") or "").strip()
             if forecast_ids.intersection(source_forecasts):
-                raise ValueError(
-                    "A forecast source may map to only one PV source per EnergyScope"
-                )
+                raise ValueError("duplicate_pv_forecast")
             forecast_ids.update(source_forecasts)
             pv_ids.add(source_id)
-            pv_names.add(normalized_source_name)
+            pv_names.setdefault(normalized_source_name, set()).add(device_id)
             normalized_source = {
                 "id": source_id,
                 "name": source_name,

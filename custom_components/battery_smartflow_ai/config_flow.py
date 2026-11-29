@@ -103,6 +103,7 @@ from .const import (
     SETTING_CELL_VOLTAGE_WARNING,
     SETTING_FULL_CHARGE_MAINTENANCE_ENABLED,
     SETTING_COLD_PROTECTION_WAKEUP_ENABLED,
+    SETTING_COLD_PROTECTION_WAKEUP_50W,
     SETTING_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS,
     SETTING_LEARNED_PLANNING_ENABLED,
 )
@@ -1484,6 +1485,10 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             merged_options[SETTING_COLD_PROTECTION_WAKEUP_ENABLED] = bool(
                 user_input[SETTING_COLD_PROTECTION_WAKEUP_ENABLED]
             )
+        if SETTING_COLD_PROTECTION_WAKEUP_50W in user_input:
+            merged_options[SETTING_COLD_PROTECTION_WAKEUP_50W] = bool(
+                user_input[SETTING_COLD_PROTECTION_WAKEUP_50W]
+            )
         if SETTING_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS in user_input:
             merged_options[SETTING_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS] = int(
                 user_input[SETTING_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS]
@@ -1685,6 +1690,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
         )
 
     async def async_step_energy_scope_pv_add(self, user_input=None):
+        errors = {}
         if user_input is not None:
             source = {
                 "id": uuid4().hex,
@@ -1696,8 +1702,22 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             }
             if user_input.get("device_id"):
                 source["device_id"] = user_input["device_id"]
-            self._draft_energy_scope.setdefault("pv_sources", []).append(source)
-            return await self.async_step_energy_scope_pv_sources()
+            candidates = [*self._draft_energy_scope.get("pv_sources", []), source]
+            try:
+                save_energy_scope(
+                    self._energy_scope_config(),
+                    scope_id=self._active_energy_scope_id,
+                    scope={**self._draft_energy_scope, "pv_sources": candidates},
+                )
+            except (TypeError, ValueError) as err:
+                code = str(err)
+                errors["base"] = code if code in {
+                    "duplicate_pv_source_name", "duplicate_pv_forecast",
+                    "invalid_pv_source",
+                } else "invalid_energy_scope"
+            else:
+                self._draft_energy_scope["pv_sources"] = candidates
+                return await self.async_step_energy_scope_pv_sources()
         try:
             forecast_options = await async_energy_forecast_sources(self.hass)
         except Exception:
@@ -1707,6 +1727,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
         )
         return self.async_show_form(
             step_id="energy_scope_pv_add",
+            errors=errors,
             data_schema=vol.Schema(
                 {
                     vol.Required("source_name"): str,
@@ -2047,6 +2068,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_menu(step_id="group_wizard_pv_sources", menu_options=menu_options)
 
     async def async_step_group_wizard_pv_add(self, user_input=None):
+        errors = {}
         if user_input is not None:
             source = {
                 "id": uuid4().hex,
@@ -2058,8 +2080,22 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             }
             if user_input.get("device_id"):
                 source["device_id"] = user_input["device_id"]
-            self._group_wizard_scope_draft.setdefault("pv_sources", []).append(source)
-            return await self.async_step_group_wizard_pv_sources()
+            candidates = [*self._group_wizard_scope_draft.get("pv_sources", []), source]
+            try:
+                save_energy_scope(
+                    self._energy_scope_config(),
+                    scope_id=self._group_wizard_scope_id,
+                    scope={**self._group_wizard_scope_draft, "pv_sources": candidates},
+                )
+            except (TypeError, ValueError) as err:
+                code = str(err)
+                errors["base"] = code if code in {
+                    "duplicate_pv_source_name", "duplicate_pv_forecast",
+                    "invalid_pv_source",
+                } else "invalid_energy_scope"
+            else:
+                self._group_wizard_scope_draft["pv_sources"] = candidates
+                return await self.async_step_group_wizard_pv_sources()
         try:
             forecast_options = await async_energy_forecast_sources(self.hass)
         except Exception:
@@ -2071,7 +2107,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             )
             if choice["value"] in self._group_wizard_draft.get("members", [])
         ]
-        return self.async_show_form(step_id="group_wizard_pv_add", data_schema=vol.Schema({
+        return self.async_show_form(step_id="group_wizard_pv_add", errors=errors, data_schema=vol.Schema({
             vol.Required("source_name"): str,
             vol.Required("source_mode", default=PV_SOURCE_AGGREGATE): selector.SelectSelector(
                 selector.SelectSelectorConfig(options=[PV_SOURCE_AGGREGATE, PV_SOURCE_COMPONENTS], translation_key="energy_scope_pv_mode", mode=selector.SelectSelectorMode.DROPDOWN)
@@ -2128,11 +2164,15 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 scope=self._group_wizard_scope_draft,
             )
             topology = save_electrical_topology(self._group_wizard_topology)
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError) as err:
+            code = str(err)
             return self.async_show_form(
                 step_id="group_wizard_sensors",
                 data_schema=self._group_wizard_sensor_schema(self._group_wizard_scope_draft),
-                errors={"base": "invalid_energy_scope"},
+                errors={"base": code if code in {
+                    "duplicate_pv_source_name", "duplicate_pv_forecast",
+                    "invalid_pv_source",
+                } else "invalid_energy_scope"},
             )
         options = dict(self.config_entry.options)
         options[CONF_BATTERY_GROUPS] = groups
@@ -3684,6 +3724,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(SETTING_LEARNED_PLANNING_ENABLED): selector.BooleanSelector(),
                 vol.Optional(SETTING_FULL_CHARGE_MAINTENANCE_ENABLED): selector.BooleanSelector(),
                 vol.Optional(SETTING_COLD_PROTECTION_WAKEUP_ENABLED): selector.BooleanSelector(),
+                vol.Optional(SETTING_COLD_PROTECTION_WAKEUP_50W): selector.BooleanSelector(),
                 vol.Optional(SETTING_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=7,
@@ -3722,6 +3763,10 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             ),
             SETTING_COLD_PROTECTION_WAKEUP_ENABLED: preview.get(
                 SETTING_COLD_PROTECTION_WAKEUP_ENABLED,
+                False,
+            ),
+            SETTING_COLD_PROTECTION_WAKEUP_50W: preview.get(
+                SETTING_COLD_PROTECTION_WAKEUP_50W,
                 False,
             ),
             SETTING_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS: preview.get(

@@ -19,7 +19,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .ai_status import map_ai_status
-from .cold_wakeup import cold_wakeup_evidence
+from .cold_wakeup import cold_wakeup_50w_should_stop, cold_wakeup_evidence
 from .soc_plausibility import SocAccountingDecision, evaluate_soc_for_accounting
 from .const import (
     DOMAIN,
@@ -95,6 +95,7 @@ from .const import (
     SETTING_LEARNED_PLANNING_ENABLED,
     SETTING_FULL_CHARGE_MAINTENANCE_ENABLED,
     SETTING_COLD_PROTECTION_WAKEUP_ENABLED,
+    SETTING_COLD_PROTECTION_WAKEUP_50W,
     SETTING_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS,
     DEFAULT_FULL_CHARGE_MAINTENANCE_ENABLED,
     DEFAULT_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS,
@@ -9679,6 +9680,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._persist["manual_standby_stop_applied"] = False
                 cold_wakeup_stop = False
                 active_since_raw = self._persist.get("cold_wakeup_active_since")
+                active_50w = bool(self._persist.get("cold_wakeup_50w_active"))
+                if active_since_raw and native_state is None:
+                    cold_wakeup_stop = True
                 if active_since_raw and native_state is not None:
                     try:
                         active_seconds = (
@@ -9692,14 +9696,27 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     pv_input = native_state.pv_power_w
                     if protected.valid and not protected.value:
                         self._persist["cold_wakeup_active_since"] = None
+                        self._persist["cold_wakeup_50w_active"] = False
                     else:
-                        cold_wakeup_stop = bool(
+                        cold_wakeup_stop = cold_wakeup_stop or bool(
                             (
                                 ai_mode == AI_MODE_MANUAL
                                 and str(manual_action) == MANUAL_STANDBY
                             )
                             or not self.entry.options.get(
                                 SETTING_COLD_PROTECTION_WAKEUP_ENABLED, False
+                            )
+                            or (
+                                active_50w
+                                and cold_wakeup_50w_should_stop(
+                                    ac_input=ac_input,
+                                    pv_input=pv_input,
+                                    now=now,
+                                    active_seconds=active_seconds,
+                                    enabled=bool(self.entry.options.get(
+                                        SETTING_COLD_PROTECTION_WAKEUP_50W, False
+                                    )),
+                                )
                             )
                             or (ac_input.valid and float(ac_input.value) > 150)
                             or (
@@ -9757,13 +9774,16 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         metadata={"command_path": "cold_protection_wakeup_stop"},
                     )
                 elif cold_wakeup_requested:
+                    wakeup_50w = bool(self.entry.options.get(
+                        SETTING_COLD_PROTECTION_WAKEUP_50W, False
+                    ))
                     regulation_device_command = DeviceCommand(
                         ac_mode=ZENDURE_MODE_INPUT,
-                        input_limit_w=0.0,
+                        input_limit_w=50.0 if wakeup_50w else 0.0,
                         output_limit_w=0.0,
                         reason="cold_protection_wakeup",
                         should_write_mode=True,
-                        should_write_input=False,
+                        should_write_input=wakeup_50w,
                         should_write_output=False,
                         metadata={"command_path": "cold_protection_wakeup"},
                     )
@@ -9786,8 +9806,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         and execution_result.status is CommandExecutionStatus.APPLIED
                     ):
                         self._persist["cold_wakeup_active_since"] = now.isoformat()
+                        self._persist["cold_wakeup_50w_active"] = wakeup_50w
                     if cold_wakeup_stop and execution_result.status is CommandExecutionStatus.APPLIED:
                         self._persist["cold_wakeup_active_since"] = None
+                        self._persist["cold_wakeup_50w_active"] = False
                 except DeviceBackendExecutionError as err:
                     # A rejected write does not invalidate measurements already
                     # collected for this update. Keep the coordinator data

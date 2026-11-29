@@ -277,6 +277,9 @@
     },
     "error": {
       "invalid_energy_scope": "L’affectation de capteurs n’a pas pu être enregistrée. Vérifiez le mode de mesure réseau et les éventuelles affectations multiples des sources PV ou de prévision.",
+      "duplicate_pv_source_name": "Ce nom PV est déjà utilisé pour cet appareil. Choisissez un autre appareil ou un nom distinct.",
+      "duplicate_pv_forecast": "Cette source de prévision est déjà attribuée à une autre installation PV. Choisissez une autre source.",
+      "invalid_pv_source": "Saisissez un nom valide pour l'installation PV.",
       "invalid_electrical_topology": "La topologie est incohérente. Vérifiez la phase, le circuit et la zone de charge.",
       "invalid_zensdk_ip": "Saisissez une adresse IPv4 privée de l’appareil Zendure.",
       "zensdk_ip_unsupported": "Ce modèle Zendure ne prend pas en charge la lecture directe par ZenSDK.",
@@ -384,6 +387,7 @@
           "expert_mode_enabled": "Activer le mode expert",
           "full_charge_maintenance_enabled": "Utiliser l’entretien par charge complète",
           "cold_protection_wakeup_enabled": "Réveiller le chauffage en cas de protection contre le froid (test SF2400Pro)",
+          "cold_protection_wakeup_50w": "Autoriser un essai de réveil à 50 W (test SF2400Pro)",
           "full_charge_maintenance_interval_days": "Intervalle recommandé de charge complète",
           "learned_planning_enabled": "Utiliser la planification apprise des fenêtres de charge",
           "native_capacity_override_kwh": "Total capacity for an unknown pack profile (kWh)"
@@ -391,7 +395,8 @@
         "data_description": {
           "expert_mode_enabled": "Active la zone expert avancée pour des fonctions supplémentaires de protection et de diagnostic.",
           "full_charge_maintenance_enabled": "Autorise BSFAI à planifier une charge complète protectrice à un moment favorable. Il ne s’agit pas d’une commande d’étalonnage du BMS.",
-          "cold_protection_wakeup_enabled": "Expérimental : en cas de protection contre le froid confirmée et de prévision PV diurne, demander le mode d’entrée CA avec une limite de 0 W pour réveiller le chauffage. Les autres protections restent actives.",
+          "cold_protection_wakeup_enabled": "Expérimental : en cas de protection contre le froid confirmée et de prévision PV diurne, demander le mode d’entrée CA pour réveiller le chauffage. La limite reste à 0 W sauf si l’option distincte de 50 W est activée. Les autres protections restent actives.",
+          "cold_protection_wakeup_50w": "Option distincte : demander une limite d'entrée CA de 50 W au lieu de 0 W. Le réseau peut fournir de l'énergie ; l'essai s'arrête si une consommation réseau est mesurée. Nécessite l'option de réveil ci-dessus.",
           "full_charge_maintenance_interval_days": "Jours entre les charges complètes confirmées recommandées (7–90).",
           "learned_planning_enabled": "Si activé, Battery SmartFlow AI utilise automatiquement la planification apprise des fenêtres de charge dès que suffisamment de données sont disponibles. Jusque-là, la planification classique reste active. Si désactivé, la planification classique est toujours utilisée.",
           "native_capacity_override_kwh": "Unknown packs only: verified total capacity of all packs in this system. 0 disables the override. Missing measurements still block control."
