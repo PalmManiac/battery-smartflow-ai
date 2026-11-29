@@ -51,6 +51,8 @@ class ZonneplanForecastAdapter:
             diagnostics.update({
                 "parsed_items": 0,
                 "invalid_timestamps": 0,
+                "datetime_inputs": 0,
+                "iso_fallbacks": 0,
                 "invalid_prices": 0,
                 "invalid_intervals": 0,
                 "past_intervals": 0,
@@ -73,8 +75,14 @@ class ZonneplanForecastAdapter:
         for item in raw_items:
             if not isinstance(item, Mapping):
                 continue
-            start = self._date(item.get("start_date"))
-            end = self._date(item.get("end_date")) if item.get("end_date") else None
+            if diagnostics is not None and "start_date_type" not in diagnostics:
+                diagnostics["start_date_type"] = type(item.get("start_date")).__name__
+                diagnostics["end_date_type"] = type(item.get("end_date")).__name__
+            start = self._date(item.get("start_date"), diagnostics)
+            end = (
+                self._date(item.get("end_date"), diagnostics)
+                if item.get("end_date") else None
+            )
             price = item.get("price_tax_included")
             amount = (
                 price.get("amount")
@@ -138,15 +146,31 @@ class ZonneplanForecastAdapter:
             diagnostics["reason"] = "accepted" if points else "no_usable_intervals"
         return MarketPriceForecast(points=tuple(points), timestamp=self.now)
 
-    def _date(self, raw: object) -> datetime | None:
-        if not isinstance(raw, str):
-            return None
-        try:
-            parsed = self.parse_datetime(raw)
-        except (TypeError, ValueError):
-            return None
-        if parsed is None:
+    def _date(
+        self, raw: object, diagnostics: dict[str, object] | None = None
+    ) -> datetime | None:
+        if isinstance(raw, datetime):
+            parsed = raw
+            if diagnostics is not None:
+                diagnostics["datetime_inputs"] += 1
+        elif isinstance(raw, str):
+            value = raw.strip()
+            try:
+                parsed = self.parse_datetime(value)
+            except (TypeError, ValueError):
+                parsed = None
+            if parsed is None:
+                try:
+                    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                except ValueError:
+                    return None
+                if diagnostics is not None:
+                    diagnostics["iso_fallbacks"] += 1
+        else:
             return None
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=self.default_timezone)
-        return parsed.astimezone(self.default_timezone)
+        try:
+            return parsed.astimezone(self.default_timezone)
+        except (OverflowError, ValueError):
+            return None

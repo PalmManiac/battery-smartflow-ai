@@ -40,6 +40,46 @@ def adapter() -> ZonneplanForecastAdapter:
 
 
 class ZonneplanPriceAdapterTests(unittest.TestCase):
+    def test_datetime_forecast_timestamps_are_accepted(self):
+        start = datetime(2026, 11, 28, 12, 0, tzinfo=timezone(timedelta(hours=1)))
+        attributes = {"forecast": [{
+            "start_date": start,
+            "end_date": start + timedelta(minutes=15),
+            "price_tax_included": {"amount": 3322150},
+        }]}
+        trace = {}
+        forecast = adapter().normalize(
+            attributes,
+            direction=MarketPriceDirection.IMPORT,
+            active_currency="EUR",
+            diagnostics=trace,
+        )
+        self.assertEqual(len(forecast.points), 1)
+        self.assertEqual(trace["start_date_type"], "datetime")
+        self.assertEqual(trace["datetime_inputs"], 2)
+        self.assertEqual(trace["invalid_timestamps"], 0)
+
+    def test_iso_parser_fallback_keeps_valid_forecast(self):
+        source = ZonneplanForecastAdapter(
+            now=NOW,
+            default_timezone=timezone(timedelta(hours=1)),
+            parse_datetime=lambda _: None,
+        )
+        trace = {}
+        forecast = source.normalize(
+            {"forecast": [{
+                "start_date": "2026-11-28T12:00:00+01:00",
+                "end_date": "2026-11-28T12:15:00+01:00",
+                "price_tax_included": {"amount": 3322150},
+            }]},
+            direction=MarketPriceDirection.IMPORT,
+            active_currency="EUR",
+            diagnostics=trace,
+        )
+        self.assertEqual(len(forecast.points), 1)
+        self.assertEqual(trace["start_date_type"], "str")
+        self.assertEqual(trace["iso_fallbacks"], 2)
+
     def test_trace_counts_usable_and_past_zonneplan_intervals(self):
         now = datetime(2026, 11, 29, 13, 54, tzinfo=timezone.utc)
         attributes = {"forecast": [
