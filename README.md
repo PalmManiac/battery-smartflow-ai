@@ -247,6 +247,7 @@ Supported price sources include:
 
 * Tibber
 * EPEX
+* Zonneplan quarter-hourly tariff
 * Octopus Energy, including German Forecast API
 
 Without an electricity price, PV- and load-based control still works.
@@ -841,6 +842,7 @@ Unterstützte Preisquellen sind unter anderem:
 
 * Tibber
 * EPEX
+* Zonneplan-Viertelstundentarif
 * Octopus Energy, inklusive deutscher Forecast API
 
 Ohne Strompreis funktioniert PV- und lastbasierte Steuerung weiterhin.

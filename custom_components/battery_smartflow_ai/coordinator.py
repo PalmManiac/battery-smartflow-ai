@@ -285,7 +285,7 @@ from .price_math import comparison_tolerance
 from .market_price import (
     ExportMarketPriceResolver,
     GenericStatePriceSource,
-    LegacyImportForecastAdapter,
+    read_import_price_forecast,
     MarketPrice,
     MarketPriceDirection,
     MarketPriceSourceAdapter,
@@ -1629,11 +1629,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ),
             additional_battery_charge=entry.data.get(CONF_ADDITIONAL_BATTERY_CHARGE_ENTITY),
             additional_battery_discharge=entry.data.get(CONF_ADDITIONAL_BATTERY_DISCHARGE_ENTITY),
-            price_export=(
-                selected_scope.get("export_price_entity")
-                if selected_scope and selected_scope.get("export_price_entity")
-                else entry.data.get(CONF_PRICE_EXPORT_ENTITY)
-            ),
+            # The legacy price-export field contains an import-price forecast.
+            # A scope's export_price_entity is the feed-in tariff instead.
+            price_export=entry.data.get(CONF_PRICE_EXPORT_ENTITY),
             price_now=(
                 selected_scope.get("price_entity")
                 if selected_scope and selected_scope.get("price_entity")
@@ -4872,20 +4870,14 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             active_currency=self.price_currency.code,
         ).read()
 
-        forecast = None
-        if self.entities.price_export:
-            forecast_state = self.hass.states.get(self.entities.price_export)
-            if forecast_state is not None:
-                adapter = LegacyImportForecastAdapter(
-                    now=now,
-                    default_timezone=dt_util.get_default_time_zone(),
-                    parse_datetime=dt_util.parse_datetime,
-                )
-                forecast = adapter.normalize(
-                    forecast_state.attributes or {},
-                    direction=MarketPriceDirection.IMPORT,
-                    active_currency=self.price_currency.code,
-                )
+        forecast = read_import_price_forecast(
+            entity_ids=(self.entities.price_export, self.entities.price_now),
+            state_getter=self.hass.states.get,
+            now=now,
+            default_timezone=dt_util.get_default_time_zone(),
+            parse_datetime=dt_util.parse_datetime,
+            active_currency=self.price_currency.code,
+        )
 
         return replace(current_price, forecast=forecast)
 

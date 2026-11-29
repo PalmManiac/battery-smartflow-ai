@@ -585,6 +585,7 @@ Typische Quellen:
 
 * Tibber
 * EPEX
+* Zonneplan (Viertelstunden-Tarifsensor)
 * Octopus Energy
 * Octopus Energy Forecast API
 * eigene Template-Sensoren
@@ -954,6 +955,8 @@ template:
 ### Preisverlauf
 
 Der Preisverlauf ist optional, aber für Planung und dynamische Preislogik sehr wichtig.
+
+Bei Zonneplan wähle `sensor.zonneplan_current_quarter_hourly_electricity_tariff` als **aktuellen Strompreis** beziehungsweise in der Gruppen-Sensorzuordnung als **Bezugspreis-Sensor**. BSFAI verwendet den Sensorzustand als aktuellen Preis und dessen `forecast`-Einträge automatisch als 15-Minuten-Preisintervalle. Bei der Erstkonfiguration kannst du denselben Sensor zusätzlich als **Preisverlauf** wählen. Es werden die Preise inklusive Steuern verwendet. Wenn die Entitäts-ID bei dir anders lautet, wähle den entsprechenden Zonneplan-Viertelstunden-Tarifsensor.
 
 Er enthält künftige Preiswerte, z. B. für die nächsten Stunden oder den nächsten Tag.
 
