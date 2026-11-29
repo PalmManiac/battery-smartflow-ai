@@ -64,6 +64,15 @@ class LocalMqttPublisher(Protocol):
     ) -> bool: ...
 
 
+def _device_profile_key(bootstrap: ZendureCloudBootstrap, device_id: str) -> str:
+    device = next(
+        (item for item in bootstrap.devices if item.candidate.candidate_id == device_id),
+        None,
+    )
+    matrix = resolve_zendure_device(device.candidate.identity) if device else None
+    return matrix.profile_key if matrix else ""
+
+
 def map_local_mqtt_command(
     authorized: AuthorizedNativeCommand,
     bootstrap: ZendureCloudBootstrap,
@@ -220,10 +229,25 @@ class ZendureLocalMqttCommandAdapter:
             return LocalMqttCommandResult(LocalMqttCommandStatus.REJECTED, str(error))
 
         prepared: list[str] = []
+        hyper_automation = (
+            isinstance(mapped_command, LocalMqttInvocation)
+            and mapped_command.function == "deviceAutomation"
+            and _device_profile_key(self._bootstrap, authorized.device_id)
+            == "Hyper 2000"
+        )
         for property_name, value in mapped_command.expected_properties.items():
+            if hyper_automation and value <= 0:
+                # The automation invocation does not write these inactive
+                # limits as properties; there is no exact echo to verify.
+                continue
+            effect_only = hyper_automation and value > 0
             verification = self._verification.prepare(
                 device_id=authorized.device_id,
-                command_type=property_name,
+                command_type=(
+                    f"deviceAutomation_{property_name}_effect"
+                    if effect_only
+                    else property_name
+                ),
                 target_key=property_name,
                 transport=ZendureTransport.LOCAL_MQTT,
                 requested_value=value,
@@ -290,9 +314,34 @@ class ZendureLocalMqttCommandAdapter:
         retained: bool = False,
     ) -> int:
         confirmed = 0
+        if not retained:
+            for target_key, measured_key, direction in (
+                ("outputLimit", "outputHomePower", "output"),
+                ("inputLimit", "gridInputPower", "input"),
+            ):
+                command = self._verification.active_for(device_id, target_key)
+                if (
+                    command is None
+                    or command.command_type
+                    != f"deviceAutomation_{target_key}_effect"
+                ):
+                    continue
+                try:
+                    power_w = float(properties.get(measured_key))
+                except (TypeError, ValueError):
+                    power_w = 0.0
+                if math.isfinite(power_w) and power_w > 30.0:
+                    if self._verification.observe_effect_without_readback(
+                        command.command_id,
+                        observed_at=observed_at,
+                        reason=f"measured_ac_{direction}_active_setpoint_unverified",
+                    ):
+                        confirmed += 1
         for property_name, raw_value in properties.items():
             active = self._verification.active_for(device_id, property_name)
             if active is None or isinstance(raw_value, bool):
+                continue
+            if active.command_type.startswith("deviceAutomation_"):
                 continue
             try:
                 value = float(raw_value)

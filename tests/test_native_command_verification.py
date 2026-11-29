@@ -42,6 +42,26 @@ def sent(manager, command):
 
 
 class NativeCommandVerificationTests(unittest.TestCase):
+    def test_local_effect_only_expiry_is_not_a_false_readback_failure(self):
+        manager = NativeCommandVerificationManager()
+        command = manager.prepare(
+            device_id="hyper", command_type="deviceAutomation_outputLimit_effect",
+            target_key="outputLimit", transport=ZendureTransport.LOCAL_MQTT,
+            requested_value=456, final_value=456,
+            readback=ReadbackPolicy("outputLimit", 456, 1), prepared_at=NOW,
+        )
+        manager.gate(command.command_id, accepted=True, at=NOW)
+        manager.sent(command.command_id, at=NOW)
+        manager.transport_result(command.command_id, ok=True, at=NOW)
+        self.assertTrue(manager.effect_not_observable_without_readback(
+            command.command_id, observed_at=NOW + timedelta(seconds=15),
+            reason="ac_output_not_observed_setpoint_unverified",
+        ))
+        self.assertEqual(command.status, CommandVerificationStatus.EFFECT_NOT_OBSERVABLE)
+        self.assertEqual(command.effect_status, EffectStatus.NOT_OBSERVABLE)
+        self.assertIsNone(manager.active_for("hyper", "outputLimit"))
+        self.assertEqual(manager.diagnostics()["failures_by_device"], {})
+
     def test_transport_ok_readback_and_effect_are_distinct(self):
         manager = NativeCommandVerificationManager()
         command = prepared(manager)

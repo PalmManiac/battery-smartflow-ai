@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import unittest
+from unittest.mock import patch
 from base64 import b64encode
 from datetime import datetime, timezone
 
@@ -17,6 +18,8 @@ from custom_components.battery_smartflow_ai.core.models import (  # noqa: E402
     ZendureTransport,
 )
 from custom_components.battery_smartflow_ai.native_command_verification import (  # noqa: E402
+    CommandVerificationStatus,
+    EffectStatus,
     NativeCommandVerificationManager,
 )
 from custom_components.battery_smartflow_ai.native_device_command_gate import (  # noqa: E402
@@ -333,7 +336,10 @@ class LocalMqttTests(unittest.IsolatedAsyncioTestCase):
             ),
             data,
         )
-        self.assertEqual(stop_call.arguments[0]["autoModelProgram"], 0)
+        self.assertEqual(
+            stop_call.properties,
+            {"acMode": 2, "inputLimit": 0, "outputLimit": 0},
+        )
 
     async def test_adapter_uses_function_invoke_once(self):
         data = await discovered()
@@ -354,6 +360,95 @@ class LocalMqttTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, LocalMqttCommandStatus.SENT)
         self.assertEqual(len(session.invocations), 1)
         self.assertEqual(session.invocations[0][0:2], ("legacy-product", "legacy-1"))
+
+    async def test_hyper_output_uses_physical_effect_not_output_limit_echo(self):
+        data = await discovered()
+        manager = NativeCommandVerificationManager()
+        adapter = ZendureLocalMqttCommandAdapter(
+            data, FakeSession(None), manager, clock=lambda: NOW
+        )
+        result = adapter.execute(authorized(data, DeviceCommand(
+            "output", output_limit_w=600, should_write_output=True
+        )))
+        output = next(
+            manager.get(command_id) for command_id in result.verification_ids
+            if manager.get(command_id).target_key == "outputLimit"
+        )
+        self.assertEqual(output.command_type, "deviceAutomation_outputLimit_effect")
+        self.assertEqual(
+            output.diagnostics()["verification_basis"],
+            "physical_observation_only",
+        )
+        self.assertIsNone(output.diagnostics()["expected_property"])
+        adapter.observe_properties(
+            device_id=output.device_id,
+            properties={"outputLimit": 0, "outputHomePower": 0},
+            observed_at=NOW.replace(second=1),
+        )
+        self.assertEqual(output.status, CommandVerificationStatus.TRANSPORT_OK)
+        self.assertEqual(manager.diagnostics()["failures_by_device"], {})
+        adapter.observe_properties(
+            device_id=output.device_id,
+            properties={"outputLimit": 0, "outputHomePower": 560},
+            observed_at=NOW.replace(second=2),
+        )
+        self.assertEqual(output.status, CommandVerificationStatus.EFFECT_OBSERVED)
+        self.assertEqual(output.effect_status, EffectStatus.OBSERVED)
+        self.assertIsNone(output.readback_value)
+        self.assertEqual(manager.diagnostics()["failures_by_device"], {})
+
+    async def test_unobserved_hyper_output_expires_without_false_failure(self):
+        data = await discovered()
+        transport = ZendureLocalMqttTransport(
+            data,
+            LocalMqttCredentials("192.168.1.2", 1883, "user", "secret"),
+            session_factory=FakeSession,
+            clock=lambda: NOW,
+        )
+        await transport.async_start()
+        try:
+            with patch(
+                "custom_components.battery_smartflow_ai.hardware.zendure.cloud_mqtt._COMMAND_READBACK_TIMEOUT_SECONDS",
+                0.0,
+            ):
+                result = await transport.async_execute_authorized(
+                    authorized(data, DeviceCommand(
+                        "output", output_limit_w=600, should_write_output=True
+                    ))
+                )
+                await asyncio.sleep(0.05)
+            output = next(
+                command for command in transport._verification.measurements()
+                if command.target_key == "outputLimit"
+            )
+            self.assertEqual(
+                output.status, CommandVerificationStatus.EFFECT_NOT_OBSERVABLE
+            )
+            self.assertFalse(output.failure_counted)
+            self.assertEqual(transport.command_diagnostics["failures_by_device"], {})
+        finally:
+            await transport.async_stop()
+
+    async def test_hyper_input_does_not_verify_synthetic_zero_output(self):
+        data = await discovered()
+        manager = NativeCommandVerificationManager()
+        adapter = ZendureLocalMqttCommandAdapter(
+            data, FakeSession(None), manager, clock=lambda: NOW
+        )
+        result = adapter.execute(authorized(data, DeviceCommand(
+            "input", input_limit_w=500, should_write_input=True
+        )))
+        self.assertEqual(len(result.verification_ids), 1)
+        command = manager.get(result.verification_ids[0])
+        self.assertEqual(command.target_key, "inputLimit")
+        adapter.observe_properties(
+            device_id=command.device_id,
+            properties={"inputLimit": 0, "gridInputPower": 470},
+            observed_at=NOW.replace(second=1),
+        )
+        self.assertEqual(command.status, CommandVerificationStatus.EFFECT_OBSERVED)
+        self.assertIsNone(command.readback_value)
+        self.assertEqual(manager.diagnostics()["failures_by_device"], {})
 
     async def test_hub_input_fails_closed(self):
         data = await discovered("SolarFlow Hub 2000")

@@ -25,8 +25,10 @@ class CommandVerificationStatus(StrEnum):
     READBACK_MISMATCH = "readback_mismatch"
     CONTRADICTORY_RESPONSE = "contradictory_response"
     EFFECT_CONFIRMED = "effect_confirmed"
+    EFFECT_OBSERVED = "effect_observed"
     EFFECT_TIMEOUT = "effect_timeout"
     EFFECT_MISMATCH = "effect_mismatch"
+    EFFECT_NOT_OBSERVABLE = "effect_not_observable"
     SUPERSEDED = "superseded"
     CANCELLED = "cancelled"
 
@@ -36,6 +38,7 @@ class EffectStatus(StrEnum):
     NOT_APPLICABLE = "not_applicable"
     NOT_OBSERVABLE = "not_observable"
     CONFIRMED = "confirmed"
+    OBSERVED = "observed"
     TIMEOUT = "timeout"
     MISMATCH = "mismatch"
 
@@ -92,14 +95,17 @@ class CommandVerification:
             CommandVerificationStatus.READBACK_MISMATCH,
             CommandVerificationStatus.CONTRADICTORY_RESPONSE,
             CommandVerificationStatus.EFFECT_CONFIRMED,
+            CommandVerificationStatus.EFFECT_OBSERVED,
             CommandVerificationStatus.EFFECT_TIMEOUT,
             CommandVerificationStatus.EFFECT_MISMATCH,
+            CommandVerificationStatus.EFFECT_NOT_OBSERVABLE,
             CommandVerificationStatus.SUPERSEDED,
             CommandVerificationStatus.CANCELLED,
         }
 
     def diagnostics(self) -> dict[str, Any]:
         """Expose no metadata, credentials, serial number or payload content."""
+        effect_only = self.command_type.startswith("deviceAutomation_")
         return {
             "command_id": self.command_id,
             "device_id": _public_device_id(self.device_id),
@@ -108,7 +114,10 @@ class CommandVerification:
             "transport": self.transport.value,
             "requested_value": self.requested_value,
             "final_value": self.final_value,
-            "expected_property": self.readback.property_name,
+            "expected_property": None if effect_only else self.readback.property_name,
+            "verification_basis": (
+                "physical_observation_only" if effect_only else "property_readback"
+            ),
             "readback_tolerance": self.readback.tolerance,
             "status": self.status.value,
             "effect_status": self.effect_status.value,
@@ -263,6 +272,46 @@ class NativeCommandVerificationManager:
         command.status = CommandVerificationStatus.READBACK_TIMEOUT
         command.reason = "readback_timeout"
         self._fail(command)
+
+    def observe_effect_without_readback(
+        self, command_id: str, *, observed_at: datetime, reason: str
+    ) -> bool:
+        """Record physical activity without claiming this command caused it."""
+
+        command = self._commands[command_id]
+        observed = _aware(observed_at)
+        if (
+            not command.active
+            or command.sent_at is None
+            or observed <= command.sent_at
+            or command.status is not CommandVerificationStatus.TRANSPORT_OK
+        ):
+            return False
+        command.effect_status = EffectStatus.OBSERVED
+        command.effect_at = observed
+        command.status = CommandVerificationStatus.EFFECT_OBSERVED
+        command.reason = reason
+        self._finish(command)
+        return True
+
+    def effect_not_observable_without_readback(
+        self, command_id: str, *, observed_at: datetime, reason: str
+    ) -> bool:
+        """Close a non-echoing command without counting an invented failure."""
+
+        command = self._commands[command_id]
+        if (
+            not command.active
+            or command.sent_at is None
+            or command.status is not CommandVerificationStatus.TRANSPORT_OK
+        ):
+            return False
+        command.effect_status = EffectStatus.NOT_OBSERVABLE
+        command.effect_at = _aware(observed_at)
+        command.status = CommandVerificationStatus.EFFECT_NOT_OBSERVABLE
+        command.reason = reason
+        self._finish(command)
+        return True
 
     def effect(self, command_id: str, *, status: EffectStatus,
                at: datetime | None = None, reason: str | None = None) -> None:

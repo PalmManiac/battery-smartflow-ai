@@ -43,6 +43,7 @@ from custom_components.battery_smartflow_ai.native_zendure_runtime import (  # n
     NativeZendureRuntime,
     _fresh_native_state,
     _maintenance_pack_conflict,
+    _skip_matching_writes,
 )
 from custom_components.battery_smartflow_ai.hardware.zendure.cloud_mqtt import (
     ConnectionState,  # noqa: E402
@@ -221,6 +222,21 @@ def legacy_runtime(*, current_state=None, control_transport=None):
 
 
 class NativePowerControllerTests(unittest.IsolatedAsyncioTestCase):
+    def test_local_hyper_idle_zero_does_not_republish_stop(self):
+        idle = state(charge_w=0, discharge_w=0)
+        idle.mode = measured(DeviceOperatingMode.IDLE)
+        command = DeviceCommand(
+            "output", input_limit_w=0, output_limit_w=0,
+            should_write_mode=True, should_write_input=True,
+            should_write_output=True,
+        )
+        result = _skip_matching_writes(command, idle, local_hyper=True)
+        self.assertTrue(result.skipped)
+        active = state(charge_w=0, discharge_w=200)
+        active.mode = measured(DeviceOperatingMode.IDLE)
+        result = _skip_matching_writes(command, active, local_hyper=True)
+        self.assertFalse(result.skipped)
+
     def test_entity_overview_is_reused_until_native_update(self):
         target = runtime()
         with patch.object(target, "hardware_overview", wraps=target.hardware_overview) as build:

@@ -435,7 +435,17 @@ class ZendureCloudMqttTransport:
                 and active.command_id == command_id
                 and command.readback_at is None
             ):
-                self._verification.readback_timeout(command_id)
+                if command.command_type in {
+                    "deviceAutomation_outputLimit_effect",
+                    "deviceAutomation_inputLimit_effect",
+                }:
+                    self._verification.effect_not_observable_without_readback(
+                        command_id,
+                        observed_at=self._clock(),
+                        reason="ac_power_not_observed_setpoint_unverified",
+                    )
+                else:
+                    self._verification.readback_timeout(command_id)
         except asyncio.CancelledError:
             raise
 
