@@ -45,14 +45,28 @@ class ZonneplanForecastAdapter:
         *,
         direction: MarketPriceDirection,
         active_currency: str,
+        diagnostics: dict[str, object] | None = None,
     ) -> MarketPriceForecast:
+        if diagnostics is not None:
+            diagnostics.update({
+                "parsed_items": 0,
+                "invalid_timestamps": 0,
+                "invalid_prices": 0,
+                "invalid_intervals": 0,
+                "past_intervals": 0,
+                "accepted_points": 0,
+            })
         if (
             direction is not MarketPriceDirection.IMPORT
             or active_currency.upper() != "EUR"
         ):
+            if diagnostics is not None:
+                diagnostics["reason"] = "unsupported_direction_or_currency"
             return MarketPriceForecast.empty(timestamp=self.now)
         raw_items = attributes.get("forecast")
         if not isinstance(raw_items, (list, tuple)):
+            if diagnostics is not None:
+                diagnostics["reason"] = "forecast_not_sequence"
             return MarketPriceForecast.empty(timestamp=self.now)
 
         candidates: list[tuple[datetime, datetime | None, float]] = []
@@ -68,16 +82,27 @@ class ZonneplanForecastAdapter:
                 else item.get("electricity_price")
             )
             if start is None or (item.get("end_date") and end is None):
+                if diagnostics is not None:
+                    diagnostics["invalid_timestamps"] += 1
                 continue
             if isinstance(amount, bool):
+                if diagnostics is not None:
+                    diagnostics["invalid_prices"] += 1
                 continue
             try:
                 numeric = float(amount)
             except (TypeError, ValueError, OverflowError):
+                if diagnostics is not None:
+                    diagnostics["invalid_prices"] += 1
                 continue
             if not math.isfinite(numeric):
+                if diagnostics is not None:
+                    diagnostics["invalid_prices"] += 1
                 continue
             candidates.append((start, end, numeric / _PRICE_DIVISOR))
+
+        if diagnostics is not None:
+            diagnostics["parsed_items"] = len(candidates)
 
         candidates.sort(key=lambda point: point[0])
         intervals = [
@@ -93,16 +118,24 @@ class ZonneplanForecastAdapter:
         for index, (start, explicit_end, price) in enumerate(candidates):
             next_start = candidates[index + 1][0] if index + 1 < len(candidates) else None
             end = explicit_end or next_start or start + fallback
+            if end <= day_start:
+                if diagnostics is not None:
+                    diagnostics["past_intervals"] += 1
+                continue
             if (
                 end <= start
                 or not _MIN_SLOT <= end - start <= _MAX_SLOT
                 or (next_start is not None and end > next_start)
-                or end <= day_start
                 or (start, end) in seen
             ):
+                if diagnostics is not None:
+                    diagnostics["invalid_intervals"] += 1
                 continue
             seen.add((start, end))
             points.append(MarketPricePoint(start=start, end=end, price=price))
+        if diagnostics is not None:
+            diagnostics["accepted_points"] = len(points)
+            diagnostics["reason"] = "accepted" if points else "no_usable_intervals"
         return MarketPriceForecast(points=tuple(points), timestamp=self.now)
 
     def _date(self, raw: object) -> datetime | None:

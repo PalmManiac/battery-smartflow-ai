@@ -22,6 +22,16 @@ class DebugSampleBuilderTests(unittest.TestCase):
     def setUp(self) -> None:
         self.now = datetime(2026, 8, 12, 12, 0, tzinfo=timezone.utc)
 
+    def test_import_forecast_trace_is_in_price_debug_section(self) -> None:
+        trace = {"result": "no_usable_forecast", "sources": [
+            {"source_index": 0, "forecast_item_count": 232, "point_count": 0}
+        ]}
+        sample = build_debug_sample(
+            timestamp=self.now,
+            details={"price_now": 0.3861569, "import_price_forecast_trace": trace},
+        )
+        self.assertEqual(sample.prices["import_price_forecast_trace"], trace)
+
     def test_groups_existing_diagnostics_without_inventing_missing_values(self) -> None:
         details = {
             "soc": 56.5,
