@@ -564,6 +564,7 @@ Typical sources:
 
 * Tibber
 * EPEX
+* Zonneplan (quarter-hourly tariff sensor)
 * Octopus Energy
 * Octopus Energy Forecast API
 * own template sensors
@@ -928,6 +929,8 @@ template:
 ### Price history
 
 Price history is optional, but very important for planning and dynamic pricing logic.
+
+For Zonneplan, select `sensor.zonneplan_current_quarter_hourly_electricity_tariff` as **Current electricity price**, or as the group's **Import price sensor**. BSFAI reads the sensor state as the current price and its `forecast` attribute automatically as 15-minute price intervals. During initial setup, the same sensor can also be selected as **Price forecast**. BSFAI uses tax-inclusive prices. If your entity ID differs, select the corresponding Zonneplan quarter-hourly tariff sensor.
 
 It contains future price values, e.g. B. for the next few hours or the next day.
 
