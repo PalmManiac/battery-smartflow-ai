@@ -169,12 +169,12 @@ class Rc6NightPlanningRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(requested, 758.52, places=2)
         self.assertLessEqual(requested, 800.0)
 
-    def test_joe_trace_ignores_need_below_one_soc_step(self) -> None:
+    def test_joe_trace_ignores_need_below_two_soc_steps(self) -> None:
         minimum = minimum_actionable_charge_energy_kwh(5.32)
 
-        self.assertAlmostEqual(minimum, 0.0532)
+        self.assertAlmostEqual(minimum, 0.1064)
         self.assertLess(0.026, minimum)
-        for recalculated_need in (0.001, 0.002, 0.01, 0.026):
+        for recalculated_need in (0.001, 0.002, 0.01, 0.026, 0.079):
             with self.subTest(recalculated_need=recalculated_need):
                 self.assertEqual(
                     actionable_required_charge_energy_kwh(
@@ -198,6 +198,72 @@ class Rc6NightPlanningRegressionTests(unittest.TestCase):
             minimum_actionable_charge_energy_kwh(1.92),
             0.05,
         )
+
+    def test_joe_poor_forecast_without_pv_credit_does_not_start_ac_charge(self) -> None:
+        now = datetime(2026, 11, 28, 15, 10, tzinfo=timezone.utc)
+        points = tuple(
+            MarketPricePoint(
+                start=now + timedelta(minutes=15 * index),
+                end=now + timedelta(minutes=15 * (index + 1)),
+                price=0.4063,
+            )
+            for index in range(16)
+        )
+        market = MarketPrice(
+            direction=MarketPriceDirection.IMPORT,
+            current_price=0.4063,
+            currency="EUR",
+            unit="EUR/kWh",
+            timestamp=now,
+            source="test.joe_trace",
+            validity=MarketPriceValidity.VALID,
+            is_dynamic=True,
+            is_fallback=False,
+            forecast=MarketPriceForecast(points=points, timestamp=now),
+        )
+        model = LearnedSlotModel(
+            history_days=14,
+            usable_days=14,
+            night_window_days=14,
+            morning_window_days=14,
+            evening_window_days=13,
+            data_coverage=0.977,
+        )
+        readiness = LearningReadiness(
+            status="ready",
+            history_days=14,
+            usable_days=14,
+            night_window_days=14,
+            morning_window_days=14,
+            evening_window_days=13,
+            data_coverage=0.977,
+        )
+        module = "custom_components.battery_smartflow_ai.learned_planning"
+        with (
+            patch(f"{module}.expected_consumption_until", return_value=2.538),
+            patch(f"{module}.available_battery_energy_kwh", return_value=3.221),
+            patch(f"{module}.reserve_margin_kwh", return_value=0.381),
+            patch(f"{module}.forecast_adjustment_kwh", return_value=0.381),
+            patch(f"{module}.forecast_pv_credit_until", return_value=0.0),
+        ):
+            plan = build_learned_charge_plan(
+                model=model,
+                readiness=readiness,
+                now=now,
+                market_price=market,
+                forecast=ForecastSummary(pv_outlook="poor"),
+                total_battery_capacity_kwh=5.32,
+                current_soc=71.0,
+                soc_min=10.0,
+                soc_max=100.0,
+                profile_charge_limit_w=2200.0,
+                current_effective_charge_cap_w=2200.0,
+            )
+
+        self.assertEqual(plan.forecast_adjustment_kwh, 0.0)
+        self.assertEqual(plan.required_charge_energy_kwh, 0.0)
+        self.assertEqual(plan.mode, "ready")
+        self.assertEqual(plan.requested_charge_power_w, 0.0)
 
     def test_joe_trace_does_not_build_a_new_micro_charge_window(self) -> None:
         now = datetime(2026, 9, 1, 1, 0, tzinfo=timezone.utc)
@@ -278,7 +344,8 @@ class Rc6NightPlanningRegressionTests(unittest.TestCase):
                 learned_typical_charge_power_w=2000.0,
             )
 
-        self.assertAlmostEqual(plan.raw_required_charge_energy_kwh, 0.026)
+        self.assertAlmostEqual(plan.raw_required_charge_energy_kwh, -0.124)
+        self.assertEqual(plan.forecast_adjustment_kwh, 0.0)
         self.assertEqual(plan.required_charge_energy_kwh, 0.0)
         self.assertEqual(plan.mode, "ready")
         self.assertEqual(plan.requested_charge_power_w, 0.0)

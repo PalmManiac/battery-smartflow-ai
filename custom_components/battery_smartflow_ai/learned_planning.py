@@ -59,7 +59,7 @@ DEFAULT_FALLBACK_CHARGE_POWER_W = 1200.0
 DEFAULT_PLANNING_CHARGE_EFFICIENCY = 0.90
 MIN_EFFECTIVE_CHARGE_POWER_W = 100.0
 MIN_ACTIONABLE_CHARGE_ENERGY_KWH = 0.05
-MIN_ACTIONABLE_CHARGE_SOC_PERCENT = 1.0
+MIN_ACTIONABLE_CHARGE_SOC_PERCENT = 2.0
 
 MIN_LEARNED_CHARGE_POWER_SAMPLE_W = 300.0
 MIN_LEARNED_CHARGE_POWER_SAMPLES = 4
@@ -684,16 +684,16 @@ def minimum_actionable_charge_energy_kwh(
     """Return the smallest learned charge need worth a new binding.
 
     A learned plan cannot control less than one 100 W / 30 minute effective
-    window reliably, and many battery SoC sensors expose whole percentages.
-    Starting a new binding below both practical resolutions turns a few Wh of
-    recalculated need into a much larger charge pulse.
+    window reliably. With whole-percent SoC readings and delayed device
+    response, a target below two SoC steps can cause a larger charge pulse
+    than the calculated energy need.
     """
 
-    one_soc_step_kwh = max(
+    minimum_soc_energy_kwh = max(
         0.0,
         float(total_battery_capacity_kwh or 0.0),
     ) * (MIN_ACTIONABLE_CHARGE_SOC_PERCENT / 100.0)
-    return max(MIN_ACTIONABLE_CHARGE_ENERGY_KWH, one_soc_step_kwh)
+    return max(MIN_ACTIONABLE_CHARGE_ENERGY_KWH, minimum_soc_energy_kwh)
 
 
 def actionable_required_charge_energy_kwh(
@@ -1215,11 +1215,17 @@ def build_learned_charge_plan(
     )
 
     reserve_kwh = reserve_margin_kwh(expected_kwh)
-    forecast_kwh = forecast_adjustment_kwh(expected_kwh, forecast)
     forecast_credit_kwh = forecast_pv_credit_until(
         forecast=forecast,
         now=now,
         deadline=deadline,
+    )
+    # Forecast uncertainty can only discount PV energy actually credited
+    # before this deadline. If no future PV was counted, a poor forecast must
+    # not add a second reserve on top of the consumption reserve.
+    forecast_kwh = min(
+        forecast_adjustment_kwh(expected_kwh, forecast),
+        forecast_credit_kwh,
     )
 
     raw_required_kwh, required_kwh = compute_required_charge_energy_kwh(
