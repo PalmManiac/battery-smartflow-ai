@@ -9,6 +9,7 @@ from support import bootstrap
 bootstrap()
 
 from custom_components.battery_smartflow_ai.cold_wakeup import (  # noqa: E402
+    cold_wakeup_50w_should_stop,
     cold_wakeup_command,
     cold_wakeup_evidence,
     cold_wakeup_stop_command,
@@ -64,6 +65,19 @@ def wake_command():
 
 
 class ColdWakeupTests(unittest.TestCase):
+    def test_50w_attempt_stops_on_grid_draw_or_missing_pv(self):
+        from datetime import timedelta
+
+        args = {"ac_input": measured(0), "pv_input": measured(100),
+                "now": NOW, "active_seconds": 120, "enabled": True}
+        self.assertFalse(cold_wakeup_50w_should_stop(**args))
+        self.assertTrue(cold_wakeup_50w_should_stop(**{**args, "ac_input": measured(6)}))
+        self.assertTrue(cold_wakeup_50w_should_stop(**{**args, "pv_input": measured(0)}))
+        self.assertTrue(cold_wakeup_50w_should_stop(**{**args, "now": NOW + timedelta(seconds=31)}))
+        self.assertTrue(cold_wakeup_50w_should_stop(**{**args, "enabled": False}))
+        self.assertTrue(cold_wakeup_50w_should_stop(**{**args, "active_seconds": 1800}))
+        self.assertFalse(cold_wakeup_50w_should_stop(**{**args, "pv_input": measured(0), "active_seconds": 30}))
+
     def test_requires_fresh_cold_protection_evidence(self):
         state = cold_state()
         self.assertTrue(cold_wakeup_evidence(state, now=NOW))
@@ -74,6 +88,12 @@ class ColdWakeupTests(unittest.TestCase):
 
     def test_only_zero_power_mode_write_qualifies(self):
         self.assertTrue(cold_wakeup_command(wake_command()))
+        bounded = wake_command()
+        bounded.input_limit_w = 50
+        bounded.should_write_input = True
+        self.assertTrue(cold_wakeup_command(bounded))
+        bounded.input_limit_w = 51
+        self.assertFalse(cold_wakeup_command(bounded))
         active_charge = wake_command()
         active_charge.input_limit_w = 120
         self.assertFalse(cold_wakeup_command(active_charge))
@@ -111,6 +131,13 @@ class ColdWakeupTests(unittest.TestCase):
             NativeCommandRequest("cold-device", transport, wake_command()), context
         )
         self.assertTrue(result.accepted, result.reasons)
+        bounded = wake_command()
+        bounded.input_limit_w = 50
+        bounded.should_write_input = True
+        bounded_result = gate.evaluate(
+            NativeCommandRequest("cold-device", transport, bounded), context
+        )
+        self.assertTrue(bounded_result.accepted, bounded_result.reasons)
         normal_charge = wake_command()
         normal_charge.input_limit_w = 120
         blocked = gate.evaluate(

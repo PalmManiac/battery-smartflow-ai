@@ -57,6 +57,27 @@ class EnergyForecastTests(unittest.TestCase):
         legacy = normalize_energy_scope_config({"scopes": {"home": scope}})
         self.assertNotIn("device_id", legacy["scopes"]["home"]["pv_sources"][0])
 
+    def test_identically_named_device_sources_stay_separate(self):
+        sources = [
+            {"id": "east", "name": "Hyper 2000", "mode": "aggregate",
+             "power_entities": [], "forecast_entry_ids": ["east_forecast"],
+             "device_id": "hyper_east"},
+            {"id": "south", "name": "Hyper 2000", "mode": "aggregate",
+             "power_entities": [], "forecast_entry_ids": ["south_forecast"],
+             "device_id": "hyper_south"},
+        ]
+        scope = {"name": "Home", "group_ids": ["home"],
+                 "grid_mode": "none", "pv_sources": sources}
+        config = {"scopes": {"home": scope}}
+        self.assertEqual(len(normalize_energy_scope_config(config)["scopes"]["home"]["pv_sources"]), 2)
+        sources[1]["forecast_entry_ids"] = ["east_forecast"]
+        with self.assertRaisesRegex(ValueError, "duplicate_pv_forecast"):
+            normalize_energy_scope_config(config)
+        sources[1]["forecast_entry_ids"] = ["south_forecast"]
+        sources[1]["device_id"] = "hyper_east"
+        with self.assertRaisesRegex(ValueError, "duplicate_pv_source_name"):
+            normalize_energy_scope_config(config)
+
     def test_device_forecast_keeps_roofs_separate_and_missing_data_open(self):
         now = datetime(2026, 9, 9, 10, tzinfo=timezone.utc)
         sources = [
