@@ -3,20 +3,25 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from support import bootstrap
 
-
 bootstrap()
 
-from custom_components.battery_smartflow_ai.debug_exporter import DEBUG_DIRECTORY  # noqa: E402
-from custom_components.battery_smartflow_ai.diagnostics import _load_latest_package  # noqa: E402
+from custom_components.battery_smartflow_ai.const import DOMAIN
+from custom_components.battery_smartflow_ai.debug_exporter import DEBUG_DIRECTORY
+from custom_components.battery_smartflow_ai.diagnostics import (
+    _load_latest_package,
+    async_get_config_entry_diagnostics,
+)
 
 
-class DebugDiagnosticsTests(unittest.TestCase):
+class DebugDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.tempdir = tempfile.TemporaryDirectory()
         self.addCleanup(self.tempdir.cleanup)
@@ -49,6 +54,58 @@ class DebugDiagnosticsTests(unittest.TestCase):
         )
 
         self.assertEqual(result["status"], "debug_package_unavailable")
+
+    async def _download_with_both_captures(self, *, debug_path: str | None):
+        native_path = self.directory / "zendure_initial_sync_old.json"
+        native_path.write_text(
+            json.dumps({"meta": {"schema": "battery_smartflow_ai.zendure_initial_sync"}}),
+            encoding="utf-8",
+        )
+        native = SimpleNamespace(
+            capture_path=str(native_path), diagnostic_data=lambda: {"status": "ready"}
+        )
+        coordinator = SimpleNamespace(
+            native_zendure=native,
+            debug_last_package_path=debug_path,
+            _full_charge_maintenance=None,
+        )
+
+        async def run_in_executor(job):
+            return job()
+
+        hass = SimpleNamespace(
+            data={DOMAIN: {"entry": coordinator}},
+            config=SimpleNamespace(config_dir=str(self.config_directory)),
+            async_add_executor_job=run_in_executor,
+        )
+        with patch(
+            "custom_components.battery_smartflow_ai.diagnostics._multi_system_snapshot",
+            return_value={},
+        ):
+            return await async_get_config_entry_diagnostics(
+                hass, SimpleNamespace(entry_id="entry")
+            )
+
+    async def test_download_prefers_completed_debug_recording(self) -> None:
+        debug_path = self.directory / "bsfai_debug_new.json"
+        debug_path.write_text(
+            json.dumps({"meta": {"schema": "battery_smartflow_ai.debug"}}),
+            encoding="utf-8",
+        )
+
+        result = await self._download_with_both_captures(debug_path=str(debug_path))
+
+        self.assertEqual(result["package"]["meta"]["schema"], "battery_smartflow_ai.debug")
+        self.assertNotIn("native_zendure", result)
+
+    async def test_download_falls_back_to_native_capture(self) -> None:
+        result = await self._download_with_both_captures(debug_path=None)
+
+        self.assertEqual(
+            result["package"]["meta"]["schema"],
+            "battery_smartflow_ai.zendure_initial_sync",
+        )
+        self.assertEqual(result["native_zendure"], {"status": "ready"})
 
 
 if __name__ == "__main__":
