@@ -4580,6 +4580,19 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             }
                             for device_id in target_commands
                         }
+                        # The next strategy cycle must start from the power
+                        # actually allocated to the group. The strategy's own
+                        # previous decision can already be near zero while the
+                        # regulated members are still discharging after a load
+                        # drop; using it would abruptly idle every member.
+                        self._persist["prev_discharge_w"] = (
+                            sum(
+                                abs(signed_targets[device_id])
+                                for device_id in target_commands
+                            )
+                            if direction == "discharge"
+                            else 0.0
+                        )
                         applied = any(
                             member_result.status is CommandExecutionStatus.APPLIED
                             for _, member_result in results
