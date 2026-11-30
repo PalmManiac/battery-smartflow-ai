@@ -177,7 +177,8 @@ async def async_get_config_entry_diagnostics(
     debug_path = (
         coordinator.debug_last_package_path if coordinator is not None else None
     )
-    path = native_path or debug_path
+    # Prefer the completed BSFAI recording over an older native initial sync.
+    path = debug_path or native_path
     if not path:
         return {
             "status": "debug_package_unavailable",
@@ -195,7 +196,7 @@ async def async_get_config_entry_diagnostics(
             config_directory=hass.config.config_dir,
         )
     )
-    if native_path:
+    if not debug_path:
         return {
             "native_zendure": native.diagnostic_data(),
             "full_charge_maintenance": maintenance_data,
