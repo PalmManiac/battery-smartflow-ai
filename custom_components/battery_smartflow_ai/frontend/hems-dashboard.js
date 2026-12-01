@@ -424,6 +424,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     if (configuredKey) return String(configuredKey);
     return [
       "native_zendure_status",
+      "native_zendure_bootstrap_source",
       "native_zendure_control",
       "native_zendure_watchdog",
       "forecast_status",
@@ -437,6 +438,11 @@ class BatterySmartFlowDashboard extends HTMLElement {
       .toLowerCase()
       .split(/[-_]/)[0];
     const translations = {
+      native_zendure_bootstrap_source: {
+        unknown: {de: "Noch nicht gestartet", en: "Not started", fr: "Pas encore démarré", nl: "Nog niet gestart"},
+        cloud: {de: "Cloud beim Start verwendet", en: "Cloud used at startup", fr: "Cloud utilisée au démarrage", nl: "Cloud gebruikt bij opstarten"},
+        local_verified: {de: "Ohne Cloud gestartet", en: "Started without Cloud", fr: "Démarré sans Cloud", nl: "Gestart zonder Cloud"},
+      },
       forecast_status: {
         not_configured: {de: "Nicht konfiguriert", en: "Not configured", fr: "Non configuré", nl: "Niet geconfigureerd"},
         unavailable: {de: "Keine Prognosedaten verfügbar", en: "Forecast data unavailable", fr: "Prévisions indisponibles", nl: "Prognosegegevens niet beschikbaar"},

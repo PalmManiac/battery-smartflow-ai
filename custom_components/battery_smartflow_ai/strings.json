@@ -731,6 +731,7 @@
       "grid_phase_a_power": {"name": "Shelly grid phase A power"},
       "grid_phase_b_power": {"name": "Shelly grid phase B power"},
       "grid_phase_c_power": {"name": "Shelly grid phase C power"},
+      "native_zendure_bootstrap_source": {"name": "Zendure startup source", "state": {"unknown": "Not started", "cloud": "Cloud used at startup", "local_verified": "Started without Cloud"}},
       "native_zendure_status": {"name": "Native Zendure test status", "state": {"disabled": "Not configured", "discovering": "Discovering devices", "connecting": "Connecting", "capturing": "Capturing initial data", "observing": "Observation active", "error": "Error"}},
       "native_zendure_control": {"name": "Native Zendure control", "state": {"disabled_zha_active": "Disabled", "native_transport_not_ready": "No data", "native_local_handover_cloud_active": "Cloud", "native_cloud_mqtt_active": "Cloud", "native_zensdk_active": "ZenSDK", "native_local_mqtt_active": "Local", "native_local_unsupported": "Not supported"}},
       "native_zendure_device_count": {"name": "Native Zendure devices found"},

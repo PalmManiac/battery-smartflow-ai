@@ -297,6 +297,42 @@ async def _async_setup_entry_once(hass: HomeAssistant, entry: ConfigEntry) -> bo
     else:
         from .native_zendure_runtime import NativeZendureRuntime
 
+        def remember_local_identities(bootstrap, confirmed: frozenset[str]) -> None:
+            """Persist only LAN-confirmed ZenSDK identities for offline restart."""
+
+            options = dict(entry.options)
+            setup_map = options.get(CONF_NATIVE_ZENDURE_DEVICE_SETUPS, {})
+            if not isinstance(setup_map, dict):
+                return
+            records = setup_map.get("devices", {})
+            if not isinstance(records, dict):
+                return
+            updated_records = dict(records)
+            changed = False
+            for device in bootstrap.devices:
+                candidate_id = device.candidate.candidate_id
+                if candidate_id not in confirmed:
+                    continue
+                record = records.get(candidate_id)
+                if not isinstance(record, dict) or record.get("transport") != "zensdk":
+                    continue
+                identity = device.candidate.identity
+                if not identity.serial_number or not identity.product_model:
+                    continue
+                updated = dict(record)
+                updated["serial_number"] = identity.serial_number
+                updated["model"] = identity.product_model
+                if identity.product_id:
+                    updated["product_id"] = identity.product_id
+                if updated != record:
+                    updated_records[candidate_id] = updated
+                    changed = True
+            if changed:
+                options[CONF_NATIVE_ZENDURE_DEVICE_SETUPS] = {
+                    **setup_map, "devices": updated_records,
+                }
+                hass.config_entries.async_update_entry(entry, options=options)
+
         migration = entry.data.get("v5_migration", {})
         migration_bound_device = (
             migration.get("native_candidate_id")
@@ -333,6 +369,7 @@ async def _async_setup_entry_once(hass: HomeAssistant, entry: ConfigEntry) -> bo
                 CONF_NATIVE_ZENDURE_LOCAL_MQTT_PASSWORD, ""
             ),
             notify=coordinator.async_update_listeners,
+            remember_local_identities=remember_local_identities,
         )
     load_training = getattr(coordinator, "async_load_regulation_training", None)
     if callable(load_training):

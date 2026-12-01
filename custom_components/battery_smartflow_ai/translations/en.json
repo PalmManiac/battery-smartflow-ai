@@ -662,6 +662,7 @@
       "grid_phase_a_power": {"name": "Shelly grid phase A power"},
       "grid_phase_b_power": {"name": "Shelly grid phase B power"},
       "grid_phase_c_power": {"name": "Shelly grid phase C power"},
+      "native_zendure_bootstrap_source": {"name": "Zendure startup source", "state": {"unknown": "Not started", "cloud": "Cloud used at startup", "local_verified": "Started without Cloud"}},
       "native_zendure_status": {
         "name": "Native Zendure test status",
         "state": {

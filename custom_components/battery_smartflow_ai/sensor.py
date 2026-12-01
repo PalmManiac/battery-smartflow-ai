@@ -1887,6 +1887,7 @@ SHELLY_PRO_3EM_PHASE_SENSORS = (
 NATIVE_ZENDURE_SENSOR_KEYS = frozenset(
     {
         "native_zendure_status",
+        "native_zendure_bootstrap_source",
         "native_zendure_control",
         "native_zendure_device_count",
         "native_zendure_message_count",
@@ -1898,6 +1899,15 @@ NATIVE_ZENDURE_SENSOR_KEYS = frozenset(
 )
 
 SENSORS += (
+    ZendureSensorEntityDescription(
+        key="native_zendure_bootstrap_source",
+        translation_key="native_zendure_bootstrap_source",
+        runtime_key="native_zendure_bootstrap_source",
+        device_class=SensorDeviceClass.ENUM,
+        options=["unknown", "cloud", "local_verified"],
+        icon="mdi:lan-connect",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
     ZendureSensorEntityDescription(
         key="native_zendure_status",
         translation_key="native_zendure_status",
