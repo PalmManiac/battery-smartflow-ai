@@ -36,6 +36,8 @@ class CommandEffectivenessConfig:
     mismatch_confirm_cycles: int = 3
     retry_cooldown_s: float = 60.0
     max_retries: int = 3
+    input_underperformance_fraction: float = 0.5
+    input_underperformance_min_gap_w: float = 300.0
 
 
 @dataclass
@@ -74,6 +76,7 @@ def evaluate_command_effectiveness(
     active_command_write_pending: bool,
     previous: CommandEffectivenessState,
     config: CommandEffectivenessConfig | None = None,
+    check_input_underperformance: bool = False,
 ) -> CommandEffectivenessResult:
     """Detect a lost active command without creating an unbounded write loop.
 
@@ -150,6 +153,30 @@ def evaluate_command_effectiveness(
         )
 
     if measured_w > cfg.active_power_threshold_w:
+        if (
+            direction == "input"
+            and check_input_underperformance
+            and measured_w < target_w * cfg.input_underperformance_fraction
+            and target_w - measured_w >= cfg.input_underperformance_min_gap_w
+        ):
+            state.mismatch_cycles = min(
+                max(1, int(cfg.mismatch_confirm_cycles)),
+                state.mismatch_cycles + 1,
+            )
+            # The command is active, so native command verification can still
+            # finish. Record a persistent shortfall without retrying a setpoint
+            # that the device may have reduced internally.
+            return _result(
+                state=state,
+                status="effective",
+                reason=(
+                    "measured_input_below_target"
+                    if state.mismatch_cycles >= cfg.mismatch_confirm_cycles
+                    else "measured_power_active"
+                ),
+                target_w=target_w,
+                measured_w=measured_w,
+            )
         state.mismatch_cycles = 0
         state.retry_count = 0
         state.last_retry_at = None

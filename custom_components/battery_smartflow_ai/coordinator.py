@@ -1082,8 +1082,19 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         total_limit_w = 0.0
         for device_id in members:
+            snapshot = snapshot_by_id[device_id]
+            member_soc = _to_float(snapshot.get("soc_pct"), None)
+            member_maximum_soc = _to_float(
+                snapshot.get("maximum_soc_pct"), maximum_soc_pct
+            )
+            if (
+                member_soc is not None
+                and member_maximum_soc is not None
+                and member_soc >= member_maximum_soc
+            ):
+                continue
             member_limit_w = _to_float(
-                snapshot_by_id[device_id].get("max_charge_w"), 0.0
+                snapshot.get("max_charge_w"), 0.0
             )
             if member_limit_w is None or not math.isfinite(member_limit_w):
                 return None
@@ -9556,6 +9567,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 previous=self._get_command_effectiveness_state(),
                 config=self._command_effectiveness_config,
+                check_input_underperformance=bool(
+                    in_w <= float(max_ac_input) + 0.5
+                ),
             )
             self._store_command_effectiveness_result(
                 command_effectiveness_result
