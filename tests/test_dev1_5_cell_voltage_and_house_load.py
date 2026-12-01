@@ -209,3 +209,31 @@ def test_group_charge_ceiling_excludes_members_at_maximum_soc() -> None:
         reserve_soc_pct=5,
         maximum_soc_pct=100,
     ) == 2400
+
+
+def test_group_discharge_ceiling_sums_member_limits_without_raising_device_limit() -> None:
+    coordinator = ZendureSmartFlowCoordinator.__new__(ZendureSmartFlowCoordinator)
+    coordinator.entry = SimpleNamespace(options={
+        "battery_groups": {"version": 1, "groups": {
+            "home": {
+                "name": "Home",
+                "members": ["hyper-a", "hyper-b"],
+                "control_enabled": True,
+            },
+        }},
+    })
+    runtime = SimpleNamespace(
+        control_enabled=True,
+        selected_device_id="hyper-a",
+        shadow_allocation_snapshots=lambda **_kwargs: [
+            {"device_id": "hyper-a", "max_discharge_w": 1200},
+            {"device_id": "hyper-b", "max_discharge_w": 1200},
+        ],
+    )
+
+    assert coordinator._native_group_max_output_w(
+        runtime,
+        selected_max_output_w=1200,
+        reserve_soc_pct=5,
+        maximum_soc_pct=100,
+    ) == 2400

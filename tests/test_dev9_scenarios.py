@@ -451,6 +451,25 @@ class Dev9FallbackScenarios(unittest.TestCase):
         self.assertEqual(result.reason, "manual_discharge")
         self.assertEqual(result.action, "discharge")
 
+    def test_manual_load_following_uses_aggregate_group_ceiling(self) -> None:
+        common = dict(
+            ai_mode=AI_MODE_MANUAL,
+            manual_action="discharge",
+            grid_import_w=1490.0,
+            house_load_w=1790.0,
+            prev_discharge_w=1200.0,
+        )
+        selected_device_result = DecisionEngine().evaluate(
+            context(**common, max_discharge_w=1200.0)
+        )
+        group_result = DecisionEngine().evaluate(
+            context(**common, max_discharge_w=2400.0)
+        )
+
+        self.assertEqual(selected_device_result.discharge_w, 1200.0)
+        self.assertGreater(group_result.discharge_w, 1200.0)
+        self.assertLessEqual(group_result.discharge_w, 2400.0)
+
     def test_manual_pv_surplus_action_uses_existing_confirmed_surplus_logic(self) -> None:
         result = DecisionEngine().evaluate(
             context(
