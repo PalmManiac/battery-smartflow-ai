@@ -17,6 +17,7 @@ Dieser Anhang listet die von der Integration erzeugten Sensoren. BSFAI-Berechnun
 | Sensor | Bedeutung | `key` |
 |---|---|---|
 | Status nativer Zendure-Test | Zeigt „Status nativer Zendure-Test“ für die native Zendure-Beobachtung bzw. -Steuerung.<br>Zustände: Nicht eingerichtet — Funktion deaktiviert; Geräte werden gesucht; Verbindung wird hergestellt; Erstdaten werden erfasst; Beobachtung aktiv; Fehler — Fehler erkannt. | `native_zendure_status` |
+| Zendure-Startquelle | Zeigt, ob der native Dienst beim aktuellen Start die Zendure-Cloud zur Geräteerkennung verwendet hat oder nach einem Cloud-Ausfall mit lokal bestätigten ZenSDK-Gerätedaten gestartet ist.<br>Zustände: Noch nicht gestartet; Cloud beim Start verwendet; Ohne Cloud gestartet. Der Sensor beschreibt nur den Zendure-Startweg, nicht die Internetnutzung von Preis- oder Prognosequellen. | `native_zendure_bootstrap_source` |
 | Native Zendure-Steuerung | Zeigt „Native Zendure-Steuerung“ für die native Zendure-Beobachtung bzw. -Steuerung.<br>Zustände: Deaktiviert; Keine Daten; Cloud; Cloud; ZenSDK; Lokal; Nicht unterstützt. | `native_zendure_control` |
 | Gefundene native Zendure-Geräte | Zeigt „Gefundene native Zendure-Geräte“ für die native Zendure-Beobachtung bzw. -Steuerung. | `native_zendure_device_count` |
 | Empfangene native Zendure-Nachrichten | Zeigt „Empfangene native Zendure-Nachrichten“ für die native Zendure-Beobachtung bzw. -Steuerung. | `native_zendure_message_count` |

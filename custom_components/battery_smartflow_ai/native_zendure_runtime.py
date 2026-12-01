@@ -29,7 +29,7 @@ from .core.models import (
     ValueValidity,
     ZendureTransport,
 )
-from .hardware.zendure.cloud import ZendureCloudClient
+from .hardware.zendure.cloud import ZendureCloudClient, ZendureCloudError
 from .hardware.zendure.cloud_mqtt import ConnectionState, ZendureCloudMqttTransport
 from .hardware.zendure.cloud_mqtt_commands import CloudCommandStatus
 from .hardware.zendure.device_matrix import (
@@ -68,6 +68,7 @@ from .hardware.zendure.zensdk_commands import (
     ZenSdkCommandStatus,
 )
 from .native_capacity import native_capacity
+from .native_offline_bootstrap import cached_zensdk_bootstrap
 from .native_command_verification import (
     EffectStatus,
     NativeCommandVerificationManager,
@@ -141,6 +142,7 @@ class NativeZendureRuntime:
         app_token: str | None,
         selected_device: str | None,
         notify: Callable[[], None],
+        remember_local_identities: Callable[[Any, frozenset[str]], None] | None = None,
         migration_bound_device: str | None = None,
         device_setups: Mapping[str, Any] | None = None,
         battery_groups: Mapping[str, Any] | None = None,
@@ -192,6 +194,7 @@ class NativeZendureRuntime:
         self._always_smart_mode_1 = bool(always_smart_mode_1)
         self._configured_transport = _parse_transport(control_transport)
         self._notify_callback = notify
+        self._remember_local_identities = remember_local_identities
         self._entity_overview_cache = None
         self._entity_overview_cached_at = 0.0
         self._task: asyncio.Task[None] | None = None
@@ -222,6 +225,7 @@ class NativeZendureRuntime:
         self._last_processed_local_message: Any | None = None
         self._last_received_at: Any | None = None
         self._bootstrap: Any | None = None
+        self._bootstrap_source = "unknown"
         self._zensdk_failures: dict[str, int] = {}
         self._zensdk_last_result: dict[str, str] = {}
         self._zensdk_last_success: dict[str, datetime] = {}
@@ -633,6 +637,7 @@ class NativeZendureRuntime:
         watchdog = self._watchdog_data()
         return {
             "native_zendure_status": self._status,
+            "native_zendure_bootstrap_source": self._bootstrap_source,
             "native_zendure_control": (
                 self._control_sensor_state()
                 if self._control_enabled
@@ -1940,11 +1945,46 @@ class NativeZendureRuntime:
         }
         return result
 
+    async def _discover_startup_bootstrap(self) -> tuple[Any, bool]:
+        """Use a locally verified cache only when Cloud cannot be reached."""
+
+        client = ZendureCloudClient(self._post_json)
+        try:
+            return await client.async_discover(self._app_token or ""), False
+        except ZendureCloudError as error:
+            if error.reason not in {"cannot_connect", "timeout"}:
+                raise
+            bootstrap = cached_zensdk_bootstrap(
+                self._device_setups,
+                self._selected_device,
+                self._controlled_group_members,
+            )
+            if bootstrap is None:
+                raise
+            # Identity and LAN reachability must be proven before a cached
+            # account record may become an active control candidate.
+            probe = await async_read_zensdk_reports(
+                bootstrap,
+                self._get_json,
+                address_overrides=self._zensdk_address_overrides,
+            )
+            confirmed = {
+                message.device_candidate_id
+                for message in probe.messages
+                if message.transport == "zensdk"
+            }
+            required = self._controlled_group_members or frozenset(
+                {self._selected_device}
+            )
+            if not required.issubset(confirmed):
+                raise error
+            return bootstrap, True
+
     async def _async_run(self) -> None:
         try:
             self._set_status(STATUS_DISCOVERING)
-            client = ZendureCloudClient(self._post_json)
-            bootstrap = await client.async_discover(self._app_token or "")
+            bootstrap, offline_bootstrap = await self._discover_startup_bootstrap()
+            self._bootstrap_source = "local_verified" if offline_bootstrap else "cloud"
             self._bootstrap = bootstrap
             bootstrap.register_candidates(self._inventory)
             for candidate_id in tuple(self._inventory.candidates):
@@ -2041,6 +2081,14 @@ class NativeZendureRuntime:
                 self._set_status(STATUS_ERROR)
                 return
             self._set_status(STATUS_OBSERVING)
+            if not offline_bootstrap and self._remember_local_identities is not None:
+                confirmed = frozenset(
+                    message.device_candidate_id
+                    for message in zensdk.messages
+                    if message.transport == "zensdk"
+                )
+                if confirmed:
+                    self._remember_local_identities(bootstrap, confirmed)
             self._initialize_zensdk_schedule(asyncio.get_running_loop().time())
             while True:
                 self._consume_messages()

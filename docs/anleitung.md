@@ -82,6 +82,18 @@ zugehörige Geräte.
    dafür eingerichtet, lasse die Option zur erneuten Gerätekonfiguration aus;
    sie ist nur für eine notwendige Neueinrichtung gedacht. Cloud benötigt keinen
    lokalen Broker, ist aber von der Internetverbindung abhängig.
+
+   Bei einem bereits eingerichteten ZenSDK-Gerät kann BSFAI nach einem
+   erfolgreichen lokalen Kontakt dessen vollständige Geräteidentität für einen
+   späteren Neustart speichern. Ist die Zendure-Cloud dann nicht erreichbar,
+   startet BSFAI nur, wenn der lokale Gerätebericht die gespeicherte
+   Seriennummer bestätigt. Die erste Einrichtung und eine Neukonfiguration
+   benötigen weiterhin die Cloud. Nach einer Aktualisierung muss das Gerät
+   dafür einmal mit erreichbarer Cloud **und** lokal erreichbar gewesen sein.
+   Für ältere Geräte auf Cloud- oder lokalem MQTT-Weg gilt dieser ZenSDK-Start
+   nicht. Der Diagnosesensor **Zendure-Startquelle** zeigt, ob die Cloud beim
+   Start verwendet wurde oder der Dienst ohne Cloud gestartet ist. Zusammen
+   mit dem ZenSDK-Verbindungsweg lässt sich der lokale Test kontrollieren.
 5. **Übrige Anlagenangaben ergänzen.** Wähle deine Netzleistungsmessung sowie
    optionale Preis- und PV-Prognosequellen. BSFAI erkennt beim direkten Weg
    Geräteprofil, verfügbare Hardware-Sensoren, Akku-Packs und deren Kapazität

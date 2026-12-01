@@ -57,6 +57,7 @@ DASHBOARD_VERSION = "1.0.68"
 
 _SYSTEM_SIGNAL_SENSOR_KEYS = (
     "native_zendure_status",
+    "native_zendure_bootstrap_source",
     "native_zendure_control",
     "native_zendure_device_count",
     "native_zendure_message_count",

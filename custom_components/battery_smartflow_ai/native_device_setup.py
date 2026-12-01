@@ -68,6 +68,14 @@ def reconcile_device_setups(
         model = getattr(identity, "product_model", None)
         if model:
             record["model"] = model
+        # A full identity is needed to verify the local ZenSDK report on a
+        # later restart when account discovery is unavailable.
+        serial = getattr(identity, "serial_number", None)
+        if isinstance(serial, str) and serial:
+            record["serial_number"] = serial
+        product_id = getattr(identity, "product_id", None)
+        if isinstance(product_id, str) and product_id:
+            record["product_id"] = product_id
         display_name = str(getattr(candidate, "display_name", "") or "").strip()
         if display_name:
             record["display_name"] = display_name
