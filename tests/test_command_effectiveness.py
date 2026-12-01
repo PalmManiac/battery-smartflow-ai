@@ -17,6 +17,49 @@ from custom_components.battery_smartflow_ai.command_effectiveness import (  # no
 
 
 class ResolveObservedAcModeTests(unittest.TestCase):
+    def test_sustained_input_shortfall_is_reported_without_retrying(self):
+        state = CommandEffectivenessState(direction="input")
+        for expected_reason in (
+            "measured_power_active",
+            "measured_power_active",
+            "measured_input_below_target",
+        ):
+            result = evaluate_command_effectiveness(
+                now=datetime(2026, 12, 1, tzinfo=timezone.utc),
+                requested_mode="input",
+                input_target_w=2400,
+                output_target_w=0,
+                battery_charge_w=509,
+                battery_discharge_w=0,
+                battery_sensor_valid=True,
+                grid_import_w=600,
+                current_ac_mode="input",
+                active_command_write_pending=True,
+                previous=state,
+                check_input_underperformance=True,
+            )
+            self.assertEqual(result.status, "effective")
+            self.assertEqual(result.reason, expected_reason)
+            self.assertIsNone(result.retry_direction)
+            state = result.state
+
+        recovered = evaluate_command_effectiveness(
+            now=datetime(2026, 12, 1, tzinfo=timezone.utc),
+            requested_mode="input",
+            input_target_w=2400,
+            output_target_w=0,
+            battery_charge_w=2350,
+            battery_discharge_w=0,
+            battery_sensor_valid=True,
+            grid_import_w=2500,
+            current_ac_mode="input",
+            active_command_write_pending=False,
+            previous=state,
+            check_input_underperformance=True,
+        )
+        self.assertEqual(recovered.status, "effective")
+        self.assertEqual(recovered.state.mismatch_cycles, 0)
+
     def test_valid_native_mode_takes_precedence_over_unavailable_ha_select(self):
         self.assertEqual(
             resolve_observed_ac_mode(
