@@ -7606,6 +7606,25 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     )
                 )
 
+            # The strategy computes its discharge request before the technical
+            # group allocator runs. Give it the group's available ceiling so a
+            # selected device's profile cannot cap the entire group request.
+            strategy_group_max_output_w = (
+                self._native_group_max_output_w(
+                    native_runtime,
+                    selected_max_output_w=float(max_discharge),
+                    reserve_soc_pct=float(soc_min),
+                    maximum_soc_pct=float(soc_max),
+                )
+                if native_runtime is not None
+                else None
+            )
+            strategy_max_discharge_w = (
+                strategy_group_max_output_w
+                if strategy_group_max_output_w is not None
+                else float(max_discharge)
+            )
+
             ctx = RuntimeSnapshot(
                 now=now,
                 soc=soc,
@@ -7614,7 +7633,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 emergency_soc=float(emergency_soc),
                 emergency_charge_w=float(emergency_w),
                 max_charge_w=float(max_charge),
-                max_discharge_w=float(max_discharge),
+                max_discharge_w=float(strategy_max_discharge_w),
                 grid_import_w=float(grid_import),
                 grid_export_w=float(grid_export),
                 pv_w=float(pv_w),
