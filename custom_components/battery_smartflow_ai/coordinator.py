@@ -247,6 +247,7 @@ from .device_command import DeviceCommandBuilder, clamp_number_power_request
 from .command_execution_state import (
     confirmed_command_state_updates,
     confirmed_group_target_state_updates,
+    confirmed_mode_change_timestamp,
     group_idle_output_confirmed,
 )
 from .adapters.home_assistant.clock import HomeAssistantClock
@@ -5486,27 +5487,6 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         export_guard_w = float(profile.get("EXPORT_GUARD_W", 80.0) or 80.0)
         last_output_w = float(self._persist.get("last_set_output_w", 0.0) or 0.0)
 
-        previous_resolved_mode = str(
-            self._persist.get("regulation_last_resolved_mode", "idle") or "idle"
-        )
-
-        previous_ac_mode = str(self._persist.get("last_set_mode") or current_ac_mode or "")
-
-        real_mode_changed = (
-            command_ac_mode in ("input", "output")
-            and previous_ac_mode in ("input", "output")
-            and command_ac_mode != previous_ac_mode
-        )
-
-        resolved_mode_changed = (
-            resolved_mode in ("input", "output")
-            and previous_resolved_mode in ("input", "output")
-            and resolved_mode != previous_resolved_mode
-        )
-
-        if real_mode_changed or resolved_mode_changed:
-            self._persist["regulation_last_mode_change_ts"] = now_utc.isoformat()
-
         previous_active_state = str(
             self._persist.get("regulation_active_state", "none") or "none"
         )
@@ -9856,11 +9836,22 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._clock.monotonic() if timing_enabled else None
                 )
                 try:
+                    previous_command_mode = self._persist.get("last_set_mode")
                     execution_result = await self._execute_device_command(
                         regulation_device_command,
                         force_power=True,
                         strategy_intent=strategy_intent,
                     )
+                    confirmed_change_at = confirmed_mode_change_timestamp(
+                        previous_mode=previous_command_mode,
+                        confirmed_mode=self._persist.get("last_set_mode"),
+                        result=execution_result,
+                        timestamp=dt_util.as_utc(now).isoformat(),
+                    )
+                    if confirmed_change_at is not None:
+                        self._persist["regulation_last_mode_change_ts"] = (
+                            confirmed_change_at
+                        )
                     if (
                         cold_wakeup_requested
                         and execution_result.status is CommandExecutionStatus.APPLIED
