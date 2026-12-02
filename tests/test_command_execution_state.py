@@ -10,15 +10,64 @@ bootstrap()
 
 from custom_components.battery_smartflow_ai.command_execution_state import (  # noqa: E402
     confirmed_command_state_updates,
+    confirmed_group_target_state_updates,
+    group_idle_output_confirmed,
 )
 from custom_components.battery_smartflow_ai.core.models import (  # noqa: E402
     CommandExecutionResult,
     CommandExecutionStatus,
     DeviceCommand,
 )
+from custom_components.battery_smartflow_ai.decision_engine import (  # noqa: E402
+    advance_pv_charge_hysteresis,
+)
 
 
 class CommandExecutionStateTests(unittest.TestCase):
+    def test_idle_group_clears_stale_output_that_blocks_pv_charge(self) -> None:
+        self.assertTrue(group_idle_output_confirmed({"east": 0.0, "west": 0.0}))
+        updates = confirmed_group_target_state_updates({"east": 0.0, "west": 0.0})
+
+        self.assertEqual(updates["last_set_output_w"], 0)
+        self.assertEqual(updates["last_set_input_w"], 0)
+        sample = dict(
+            start_counter=0,
+            stop_counter=0,
+            latched=False,
+            grid_import_w=0.0,
+            grid_export_w=350.0,
+            pv_w=100.0,
+            pv_charge_start_export_w=80.0,
+            battery_discharge_w=0.0,
+            previous_discharge_w=0.0,
+        )
+        self.assertEqual(
+            advance_pv_charge_hysteresis(last_output_w=152.0, **sample)[0], 0
+        )
+        self.assertEqual(
+            advance_pv_charge_hysteresis(
+                last_output_w=updates["last_set_output_w"], **sample
+            )[0],
+            1,
+        )
+
+    def test_idle_group_waits_for_every_member_to_stop(self) -> None:
+        self.assertFalse(group_idle_output_confirmed({"east": 0.0, "west": 152.0}))
+        self.assertFalse(group_idle_output_confirmed({"east": 0.0, "west": None}))
+
+    def test_group_discharge_and_charge_use_aggregate_targets(self) -> None:
+        discharge = confirmed_group_target_state_updates(
+            {"east": -800.0, "west": -600.0}
+        )
+        charge = confirmed_group_target_state_updates(
+            {"east": 1000.0, "west": 900.0}
+        )
+
+        self.assertEqual(discharge["last_set_output_w"], 1400)
+        self.assertEqual(discharge["last_set_input_w"], 0)
+        self.assertEqual(charge["last_set_input_w"], 1900)
+        self.assertEqual(charge["last_set_output_w"], 0)
+
     def test_applied_output_advances_previous_regulation_value(self) -> None:
         updates = confirmed_command_state_updates(
             DeviceCommand(

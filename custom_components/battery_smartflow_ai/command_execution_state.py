@@ -2,14 +2,44 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from .core.models import (
     CommandExecutionResult,
     CommandExecutionStatus,
     DeviceCommand,
 )
 
-
 NATIVE_SETPOINTS_UNCHANGED = "native_setpoints_unchanged"
+
+
+def group_idle_output_confirmed(
+    discharge_w_by_device: Mapping[str, float | None],
+) -> bool:
+    """Require a fresh zero-flow measurement for every group member."""
+
+    return bool(discharge_w_by_device) and all(
+        value is not None and value <= 25.0
+        for value in discharge_w_by_device.values()
+    )
+
+
+def confirmed_group_target_state_updates(
+    signed_targets: Mapping[str, float],
+) -> dict[str, object]:
+    """Adopt all successfully executed group targets as the regulator baseline.
+
+    Positive targets charge and negative targets discharge. Call this only
+    after every member command was applied or confirmed unchanged.
+    """
+
+    charge_w = sum(max(0.0, value) for value in signed_targets.values())
+    discharge_w = sum(max(0.0, -value) for value in signed_targets.values())
+    return {
+        "last_set_mode": "input" if charge_w > 0 else "output",
+        "last_set_input_w": round(charge_w),
+        "last_set_output_w": round(discharge_w),
+    }
 
 
 def confirmed_command_state_updates(
