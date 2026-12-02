@@ -13,6 +13,33 @@ from .core.models import (
 NATIVE_SETPOINTS_UNCHANGED = "native_setpoints_unchanged"
 
 
+def confirmed_mode_change_timestamp(
+    *,
+    previous_mode: str | None,
+    confirmed_mode: str | None,
+    result: CommandExecutionResult,
+    timestamp: str,
+) -> str | None:
+    """Start mode cooldown only after a device accepted the direction change."""
+
+    if (
+        previous_mode in ("input", "output")
+        and confirmed_mode in ("input", "output")
+        and previous_mode != confirmed_mode
+        and result.status in (
+            CommandExecutionStatus.APPLIED,
+            CommandExecutionStatus.SKIPPED,
+        )
+        and (
+            result.status is CommandExecutionStatus.APPLIED
+            or result.reason == NATIVE_SETPOINTS_UNCHANGED
+            or result.reason == "group_control_active"
+        )
+    ):
+        return timestamp
+    return None
+
+
 def group_idle_output_confirmed(
     discharge_w_by_device: Mapping[str, float | None],
 ) -> bool:

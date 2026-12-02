@@ -11,6 +11,7 @@ bootstrap()
 from custom_components.battery_smartflow_ai.command_execution_state import (  # noqa: E402
     confirmed_command_state_updates,
     confirmed_group_target_state_updates,
+    confirmed_mode_change_timestamp,
     group_idle_output_confirmed,
 )
 from custom_components.battery_smartflow_ai.core.models import (  # noqa: E402
@@ -24,6 +25,37 @@ from custom_components.battery_smartflow_ai.decision_engine import (  # noqa: E4
 
 
 class CommandExecutionStateTests(unittest.TestCase):
+    def test_failed_group_charge_does_not_restart_mode_cooldown(self) -> None:
+        timestamp = "2026-12-02T11:42:56+00:00"
+        for status, reason in (
+            (CommandExecutionStatus.SKIPPED, "hems_state_unknown"),
+            (CommandExecutionStatus.FAILED, "group_member_command_failed"),
+        ):
+            with self.subTest(status=status):
+                self.assertIsNone(confirmed_mode_change_timestamp(
+                    previous_mode="output",
+                    confirmed_mode="output",
+                    result=CommandExecutionResult(status, reason),
+                    timestamp=timestamp,
+                ))
+
+    def test_confirmed_group_charge_starts_mode_cooldown(self) -> None:
+        timestamp = "2026-12-02T11:42:56+00:00"
+        self.assertEqual(confirmed_mode_change_timestamp(
+            previous_mode="output",
+            confirmed_mode="input",
+            result=CommandExecutionResult(CommandExecutionStatus.APPLIED, "complete"),
+            timestamp=timestamp,
+        ), timestamp)
+        self.assertEqual(confirmed_mode_change_timestamp(
+            previous_mode="output",
+            confirmed_mode="input",
+            result=CommandExecutionResult(
+                CommandExecutionStatus.SKIPPED, "group_control_active"
+            ),
+            timestamp=timestamp,
+        ), timestamp)
+
     def test_idle_group_clears_stale_output_that_blocks_pv_charge(self) -> None:
         self.assertTrue(group_idle_output_confirmed({"east": 0.0, "west": 0.0}))
         updates = confirmed_group_target_state_updates({"east": 0.0, "west": 0.0})
