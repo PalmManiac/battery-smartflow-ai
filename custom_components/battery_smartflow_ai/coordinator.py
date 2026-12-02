@@ -244,7 +244,11 @@ from .regulation_power_controller import (
 )
 from .feedforward_shadow import evaluate_feedforward_shadow
 from .device_command import DeviceCommandBuilder, clamp_number_power_request
-from .command_execution_state import confirmed_command_state_updates
+from .command_execution_state import (
+    confirmed_command_state_updates,
+    confirmed_group_target_state_updates,
+    group_idle_output_confirmed,
+)
 from .adapters.home_assistant.clock import HomeAssistantClock
 from .adapters.home_assistant.state_store import HomeAssistantStateStore
 from .v5_migration import migrate_persisted_v47_state
@@ -4591,6 +4595,19 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             }
                             for device_id in target_commands
                         }
+                        if direction != "idle" or group_idle_output_confirmed({
+                            device_id: (
+                                max(0.0, float(state.discharge_power_w.value))
+                                if (state := device_states.get(device_id)) is not None
+                                and state.discharge_power_w.valid
+                                and state.discharge_power_w.value is not None
+                                else None
+                            )
+                            for device_id in target_commands
+                        }):
+                            self._persist.update(
+                                confirmed_group_target_state_updates(signed_targets)
+                            )
                         # The next strategy cycle must start from the power
                         # actually allocated to the group. The strategy's own
                         # previous decision can already be near zero while the
