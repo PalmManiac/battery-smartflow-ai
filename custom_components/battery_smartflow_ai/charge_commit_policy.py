@@ -114,12 +114,13 @@ def learned_charge_price_conflict(
     effective_discharge_threshold: float | None,
     very_expensive_threshold: float | None,
     tolerance: float,
+    acceptable_charge_price_per_kwh: float | None = None,
 ) -> bool:
     """Return whether a learned charge conflicts with current discharge prices.
 
-    Learned plans may optimize across future price slots, but neither an
-    acceptable-price start nor a forced latest start should begin grid charging
-    while the current price already qualifies for battery discharge.
+    A valid learned charge window has already compared the available prices.
+    Its own acceptable price takes precedence over absolute discharge thresholds;
+    otherwise a persistently expensive day can block every cheap relative slot.
     """
     if str(reason or "") not in {
         "learned_charge_window_active",
@@ -127,6 +128,15 @@ def learned_charge_price_conflict(
         "learned_charge_window_deadline_too_close_start_now",
     }:
         return False
+
+    try:
+        acceptable_price = float(acceptable_charge_price_per_kwh)
+        current_price = float(price_now)
+    except (TypeError, ValueError):
+        pass
+    else:
+        if current_price <= acceptable_price + max(0.0, float(tolerance)):
+            return False
 
     return _charge_price_conflict(
         price_now=price_now,
