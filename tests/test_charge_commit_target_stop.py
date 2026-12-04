@@ -8,10 +8,48 @@ from pathlib import Path
 from custom_components.battery_smartflow_ai.charge_commit_policy import (
     automatic_peak_reserve_abort_reason,
     completed_charge_stop_decision,
+    learned_charge_price_conflict,
     strategic_reserve_price_conflict,
 )
 from custom_components.battery_smartflow_ai.decision_engine import DecisionResult
 from custom_components.battery_smartflow_ai.strategy_state import ChargeCommitState
+
+
+class LearnedChargePriceConflictTests(unittest.TestCase):
+    def test_expensive_day_relative_valley_can_charge(self) -> None:
+        self.assertFalse(
+            learned_charge_price_conflict(
+                reason="learned_charge_window_active",
+                price_now=0.4608,
+                effective_discharge_threshold=0.42,
+                very_expensive_threshold=0.45,
+                tolerance=0.001,
+                acceptable_charge_price_per_kwh=0.48,
+            )
+        )
+
+    def test_price_above_planned_window_stays_blocked(self) -> None:
+        self.assertTrue(
+            learned_charge_price_conflict(
+                reason="learned_charge_window_active",
+                price_now=0.51,
+                effective_discharge_threshold=0.42,
+                very_expensive_threshold=0.45,
+                tolerance=0.001,
+                acceptable_charge_price_per_kwh=0.48,
+            )
+        )
+
+    def test_missing_plan_price_keeps_existing_guard(self) -> None:
+        self.assertTrue(
+            learned_charge_price_conflict(
+                reason="learned_charge_window_active",
+                price_now=0.4608,
+                effective_discharge_threshold=0.42,
+                very_expensive_threshold=0.45,
+                tolerance=0.001,
+            )
+        )
 
 
 class CompletedChargeStopDecisionTests(unittest.TestCase):
