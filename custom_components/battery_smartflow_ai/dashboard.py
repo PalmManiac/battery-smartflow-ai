@@ -53,7 +53,7 @@ _SF800PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf800plus.png"
 _PANEL_NAME = "battery-smartflow-ai-hems-dashboard"
 _STATIC_PATH_KEY = f"{DOMAIN}_dashboard_static_registered"
 _STATIC_PATH_LOCK_KEY = f"{DOMAIN}_dashboard_static_registration_lock"
-DASHBOARD_VERSION = "1.0.69"
+DASHBOARD_VERSION = "1.0.70"
 
 _SYSTEM_SIGNAL_SENSOR_KEYS = (
     "native_zendure_status",
@@ -303,6 +303,12 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
             {
                 "entry_id": entry.entry_id,
                 "title": entry.title,
+                "surplus_loads": entry.options.get("surplus_loads", []),
+                "surplus_load_preview_entity": entity_registry.async_get_entity_id(
+                    "sensor",
+                    DOMAIN,
+                    f"{DOMAIN}_{entry.entry_id}_surplus_load_preview_status",
+                ),
                 "active_entity": entity_registry.async_get_entity_id(
                     "sensor",
                     DOMAIN,

@@ -1,4 +1,12 @@
 {
+  "surplus_loads": "Overschotverbruikers",
+  "surplus_load_add": "Verbruiker toevoegen",
+  "surplus_load_edit_select": "Verbruiker bewerken",
+  "surplus_load_remove": "Verbruiker verwijderen",
+  "option_entity_id": "Schakelaar",
+  "option_rated_power_w": "Vermogen (W)",
+  "option_priority": "Prioriteit (lager eerst)",
+  "invalid_surplus_load": "Kies een unieke schakelaar en geldige waarden voor vermogen en prioriteit.",
   "observation_mode": "Observation mode",
   "setup_state": "Setup",
   "setup_configured": "Configured",
@@ -540,5 +548,19 @@
   "topology_record_in_use": "Dit item wordt nog gebruikt door een apparaatuitgang of circuit.",
   "topology_record_missing": "Het geselecteerde topologie-item bestaat niet meer.",
   "options_loading": "Groepsconfiguratie laden …",
-  "options_open_failed": "Het dialoogvenster kon niet worden geopend. Technische melding:"
+  "options_open_failed": "Het dialoogvenster kon niet worden geopend. Technische melding:",
+  "surplus_preview_status": "Voorbeeldstatus",
+  "surplus_preview_recommendation": "Zou inschakelen",
+  "surplus_preview_only": "Alleen voorbeeld: verbruikers worden nog niet geschakeld.",
+  "surplus_priority": "Prioriteit",
+  "surplus_status_not_configured": "Geen verbruikers ingesteld",
+  "surplus_status_configuration_invalid": "Ongeldige configuratie",
+  "surplus_status_ready": "Inschakelen aanbevolen",
+  "surplus_status_telemetry_unavailable": "Metingen niet beschikbaar",
+  "surplus_status_grid_import": "Netafname actief",
+  "surplus_status_battery_discharge": "Batterij ontlaadt",
+  "surplus_status_batteries_not_full": "Batterij nog niet vol",
+  "surplus_status_switch_unavailable": "Schakelaar niet beschikbaar",
+  "surplus_status_all_on": "Alle verbruikers al aan",
+  "surplus_status_waiting_for_surplus": "Wacht op stabiel overschot"
 }

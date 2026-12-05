@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
+from typing import Any
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +25,36 @@ class SurplusLoad:
             raise ValueError("surplus consumer must be a switch entity")
         if not isfinite(self.rated_power_w) or self.rated_power_w <= 0:
             raise ValueError("rated_power_w must be finite and positive")
+
+
+def configured_surplus_loads(raw: Any) -> list[SurplusLoad]:
+    """Validate an unbounded saved list without silently dropping bad entries."""
+
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("surplus loads must be a list")
+    result: list[SurplusLoad] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, Mapping):
+            raise ValueError("surplus load must be a mapping")
+        entity_id = str(item.get("entity_id", "")).strip()
+        if entity_id in seen:
+            raise ValueError("duplicate switch entity")
+        try:
+            power = float(item["rated_power_w"])
+            raw_priority = item["priority"]
+            priority = int(raw_priority)
+            if isinstance(raw_priority, bool) or float(raw_priority) != priority:
+                raise ValueError("priority must be a whole number")
+        except (KeyError, TypeError, ValueError, OverflowError) as err:
+            raise ValueError("invalid surplus load power or priority") from err
+        if priority < 0:
+            raise ValueError("priority must be non-negative")
+        result.append(SurplusLoad(entity_id, power, priority))
+        seen.add(entity_id)
+    return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +154,6 @@ class SurplusLoadPlanner:
                 continue
             started = self._surplus_since.setdefault(load.entity_id, observation.sampled_at)
             if observation.sampled_at - started >= self._start_delay_s:
-                self._surplus_since.pop(load.entity_id, None)
                 return SurplusAction(load.entity_id, True, "sustained_pv_export")
             # Do not let a lower-priority load bypass a higher-priority one
             # while the latter is waiting for its own stable export interval.

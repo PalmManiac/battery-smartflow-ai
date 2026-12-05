@@ -13,6 +13,7 @@ spec.loader.exec_module(module)
 SurplusLoad = module.SurplusLoad
 SurplusObservation = module.SurplusObservation
 SurplusLoadPlanner = module.SurplusLoadPlanner
+configured_surplus_loads = module.configured_surplus_loads
 
 
 def observation(t, export, *, import_w=0, discharge=0, full=True, fresh=True, states=None):
@@ -77,3 +78,26 @@ def test_unknown_managed_switch_state_gets_a_safety_off_request():
         managed_on={"switch.heater"},
     )
     assert action.entity_id == "switch.heater" and not action.turn_on
+
+
+def test_unbounded_configuration_and_stable_preview_recommendation():
+    records = [
+        {"entity_id": f"switch.load_{index}", "rated_power_w": 100, "priority": index}
+        for index in range(50)
+    ]
+    loads = configured_surplus_loads(records)
+    assert len(loads) == 50
+    planner = SurplusLoadPlanner(loads, start_delay_s=0)
+    states = {load.entity_id: False for load in loads}
+    first = planner.evaluate(observation(0, 1000, states=states), managed_on=set())
+    second = planner.evaluate(observation(1, 1000, states=states), managed_on=set())
+    assert first.entity_id == second.entity_id == "switch.load_0"
+
+
+def test_fractional_priority_is_rejected():
+    import pytest
+
+    with pytest.raises(ValueError):
+        configured_surplus_loads([
+            {"entity_id": "switch.load", "rated_power_w": 100, "priority": 1.5}
+        ])

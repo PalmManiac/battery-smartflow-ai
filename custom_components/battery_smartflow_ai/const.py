@@ -39,7 +39,7 @@ def virtual_device_model(language: str | None) -> str:
 
 INTEGRATION_MANUFACTURER = "PalmManiac"
 INTEGRATION_MODEL = "Home Assistant Integration"
-INTEGRATION_VERSION = "6.1.0-dev1"
+INTEGRATION_VERSION = "6.1.0-dev2"
 
 # V5 native Zendure discovery is observation-only in the first development
 # build. The App Token is account discovery material and must never be copied
@@ -49,6 +49,7 @@ CONF_NATIVE_ZENDURE_SELECTED_DEVICE = "native_zendure_selected_device"
 CONF_NATIVE_ZENDURE_ACTIVE_DEVICE = "native_zendure_active_device"
 CONF_NATIVE_ZENDURE_DEVICE_SETUPS = "native_zendure_device_setups"
 CONF_BATTERY_GROUPS = "battery_groups"
+CONF_SURPLUS_LOADS = "surplus_loads"
 CONF_ENERGY_SCOPES = "energy_scopes"
 CONF_ELECTRICAL_TOPOLOGY = "electrical_topology"
 CONF_NATIVE_ZENDURE_ZENSDK_IP = "native_zendure_zensdk_ip"

@@ -1,4 +1,12 @@
 {
+  "surplus_loads": "Consommateurs de surplus",
+  "surplus_load_add": "Ajouter un consommateur",
+  "surplus_load_edit_select": "Modifier un consommateur",
+  "surplus_load_remove": "Supprimer un consommateur",
+  "option_entity_id": "Interrupteur",
+  "option_rated_power_w": "Puissance (W)",
+  "option_priority": "Priorité (nombre inférieur d’abord)",
+  "invalid_surplus_load": "Choisissez un interrupteur unique, une puissance et une priorité valides.",
   "observation_mode": "Mode observation",
   "setup_state": "Configuration",
   "setup_configured": "Configuré",
@@ -559,5 +567,19 @@
   "option_native_capacity_override_kwh": "Correction manuelle de capacité (kWh)",
   "option_native_zendure_always_smart_mode_1": "Maintenir SmartMode 1 en veille",
   "options_loading": "Chargement de la configuration du groupe…",
-  "options_open_failed": "Impossible d’ouvrir la boîte de dialogue. Message technique :"
+  "options_open_failed": "Impossible d’ouvrir la boîte de dialogue. Message technique :",
+  "surplus_preview_status": "État de l’aperçu",
+  "surplus_preview_recommendation": "Activerait",
+  "surplus_preview_only": "Aperçu uniquement : aucun appareil n’est encore commuté.",
+  "surplus_priority": "Priorité",
+  "surplus_status_not_configured": "Aucun appareil configuré",
+  "surplus_status_configuration_invalid": "Configuration invalide",
+  "surplus_status_ready": "Activation recommandée",
+  "surplus_status_telemetry_unavailable": "Mesures indisponibles",
+  "surplus_status_grid_import": "Soutirage du réseau",
+  "surplus_status_battery_discharge": "Batterie en décharge",
+  "surplus_status_batteries_not_full": "Batterie pas encore pleine",
+  "surplus_status_switch_unavailable": "Interrupteur indisponible",
+  "surplus_status_all_on": "Tous les appareils sont allumés",
+  "surplus_status_waiting_for_surplus": "Attente d’un surplus stable"
 }

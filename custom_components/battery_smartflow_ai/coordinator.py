@@ -19,6 +19,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .ai_status import map_ai_status
+from .surplus_loads import SurplusLoadPlanner, SurplusObservation, configured_surplus_loads
 from .cold_wakeup import cold_wakeup_50w_should_stop, cold_wakeup_evidence
 from .soc_plausibility import SocAccountingDecision, evaluate_soc_for_accounting
 from .const import (
@@ -55,6 +56,7 @@ from .const import (
     CONF_ADDITIONAL_BATTERY_CHARGE_ENTITY,
     CONF_ADDITIONAL_BATTERY_DISCHARGE_ENTITY,
     CONF_BATTERY_GROUPS,
+    CONF_SURPLUS_LOADS,
     CONF_ENERGY_SCOPES,
     CONF_NATIVE_ZENDURE_SELECTED_DEVICE,
     CONF_DEVICE_PROFILE,
@@ -1775,6 +1777,15 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._device_command_builder = DeviceCommandBuilder()
         self._command_effectiveness_config = CommandEffectivenessConfig()
         self._clock = clock or HomeAssistantClock()
+        try:
+            self._surplus_loads = configured_surplus_loads(
+                entry.options.get(CONF_SURPLUS_LOADS)
+            )
+            self._surplus_load_config_valid = True
+        except ValueError:
+            self._surplus_loads = []
+            self._surplus_load_config_valid = False
+        self._surplus_load_planner = SurplusLoadPlanner(self._surplus_loads)
         self._grid_sensor_gap_grace = GridSensorGapGrace(
             grace_seconds=max(5.0, float(UPDATE_INTERVAL) * 1.5)
         )
@@ -6618,6 +6629,105 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "strategy_priority": 800,
         }
 
+    def _surplus_load_preview(
+        self,
+        *,
+        soc: float | None,
+        soc_max: float,
+        grid_import_w: float,
+        grid_export_w: float,
+        battery_discharge_w: float,
+        telemetry_fresh: bool,
+    ) -> dict[str, Any]:
+        """Show a conservative, read-only consumer decision for live telemetry."""
+
+        if not self._surplus_load_config_valid:
+            return {"status": "configuration_invalid", "load_count": 0}
+        if not self._surplus_loads:
+            return {"status": "not_configured", "load_count": 0}
+
+        batteries_full = soc is not None and float(soc) >= float(soc_max)
+        runtime = getattr(self, "native_zendure", None)
+        selected_id = getattr(runtime, "selected_device_id", None)
+        groups = self.entry.options.get(CONF_BATTERY_GROUPS, {})
+        groups = groups.get("groups", {}) if isinstance(groups, Mapping) else {}
+        if not isinstance(groups, Mapping):
+            groups = {}
+        members = next(
+            (
+                group.get("members", ())
+                for group in groups.values()
+                if isinstance(group, Mapping)
+                and selected_id in (group.get("members") or ())
+                and group.get("control_enabled") is True
+            ),
+            (),
+        )
+        if len(members) > 1:
+            batteries_full = False
+            try:
+                snapshots = runtime.shadow_allocation_snapshots(
+                    reserve_soc_pct=0, maximum_soc_pct=soc_max,
+                )
+                by_id = {
+                    item.get("device_id"): item
+                    for item in snapshots if isinstance(item, Mapping)
+                }
+                batteries_full = all(
+                    member in by_id
+                    and _to_float(by_id[member].get("soc_pct"), None) is not None
+                    and float(by_id[member]["soc_pct"]) >= float(
+                        _to_float(by_id[member].get("maximum_soc_pct"), soc_max)
+                    )
+                    for member in members
+                )
+            except (AttributeError, TypeError, ValueError):
+                batteries_full = False
+
+        states = {
+            load.entity_id: (
+                True if (state := self.hass.states.get(load.entity_id))
+                and state.state == "on" else False if state and state.state == "off"
+                else None
+            )
+            for load in self._surplus_loads
+        }
+        observation = SurplusObservation(
+            sampled_at=self._clock.monotonic(),
+            telemetry_fresh=telemetry_fresh,
+            batteries_full=batteries_full,
+            grid_export_w=max(0.0, float(grid_export_w)),
+            grid_import_w=max(0.0, float(grid_import_w)),
+            battery_discharge_w=max(0.0, float(battery_discharge_w)),
+            switch_on=states,
+        )
+        action = self._surplus_load_planner.evaluate(
+            observation, managed_on=set(),
+        )
+        if action is not None:
+            status = "ready"
+        elif not telemetry_fresh:
+            status = "telemetry_unavailable"
+        elif grid_import_w > 50:
+            status = "grid_import"
+        elif battery_discharge_w > 30:
+            status = "battery_discharge"
+        elif not batteries_full:
+            status = "batteries_not_full"
+        elif any(state is None for state in states.values()):
+            status = "switch_unavailable"
+        elif all(states.values()):
+            status = "all_on"
+        else:
+            status = "waiting_for_surplus"
+        return {
+            "status": status,
+            "recommended_entity_id": action.entity_id if action else None,
+            "grid_export_w": round(grid_export_w, 1),
+            "batteries_full": batteries_full,
+            "load_count": len(self._surplus_loads),
+        }
+
     async def _async_update_data(self) -> dict[str, Any]:
         # Include periodic cycles in the same throttle so grid events cannot
         # cause a second control evaluation immediately after one just ran.
@@ -11379,6 +11489,19 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             details["shadow_allocation_status"] = details[
                 "shadow_allocation"
+            ]["status"]
+            details["surplus_load_preview"] = self._surplus_load_preview(
+                soc=_to_float(soc, None),
+                soc_max=float(soc_max),
+                grid_import_w=float(grid_import),
+                grid_export_w=float(grid_export),
+                battery_discharge_w=float(battery_discharge_w),
+                telemetry_fresh=bool(
+                    grid_sensor_valid and battery_ac_power_sensor_valid
+                ),
+            )
+            details["surplus_load_preview_status"] = details[
+                "surplus_load_preview"
             ]["status"]
 
             if timing_enabled and cycle_started_monotonic is not None:

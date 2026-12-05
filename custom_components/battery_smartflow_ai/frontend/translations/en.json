@@ -1,4 +1,12 @@
 {
+  "surplus_loads": "Surplus consumers",
+  "surplus_load_add": "Add consumer",
+  "surplus_load_edit_select": "Edit consumer",
+  "surplus_load_remove": "Remove consumer",
+  "option_entity_id": "Switch",
+  "option_rated_power_w": "Rated power (W)",
+  "option_priority": "Priority (lower first)",
+  "invalid_surplus_load": "Choose a unique switch and valid power and priority.",
   "observation_mode": "Observation mode",
   "setup_state": "Setup",
   "setup_configured": "Configured",
@@ -539,5 +547,19 @@
   "topology_record_in_use": "This item is still used by a device output or circuit.",
   "topology_record_missing": "The selected topology item no longer exists.",
   "options_loading": "Loading group setup …",
-  "options_open_failed": "The dialog could not be opened. Technical message:"
+  "options_open_failed": "The dialog could not be opened. Technical message:",
+  "surplus_preview_status": "Preview status",
+  "surplus_preview_recommendation": "Would switch on",
+  "surplus_preview_only": "Preview only: no consumers are switched yet.",
+  "surplus_priority": "Priority",
+  "surplus_status_not_configured": "No consumers configured",
+  "surplus_status_configuration_invalid": "Invalid configuration",
+  "surplus_status_ready": "Switch-on recommended",
+  "surplus_status_telemetry_unavailable": "Measurements unavailable",
+  "surplus_status_grid_import": "Importing from grid",
+  "surplus_status_battery_discharge": "Battery discharging",
+  "surplus_status_batteries_not_full": "Battery not full yet",
+  "surplus_status_switch_unavailable": "Switch unavailable",
+  "surplus_status_all_on": "All consumers already on",
+  "surplus_status_waiting_for_surplus": "Waiting for stable surplus"
 }

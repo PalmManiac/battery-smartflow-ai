@@ -273,10 +273,12 @@
       "no_groups": "Er zijn geen batterijgroepen om te bewerken of verwijderen.",
       "group_not_found": "De geselecteerde batterijgroep bestaat niet meer.",
       "topology_record_in_use": "Dit item wordt nog gebruikt door een apparaatuitgang of circuit.",
-      "topology_record_missing": "Het geselecteerde topologie-item bestaat niet meer."
+      "topology_record_missing": "Het geselecteerde topologie-item bestaat niet meer.",
+      "surplus_load_missing": "De gekozen verbruiker bestaat niet meer."
     },
     "error": {
       "invalid_energy_scope": "De sensortoewijzing kon niet worden opgeslagen. Controleer de meetmethode van het net en of PV- of prognosebronnen dubbel zijn toegewezen.",
+      "invalid_surplus_load": "Kies een unieke schakelaar en geldige waarden voor vermogen en prioriteit.",
       "duplicate_pv_source_name": "Deze PV-naam wordt al voor dit apparaat gebruikt. Kies een ander apparaat of een unieke naam.",
       "duplicate_pv_forecast": "Deze prognosebron is al aan een andere PV-installatie toegewezen. Kies een andere bron.",
       "invalid_pv_source": "Voer een geldige naam voor de PV-installatie in.",
@@ -295,12 +297,18 @@
           "expert": "Expertmodus",
           "smart_mode": "Zendure Smart Mode",
           "native_zendure": "Native Zendure-test",
+          "surplus_loads": "Overschotverbruikers",
           "training": "Regelingstraining",
           "debug": "Debugmodus"
         }
       },
       "native_zendure": {"title": "Native Zendure-verbinding", "description": "Voer het Home Assistant-app-token uit de Zendure-app in. Een vast puntenmasker geeft aan dat een token is opgeslagen; het is niet het token of de lengte ervan. Alleen een apparaat selecteren activeert de besturing niet; daarvoor is de aparte schakelaar in de volgende stap vereist.", "data": {"native_zendure_app_token": "Zendure app-token", "disable_native_zendure_test": "Native Zendure-test uitschakelen en verwijderen"}, "data_description": {"native_zendure_app_token": "Laat het puntenmasker ongewijzigd om het opgeslagen token opnieuw te gebruiken, of vervang het door een volledig nieuw Home Assistant-app-token.", "disable_native_zendure_test": "Stopt de verbinding en verwijdert het token. Z-HA blijft ongewijzigd."}},
       "native_zendure_device": {"title": "Zendure-systeem selecteren", "description": "Zendure meldde deze apparaten:\n\n{device_summary}\n\nConfigureer elk ondersteund hoofdsysteem afzonderlijk. Native besturing is een integratiebrede toestemming; groepsregeling moet daarnaast voor de batterijgroep zijn ingeschakeld.", "data": {"native_zendure_selected_device": "Zendure-systeem", "native_zendure_control_transport": "Communicatieverbinding", "native_zendure_control_enabled": "Native Zendure-besturing inschakelen", "native_zendure_local_mqtt_server": "Lokale MQTT-server", "native_zendure_local_mqtt_port": "Lokale MQTT-poort", "native_zendure_local_mqtt_username": "Lokale MQTT-gebruikersnaam", "native_zendure_local_mqtt_password": "Lokaal MQTT-wachtwoord", "native_zendure_legacy_wifi_ssid": "Wifi-SSID van Legacy-apparaat", "native_zendure_legacy_wifi_password": "Wifi-wachtwoord van Legacy-apparaat", "native_zendure_legacy_provision": "Geselecteerd Legacy-apparaat nu configureren", "native_zendure_zensdk_ip": "Vast ZenSDK-IP-adres (optioneel)", "native_zendure_zensdk_ip_clear": "Vast adres wissen en automatische detectie gebruiken"}, "data_description": {"native_zendure_selected_device": "Dit veld geeft aan welk ondersteund hoofdsysteem nu wordt geconfigureerd. Het actieve besturingssysteem wordt pas in een aparte stap gekozen nadat alle apparaten zijn ingesteld.", "native_zendure_control_transport": "Cloud werkt na accountdetectie. De aanbevolen lokale verbinding wordt pas gebruikt nadat actuele gegevens zijn ontvangen.", "native_zendure_control_enabled": "Geeft native BSFAI-opdrachten integratiebreed vrij. Voor groepsbesturing moet ook groepsregeling zijn ingeschakeld.", "native_zendure_local_mqtt_server": "Adres dat via Bluetooth naar het Legacy-apparaat wordt gestuurd en door BSFAI wordt gebruikt.", "native_zendure_local_mqtt_port": "Legacy-apparaten gebruiken standaardpoort 1883.", "native_zendure_local_mqtt_username": "Brokeraccount dat alleen door BSFAI wordt gebruikt.", "native_zendure_local_mqtt_password": "Laat het puntenmasker staan om het opgeslagen wachtwoord opnieuw te gebruiken.", "native_zendure_legacy_wifi_ssid": "Alleen nodig voor Bluetooth-configuratie.", "native_zendure_legacy_wifi_password": "Alleen nodig voor Bluetooth-configuratie.", "native_zendure_legacy_provision": "Verstuurt het brokeradres en de wifi-instellingen via Bluetooth. Het apparaat start opnieuw.", "native_zendure_zensdk_ip": "Optioneel privé IPv4-adres voor dit Zendure-systeem. Reserveer het in uw router. Als dit is ingesteld, gebruikt ZenSDK alleen dit adres en wordt mDNS voor dit apparaat omzeild.", "native_zendure_zensdk_ip_clear": "Wist het vaste adres voor dit systeem en schakelt automatische IP- en hostnamedetectie weer in."}},
+      "surplus_loads": {"title": "Overschotverbruikers", "description": "Voeg zoveel gewone Home Assistant-schakelaars toe als nodig. Deze ontwikkelversie bewaart de configuratie en toont alleen een voorbeeld; apparaten worden niet geschakeld.", "menu_options": {"surplus_load_add": "Verbruiker toevoegen", "surplus_load_edit_select": "Verbruiker bewerken", "surplus_load_remove": "Verbruiker verwijderen"}},
+      "surplus_load_add": {"title": "Verbruiker toevoegen", "data": {"entity_id": "Schakelaar", "rated_power_w": "Vermogen (W)", "priority": "Prioriteit"}},
+      "surplus_load_edit_select": {"title": "Verbruiker kiezen", "data": {"entity_id": "Verbruiker"}},
+      "surplus_load_edit": {"title": "Verbruiker bewerken", "data": {"entity_id": "Schakelaar", "rated_power_w": "Vermogen (W)", "priority": "Prioriteit"}},
+      "surplus_load_remove": {"title": "Verbruiker verwijderen", "data": {"entity_id": "Verbruiker"}},
       "dashboard": {
         "title": "HEMS-dashboard",
         "description": "Schakel het aangepaste HEMS-dashboard van Battery SmartFlow AI in of uit in de zijbalk.",
@@ -546,6 +554,7 @@
       }
     },
     "sensor": {
+      "surplus_load_preview_status": {"name": "Voorbeeld overschotverbruikers"},
       "grid_power": {"name": "Netvermogen"},
       "grid_phase_a_power": {"name": "Shelly-netvermogen fase A"},
       "grid_phase_b_power": {"name": "Shelly-netvermogen fase B"},

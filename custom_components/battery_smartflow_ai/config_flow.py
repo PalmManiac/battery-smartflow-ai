@@ -74,6 +74,7 @@ from .const import (
     CONF_SHELLY_PRO_3EM_PASSWORD,
     CONF_SOC_ENTITY,
     CONF_SOC_LIMIT_ENTITY,
+    CONF_SURPLUS_LOADS,
     DEFAULT_BATTERY_PACKS,
     DEFAULT_CELL_VOLTAGE_CUTOFF,
     DEFAULT_CELL_VOLTAGE_PROTECTION_ENABLED,
@@ -155,6 +156,7 @@ from .native_device_setup import (
     setup_is_complete,
 )
 from .price_currency import price_input_profile, resolve_price_currency
+from .surplus_loads import configured_surplus_loads
 
 EMPTY_ENTITY_VALUES = {
     "",
@@ -1528,9 +1530,153 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 "dashboard",
                 "smart_mode",
                 "native_zendure",
+                "surplus_loads",
                 "training",
                 "debug",
             ],
+        )
+
+    def _surplus_load_records(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "entity_id": load.entity_id,
+                "rated_power_w": load.rated_power_w,
+                "priority": load.priority,
+            }
+            for load in configured_surplus_loads(
+                self.config_entry.options.get(CONF_SURPLUS_LOADS)
+            )
+        ]
+
+    async def async_step_surplus_loads(self, user_input=None):
+        """Manage any number of optional switch consumers."""
+
+        menu = ["surplus_load_add"]
+        if self._surplus_load_records():
+            menu.extend(("surplus_load_edit_select", "surplus_load_remove"))
+        return self.async_show_menu(step_id="surplus_loads", menu_options=menu)
+
+    def _surplus_load_schema(self, current: dict[str, Any] | None = None):
+        current = current or {}
+        entity_marker = (
+            vol.Required("entity_id", default=current["entity_id"])
+            if current.get("entity_id")
+            else vol.Required("entity_id")
+        )
+        return vol.Schema({
+            entity_marker: selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="switch")
+            ),
+            vol.Required(
+                "rated_power_w", default=current.get("rated_power_w", 1000)
+            ): selector.NumberSelector(selector.NumberSelectorConfig(
+                min=1, max=100000, step=1,
+                mode=selector.NumberSelectorMode.BOX,
+                unit_of_measurement="W",
+            )),
+            vol.Required(
+                "priority", default=current.get("priority", 1)
+            ): selector.NumberSelector(selector.NumberSelectorConfig(
+                min=0, max=1000000, step=1,
+                mode=selector.NumberSelectorMode.BOX,
+            )),
+        })
+
+    async def _surplus_load_editor(self, user_input, *, edit: bool):
+        step_id = "surplus_load_edit" if edit else "surplus_load_add"
+        records = self._surplus_load_records()
+        original = getattr(self, "_surplus_edit_entity", None) if edit else None
+        current = next(
+            (item for item in records if item["entity_id"] == original), None
+        ) if edit else None
+        if edit and current is None:
+            return self.async_abort(reason="surplus_load_missing")
+        if user_input is not None:
+            try:
+                replacement = {
+                    "entity_id": str(user_input["entity_id"]).strip(),
+                    "rated_power_w": float(user_input["rated_power_w"]),
+                    "priority": int(user_input["priority"]),
+                }
+            except (KeyError, TypeError, ValueError, OverflowError):
+                return self.async_show_form(
+                    step_id=step_id,
+                    data_schema=self._surplus_load_schema(current),
+                    errors={"base": "invalid_surplus_load"},
+                )
+            candidate = [
+                item for item in records if item["entity_id"] != original
+            ] + [replacement]
+            try:
+                configured_surplus_loads(candidate)
+            except ValueError:
+                return self.async_show_form(
+                    step_id=step_id,
+                    data_schema=self._surplus_load_schema(user_input),
+                    errors={"base": "invalid_surplus_load"},
+                )
+            options = dict(self.config_entry.options)
+            options[CONF_SURPLUS_LOADS] = candidate
+            return self.async_create_entry(title="", data=options)
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=self._surplus_load_schema(
+                current or {"priority": len(records) + 1}
+            ),
+        )
+
+    async def async_step_surplus_load_add(self, user_input=None):
+        return await self._surplus_load_editor(user_input, edit=False)
+
+    async def async_step_surplus_load_edit_select(self, user_input=None):
+        records = self._surplus_load_records()
+        if not records:
+            return self.async_abort(reason="surplus_load_missing")
+        if user_input is not None:
+            self._surplus_edit_entity = user_input["entity_id"]
+            return await self.async_step_surplus_load_edit()
+        return self.async_show_form(
+            step_id="surplus_load_edit_select",
+            data_schema=vol.Schema({
+                vol.Required("entity_id"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[{
+                            "value": item["entity_id"],
+                            "label": f"{item['entity_id']} · {item['rated_power_w']:g} W",
+                        } for item in records],
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
+            }),
+        )
+
+    async def async_step_surplus_load_edit(self, user_input=None):
+        return await self._surplus_load_editor(user_input, edit=True)
+
+    async def async_step_surplus_load_remove(self, user_input=None):
+        records = self._surplus_load_records()
+        if not records:
+            return self.async_abort(reason="surplus_load_missing")
+        if user_input is not None:
+            options = dict(self.config_entry.options)
+            options[CONF_SURPLUS_LOADS] = [
+                item for item in records
+                if item["entity_id"] != user_input["entity_id"]
+            ]
+            return self.async_create_entry(title="", data=options)
+        return self.async_show_form(
+            step_id="surplus_load_remove",
+            data_schema=vol.Schema({
+                vol.Required("entity_id"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[{
+                            "value": item["entity_id"],
+                            "label": f"{item['entity_id']} · {item['rated_power_w']:g} W",
+                        } for item in records],
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
+            }),
         )
 
     def _energy_scope_config(self):

@@ -892,6 +892,13 @@ _SENSOR_DESCRIPTIONS: tuple[ZendureSensorEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     ZendureSensorEntityDescription(
+        key="surplus_load_preview_status",
+        translation_key="surplus_load_preview_status",
+        runtime_key="surplus_load_preview_status",
+        icon="mdi:power-plug-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    ZendureSensorEntityDescription(
         key="charge_strategy",
         translation_key="charge_strategy",
         runtime_key="charge_strategy",
@@ -1776,7 +1783,7 @@ RETIRED_DIAGNOSTIC_SENSOR_KEYS = frozenset(
     for description in _SENSOR_DESCRIPTIONS
     if description.entity_category == EntityCategory.DIAGNOSTIC
     and description.key not in DEBUG_STATUS_SENSOR_KEYS
-    and description.key != "shadow_allocation_status"
+    and description.key not in {"shadow_allocation_status", "surplus_load_preview_status"}
 )
 
 SENSORS: tuple[ZendureSensorEntityDescription, ...] = tuple(
@@ -2662,6 +2669,9 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
         if self.entity_description.runtime_key == "shadow_allocation_status":
             details = (self.coordinator.data or {}).get("details") or {}
             return details.get("shadow_allocation")
+        if self.entity_description.runtime_key == "surplus_load_preview_status":
+            details = (self.coordinator.data or {}).get("details") or {}
+            return details.get("surplus_load_preview")
         if self.entity_description.runtime_key != "native_zendure_watchdog":
             return getattr(self, "_attr_extra_state_attributes", None)
         return self.coordinator.native_zendure.sensor_data().get(
