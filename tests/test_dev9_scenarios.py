@@ -184,6 +184,78 @@ def context(**overrides) -> DecisionContext:
     return DecisionContext(**values)
 
 
+class Issue1049HighPriceDischargeScenarios(unittest.TestCase):
+    def _context(self, available_kwh: float, *, learned: bool = True) -> DecisionContext:
+        prices = [
+            PricePoint(
+                start=NOW + timedelta(minutes=15 * index),
+                end=NOW + timedelta(minutes=15 * (index + 1)),
+                price=price,
+            )
+            for index, price in enumerate((0.9726, 1.30, 1.25, 1.10))
+        ]
+        plan = SimpleNamespace(
+            status="ready",
+            mode="ready",
+            decision_reason="learned_charge_window_no_charge_needed",
+            available_battery_energy_kwh=available_kwh,
+            expected_consumption_kwh=1.95,
+            reserve_margin_kwh=0.30,
+            required_charge_energy_kwh=0.0,
+        )
+        return context(
+            soc=88.0,
+            soc_min=5.0,
+            battery_capacity_kwh=14.0,
+            grid_import_w=347.0,
+            house_load_w=347.0,
+            pv_w=29.0,
+            max_discharge_w=2400.0,
+            very_expensive_threshold=0.49,
+            automatic_planning_allowed=False,
+            learned_planning_enabled=learned,
+            learned_charge_plan=plan if learned else None,
+            import_market_price=import_market_price(0.9726, prices),
+        )
+
+    def test_excess_energy_covers_import_before_later_peak(self) -> None:
+        engine = DecisionEngine()
+        engine._compute_effective_discharge_threshold = lambda _ctx: 0.9146
+
+        result = engine.evaluate(self._context(11.554))
+
+        self.assertEqual(result.action, "discharge")
+        self.assertEqual(result.reason, "very_expensive_force_discharge")
+
+    def test_small_reserve_margin_still_waits_for_later_peak(self) -> None:
+        engine = DecisionEngine()
+        engine._compute_effective_discharge_threshold = lambda _ctx: 0.9146
+
+        result = engine.evaluate(self._context(2.40))
+
+        self.assertNotEqual(result.action, "discharge")
+
+    def test_missing_learned_forecast_keeps_relative_price_guard(self) -> None:
+        engine = DecisionEngine()
+        engine._compute_effective_discharge_threshold = lambda _ctx: 0.9146
+
+        result = engine.evaluate(self._context(11.554, learned=False))
+
+        self.assertNotEqual(result.action, "discharge")
+
+    def test_planned_charge_need_keeps_relative_price_guard(self) -> None:
+        engine = DecisionEngine()
+        engine._compute_effective_discharge_threshold = lambda _ctx: 0.9146
+        ctx = self._context(11.554)
+        ctx.learned_charge_plan.mode = "charge"
+        ctx.learned_charge_plan.decision_reason = "learned_charge_window_active"
+        ctx.learned_charge_plan.required_charge_energy_kwh = 3.0
+
+        result = engine.evaluate(ctx)
+
+        self.assertNotEqual(result.action, "discharge")
+
+
 class Dev9ModeScenarios(unittest.TestCase):
     def test_winter_is_migrated_and_no_longer_selectable(self) -> None:
         self.assertEqual(
