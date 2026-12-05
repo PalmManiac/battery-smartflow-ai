@@ -2221,7 +2221,54 @@ class DecisionEngine:
             return True
 
         average_price = sum(comparison_prices) / len(comparison_prices)
-        return float(current_price) > average_price
+        if float(current_price) > average_price:
+            return True
+
+        # A later, even higher peak should not force grid import now when the
+        # learned demand forecast says the battery has substantial energy left
+        # after covering consumption and its reserve until that peak.
+        return self._learned_excess_energy_allows_high_price_discharge(
+            ctx, float(current_price)
+        )
+
+    def _learned_excess_energy_allows_high_price_discharge(
+        self, ctx: DecisionContext, current_price: float
+    ) -> bool:
+        plan = getattr(ctx, "learned_charge_plan", None)
+        if not bool(ctx.learned_planning_enabled) or plan is None:
+            return False
+        if str(getattr(plan, "status", "") or "") not in {"ready", "active"}:
+            return False
+        if str(getattr(plan, "mode", "") or "") != "ready":
+            return False
+        if str(getattr(plan, "decision_reason", "") or "") != (
+            "learned_charge_window_no_charge_needed"
+        ):
+            return False
+
+        effective_threshold = self._compute_effective_discharge_threshold(ctx)
+        if effective_threshold is None or current_price < max(
+            float(ctx.very_expensive_threshold), float(effective_threshold)
+        ):
+            return False
+
+        try:
+            available_kwh = float(plan.available_battery_energy_kwh)
+            expected_kwh = float(plan.expected_consumption_kwh)
+            reserve_kwh = float(plan.reserve_margin_kwh)
+            required_kwh = float(plan.required_charge_energy_kwh)
+        except (AttributeError, TypeError, ValueError):
+            return False
+        if not all(
+            math.isfinite(value)
+            for value in (available_kwh, expected_kwh, reserve_kwh, required_kwh)
+        ):
+            return False
+        if min(available_kwh, expected_kwh, reserve_kwh) < 0 or required_kwh > 0:
+            return False
+
+        surplus_kwh = available_kwh - expected_kwh - reserve_kwh
+        return surplus_kwh >= max(0.5, expected_kwh * 0.25)
 
     def _is_valley_price_now(self, ctx: DecisionContext) -> bool:
         price_now = self._current_import_price(ctx)
