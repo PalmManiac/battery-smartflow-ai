@@ -273,10 +273,12 @@
       "no_groups": "Es gibt keine Batteriegruppen zum Bearbeiten oder Entfernen.",
       "group_not_found": "Die ausgewählte Batteriegruppe ist nicht mehr vorhanden.",
       "topology_record_in_use": "Der Eintrag wird noch von einem Geräteausgang oder Stromkreis verwendet.",
-      "topology_record_missing": "Der ausgewählte Topologie-Eintrag ist nicht mehr vorhanden."
+      "topology_record_missing": "Der ausgewählte Topologie-Eintrag ist nicht mehr vorhanden.",
+      "surplus_load_missing": "Der ausgewählte Verbraucher ist nicht mehr vorhanden."
     },
     "error": {
       "invalid_zensdk_ip": "Gib eine private IPv4-Adresse des Zendure-Geräts ein.",
+      "invalid_surplus_load": "Wähle einen eindeutigen Schalter und gib gültige Werte für Leistung und Priorität ein.",
       "zensdk_ip_unsupported": "Dieses Zendure-Modell unterstützt keine direkten ZenSDK-Messwerte.",
       "zensdk_ip_clear_conflict": "Gib eine Adresse ein oder wähle automatische Erkennung, nicht beides.",
       "invalid_energy_scope": "Die Sensorzuordnung konnte nicht gespeichert werden. Prüfe die Netz-Messart und ob PV- oder Prognosequellen mehrfach zugeordnet sind.",
@@ -294,6 +296,7 @@
           "expert": "Expertenmodus",
           "dashboard": "HEMS-Dashboard",
           "smart_mode": "Zendure-SmartMode",
+          "surplus_loads": "Überschussverbraucher",
           "native_zendure": "Natives Zendure",
           "training": "Regelungstraining",
           "debug": "Debug-Modus"
@@ -323,6 +326,11 @@
           "installed_pv_wp": "Installierte theoretische PV-Modulleistung der Anlage in Wp. Dieser Wert wird für relative PV-Kontextschwellen und weitere PV-bezogene Logik verwendet."
         }
       },
+      "surplus_loads": {"title": "Überschussverbraucher", "description": "Beliebig viele normale Home-Assistant-Schalter einrichten. Diese Entwicklungsversion speichert die Einträge und zeigt nur eine Vorschau; sie schaltet keine Verbraucher.", "menu_options": {"surplus_load_add": "Verbraucher hinzufügen", "surplus_load_edit_select": "Verbraucher bearbeiten", "surplus_load_remove": "Verbraucher entfernen"}},
+      "surplus_load_add": {"title": "Überschussverbraucher hinzufügen", "data": {"entity_id": "Schalter", "rated_power_w": "Leistungsaufnahme (W)", "priority": "Priorität"}, "data_description": {"priority": "Kleinere Zahlen werden zuerst zugeschaltet. Die Anzahl ist nicht fest begrenzt."}},
+      "surplus_load_edit_select": {"title": "Verbraucher zum Bearbeiten wählen", "data": {"entity_id": "Verbraucher"}},
+      "surplus_load_edit": {"title": "Überschussverbraucher bearbeiten", "data": {"entity_id": "Schalter", "rated_power_w": "Leistungsaufnahme (W)", "priority": "Priorität"}},
+      "surplus_load_remove": {"title": "Überschussverbraucher entfernen", "data": {"entity_id": "Verbraucher"}},
       "systems_groups": {"title": "Systeme & Gruppen", "description": "Lege dauerhafte Gruppen für eingerichtete Systeme an. Neu erkannte Geräte bleiben ungruppiert, bis du sie zuordnest. Eine Gruppenmitgliedschaft aktiviert keine gleichzeitige Leistungsregelung.", "menu_options": {"group_create": "Gruppe anlegen", "group_edit_select": "Gruppe bearbeiten oder Systeme verschieben", "group_remove": "Gruppe entfernen"}},
       "group_create": {"title": "Batteriegruppe anlegen", "description": "Vergib einen Namen und füge optional eingerichtete Systeme hinzu. Die Gruppenregelung bleibt aus, bis du sie ausdrücklich aktivierst. Bereits einer anderen Gruppe zugeordnete Systeme werden beim Speichern verschoben.", "data": {"name": "Gruppenname", "members": "Systeme in der Gruppe", "control_enabled": "Gestufte Gruppenregelung aktivieren", "balancing_policy": "Balancing-Strategie", "soc_delta_pct": "SoC-Abstand zum Wechsel (%)", "objective": "Gruppenziel", "peak_import_limit_w": "Maximaler Netzbezug (W)", "ups_charge_target_soc_pct": "USV-Ladeziel (SoC %)", "ups_reserve_soc_pct": "USV-Reserve (SoC %)"}, "data_description": {"control_enabled": "Steuert diese Gruppe produktiv, aber nur bei aktivierter Integrationssteuerung sowie gültiger Sensorzuordnung, elektrischer Topologie, eingerichteten Geräten und bestandenen Schutzprüfungen."}},
       "group_edit_select": {"title": "Batteriegruppe auswählen", "data": {"group_id": "Gruppe"}},
@@ -559,6 +567,7 @@
       }
     },
     "sensor": {
+      "surplus_load_preview_status": {"name": "Überschussverbraucher Vorschau"},
       "grid_power": {"name": "Netzleistung"},
       "grid_phase_a_power": {"name": "Shelly-Netzleistung Phase A"},
       "grid_phase_b_power": {"name": "Shelly-Netzleistung Phase B"},

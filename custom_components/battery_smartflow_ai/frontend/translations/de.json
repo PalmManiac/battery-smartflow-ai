@@ -1,4 +1,12 @@
 {
+  "surplus_loads": "Überschussverbraucher",
+  "surplus_load_add": "Verbraucher hinzufügen",
+  "surplus_load_edit_select": "Verbraucher bearbeiten",
+  "surplus_load_remove": "Verbraucher entfernen",
+  "option_entity_id": "Schalter",
+  "option_rated_power_w": "Leistungsaufnahme (W)",
+  "option_priority": "Priorität (kleinere Zahl zuerst)",
+  "invalid_surplus_load": "Wähle einen eindeutigen Schalter und gültige Werte für Leistung und Priorität.",
   "observation_mode": "Beobachtungsmodus",
   "setup_state": "Einrichtung",
   "setup_configured": "Eingerichtet",
@@ -539,5 +547,19 @@
   "topology_record_in_use": "Der Eintrag wird noch von einem Geräteausgang oder Stromkreis verwendet.",
   "topology_record_missing": "Der ausgewählte Topologie-Eintrag ist nicht mehr vorhanden.",
   "options_loading": "Gruppeneinrichtung wird geladen …",
-  "options_open_failed": "Der Dialog konnte nicht geöffnet werden. Technische Meldung:"
+  "options_open_failed": "Der Dialog konnte nicht geöffnet werden. Technische Meldung:",
+  "surplus_preview_status": "Vorschau-Status",
+  "surplus_preview_recommendation": "Würde einschalten",
+  "surplus_preview_only": "Nur Vorschau: Es werden noch keine Verbraucher geschaltet.",
+  "surplus_priority": "Priorität",
+  "surplus_status_not_configured": "Keine Verbraucher eingerichtet",
+  "surplus_status_configuration_invalid": "Konfiguration ungültig",
+  "surplus_status_ready": "Einschalten empfohlen",
+  "surplus_status_telemetry_unavailable": "Messwerte fehlen",
+  "surplus_status_grid_import": "Netzbezug aktiv",
+  "surplus_status_battery_discharge": "Batterie entlädt",
+  "surplus_status_batteries_not_full": "Batterie noch nicht voll",
+  "surplus_status_switch_unavailable": "Schalter nicht erreichbar",
+  "surplus_status_all_on": "Alle Verbraucher bereits an",
+  "surplus_status_waiting_for_surplus": "Warte auf stabilen Überschuss"
 }
