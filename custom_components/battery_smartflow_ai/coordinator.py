@@ -10039,6 +10039,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                     enabled=bool(self.entry.options.get(
                                         SETTING_COLD_PROTECTION_WAKEUP_50W, False
                                     )),
+                                    heating_active=heating,
+                                    protection_active=protected,
                                 )
                             )
                             or (ac_input.valid and float(ac_input.value) > 150)
