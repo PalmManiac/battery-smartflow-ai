@@ -29,11 +29,16 @@ class NativePackProfile:
 def resolve_pack_profile(
     serial: str | None,
     pack_type: str | int | None,
+    parent_model: str | None = None,
 ) -> NativePackProfile | None:
     """Resolve the confirmed type-5 model before serial and other type evidence."""
 
     normalized_serial = str(serial or "").strip().upper()
     normalized_type = str(pack_type).strip() if pack_type is not None else ""
+    normalized_parent = "".join(
+        character for character in str(parent_model or "").upper() if character.isalnum()
+    )
+    parent_is_sf4000 = normalized_parent.startswith(("SF4000", "SOLARFLOW4000"))
     # Type 5 identifies AB3000X. Prefer this confirmed telemetry over the older
     # generic F-serial mapping (AB3000), which does not distinguish the X variant.
     if normalized_type == "5":
@@ -48,11 +53,9 @@ def resolve_pack_profile(
                 "serial",
             )
         if prefix == "B":
-            return NativePackProfile(
-                "I8000" if normalized_type == "70" else "AB1000S",
-                8.0 if normalized_type == "70" else 0.96,
-                "serial_and_pack_type" if normalized_type == "70" else "serial",
-            )
+            if normalized_type == "70" and parent_is_sf4000:
+                return NativePackProfile("I8000", 8.0, "parent_and_pack_type")
+            return NativePackProfile("AB1000S", 0.96, "serial")
         if prefix == "C":
             suffix = {"F": "S", "E": "X"}.get(normalized_serial[3], "")
             return NativePackProfile(f"AB2000{suffix}", 1.92, "serial")
@@ -66,7 +69,6 @@ def resolve_pack_profile(
             return NativePackProfile(model, capacity, "serial")
 
     type_profiles = {
-        "70": ("I8000", 8.0),
         "250": ("AB1000", 0.96),
         "300": ("AB2000S / AB2000X", 1.92),
         "500": ("I2400", 2.4),
@@ -74,11 +76,17 @@ def resolve_pack_profile(
     if normalized_type in type_profiles:
         model, capacity = type_profiles[normalized_type]
         return NativePackProfile(model, capacity, "pack_type")
+    if normalized_type == "70" and parent_is_sf4000:
+        return NativePackProfile("I8000", 8.0, "parent_and_pack_type")
     return None
 
 
-def pack_capacity_kwh(serial: str | None, pack_type: str | None) -> float | None:
-    profile = resolve_pack_profile(serial, pack_type)
+def pack_capacity_kwh(
+    serial: str | None,
+    pack_type: str | None,
+    parent_model: str | None = None,
+) -> float | None:
+    profile = resolve_pack_profile(serial, pack_type, parent_model)
     return profile.capacity_kwh if profile is not None else None
 
 
@@ -115,6 +123,7 @@ def native_capacity(
             return NativeCapacity(len(packs), None, "pack_data_unavailable")
         capacity = pack_capacity_kwh(
             pack.serial_number, pack.pack_type.value if pack.pack_type.valid else None,
+            getattr(state, "model", None),
         )
         if capacity is None:
             return NativeCapacity(len(packs), None, "unknown_pack_profile")
@@ -139,6 +148,7 @@ def native_inventory_capacity(state: NeutralDeviceState | None) -> NativeCapacit
         capacity = pack_capacity_kwh(
             pack.serial_number,
             pack.pack_type.value if pack.pack_type.valid else None,
+            getattr(state, "model", None),
         )
         if capacity is None:
             return NativeCapacity(len(state.packs), None, "unknown_pack_profile")

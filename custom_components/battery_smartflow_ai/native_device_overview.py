@@ -255,6 +255,7 @@ def build_native_device_overview(
                     pack_model=_pack_model(
                         observed_pack_type or pack_identity.pack_type,
                         pack_identity.serial_number or observed.serial_number,
+                        profile_key or getattr(state, "model", None),
                     ),
                     firmware=observed.firmware,
                     measurements=MappingProxyType(
@@ -284,6 +285,7 @@ def build_native_device_overview(
                             "capacity_kwh": _optional_value(pack_capacity_kwh(
                                 observed.serial_number,
                                 observed.pack_type.value if observed.pack_type.valid else None,
+                                profile_key or getattr(state, "model", None),
                             )),
                             "status": _pack_status(observed.state_code),
                             "heating_active": _boolean_status(
@@ -511,14 +513,15 @@ def _boolean_status(value, *, retain_stale: bool = False):
 def _pack_model(
     value: str | None,
     serial_number: str | None = None,
+    parent_model: str | None = None,
 ) -> str | None:
     """Resolve only verified pack models; never present a numeric code as one."""
 
     if value is None:
-        profile = resolve_pack_profile(serial_number, None)
+        profile = resolve_pack_profile(serial_number, None, parent_model)
         return profile.model if profile is not None else None
     normalized = str(value).strip()
-    profile = resolve_pack_profile(serial_number, normalized)
+    profile = resolve_pack_profile(serial_number, normalized, parent_model)
     if profile is not None:
         return profile.model
     return normalized if normalized and not normalized.isdecimal() else None
