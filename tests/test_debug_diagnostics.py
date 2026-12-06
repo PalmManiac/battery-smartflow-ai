@@ -17,6 +17,7 @@ from custom_components.battery_smartflow_ai.const import DOMAIN
 from custom_components.battery_smartflow_ai.debug_exporter import DEBUG_DIRECTORY
 from custom_components.battery_smartflow_ai.diagnostics import (
     _load_latest_package,
+    _multi_system_snapshot,
     async_get_config_entry_diagnostics,
 )
 
@@ -54,6 +55,28 @@ class DebugDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(result["status"], "debug_package_unavailable")
+
+    def test_multi_system_snapshot_includes_charge_commit_origin(self) -> None:
+        coordinator = SimpleNamespace(
+            entry=SimpleNamespace(options={}),
+            native_zendure=None,
+            _persist={
+                "charge_commit_active": True,
+                "charge_commit_source_reason": "learned_charge_window_active",
+                "charge_commit_target_soc": 45.0,
+                "charge_commit_price_per_kwh": 0.1536,
+                "charge_commit_started_at": "2026-12-06T00:48:00+00:00",
+            },
+        )
+        hass = SimpleNamespace(data={DOMAIN: {"entry": coordinator}})
+
+        snapshot = _multi_system_snapshot(hass)
+
+        commit = snapshot["systems"][0]["charge_commit"]
+        self.assertTrue(commit["charge_commit_active"])
+        self.assertEqual(commit["charge_commit_source_reason"], "learned_charge_window_active")
+        self.assertEqual(commit["charge_commit_target_soc"], 45.0)
+        self.assertEqual(commit["charge_commit_price_per_kwh"], 0.1536)
 
     async def _download_with_both_captures(self, *, debug_path: str | None):
         native_path = self.directory / "zendure_initial_sync_old.json"
