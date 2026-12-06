@@ -598,5 +598,6 @@
   "surplus_measure_cancelled": "Annulée",
   "option_device_id": "Appareil",
   "option_power_entity_id": "Capteur de puissance",
-  "surplus_measure_stop": "Arrêter la mesure"
+  "surplus_measure_stop": "Arrêter la mesure",
+  "surplus_device_pending_help": "Vérifiez l’interrupteur et le capteur de puissance. L’enregistrement prépare seulement la mesure. Aucun appareil n’est allumé et aucune puissance n’est définie. Lancez ensuite la mesure dans la liste."
 }

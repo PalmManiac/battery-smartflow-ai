@@ -578,5 +578,6 @@
   "surplus_measure_cancelled": "Abgebrochen",
   "option_device_id": "Gerät",
   "option_power_entity_id": "Leistungssensor",
-  "surplus_measure_stop": "Messung abbrechen"
+  "surplus_measure_stop": "Messung abbrechen",
+  "surplus_device_pending_help": "Prüfe Schalter und Leistungssensor. Speichern merkt das Gerät nur für die Messung vor. Es wird dabei noch nichts eingeschaltet und noch kein Leistungswert gesetzt. Starte die Messung danach in der Verbraucherliste."
 }
