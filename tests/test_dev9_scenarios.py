@@ -875,6 +875,36 @@ class Dev9Point1ChargePowerScenarios(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result.charge_w, 2320.0)
 
+    def test_learned_charge_waits_when_all_future_prices_are_neutral(self) -> None:
+        plan = SimpleNamespace(
+            status="ready",
+            mode="charge",
+            decision_reason="learned_charge_window_active",
+            required_charge_energy_kwh=1.0,
+            requested_charge_power_w=1200.0,
+        )
+        neutral_prices = [
+            PricePoint(
+                start=NOW + timedelta(minutes=15 * index),
+                end=NOW + timedelta(minutes=15 * (index + 1)),
+                price=price,
+            )
+            for index, price in enumerate((0.1536, 0.16, 0.17, 0.16))
+        ]
+        result = LearnedPlanningRule().evaluate(
+            DecisionEngine(),
+            context(
+                soc=15.0,
+                profit_margin_pct=30.0,
+                avg_charge_price=0.17,
+                learned_planning_enabled=True,
+                learned_charge_plan=plan,
+                price_now=0.1536,
+                price_points=neutral_prices,
+            ),
+        )
+        self.assertIsNone(result)
+
     def test_complete_plan_separates_estimate_from_power_request(self) -> None:
         model = LearnedSlotModel(
             slot_kwh=[0.05] * 96,
