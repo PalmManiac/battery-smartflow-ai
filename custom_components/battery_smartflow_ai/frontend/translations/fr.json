@@ -597,5 +597,6 @@
   "surplus_measure_turn_off_failed": "Arrêt impossible",
   "surplus_measure_cancelled": "Annulée",
   "option_device_id": "Appareil",
-  "option_power_entity_id": "Capteur de puissance"
+  "option_power_entity_id": "Capteur de puissance",
+  "surplus_measure_stop": "Arrêter la mesure"
 }

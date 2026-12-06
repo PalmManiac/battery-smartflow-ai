@@ -577,5 +577,6 @@
   "surplus_measure_turn_off_failed": "Ausschalten fehlgeschlagen",
   "surplus_measure_cancelled": "Abgebrochen",
   "option_device_id": "Gerät",
-  "option_power_entity_id": "Leistungssensor"
+  "option_power_entity_id": "Leistungssensor",
+  "surplus_measure_stop": "Messung abbrechen"
 }

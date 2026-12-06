@@ -55,6 +55,7 @@ SERVICE_STOP_REGULATION_TRAINING = "stop_regulation_training"
 SERVICE_APPLY_REGULATION_TRAINING_CANDIDATE = "apply_regulation_training_candidate"
 SERVICE_RESET_REGULATION_TRAINING_CANDIDATE = "reset_regulation_training_candidate"
 SERVICE_START_SURPLUS_MEASUREMENT = "start_surplus_measurement"
+SERVICE_STOP_SURPLUS_MEASUREMENT = "stop_surplus_measurement"
 
 
 class _DisabledNativeRuntime:
@@ -111,6 +112,17 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 vol.Required("entity_id"): str,
                 vol.Required("confirm"): vol.In({True}),
             }),
+        )
+    if not hass.services.has_service(DOMAIN, SERVICE_STOP_SURPLUS_MEASUREMENT):
+        async def async_stop_surplus_measurement(call: ServiceCall) -> None:
+            coordinator = _coordinator_for_call(hass, call)
+            await coordinator.async_stop_surplus_measurement()
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_STOP_SURPLUS_MEASUREMENT,
+            async_stop_surplus_measurement,
+            schema=vol.Schema({vol.Optional("entry_id"): str}),
         )
     if not hass.services.has_service(DOMAIN, SERVICE_START_DEBUG_RECORDING):
         async def async_start_debug_recording(call: ServiceCall) -> None:

@@ -577,5 +577,6 @@
   "surplus_measure_turn_off_failed": "Could not switch off",
   "surplus_measure_cancelled": "Cancelled",
   "option_device_id": "Device",
-  "option_power_entity_id": "Power sensor"
+  "option_power_entity_id": "Power sensor",
+  "surplus_measure_stop": "Stop measurement"
 }

@@ -6765,6 +6765,18 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             f"surplus measurement {entity_id}",
         )
 
+    async def async_stop_surplus_measurement(self) -> None:
+        """Cancel a running measurement and let its cleanup turn the switch off."""
+
+        task = self._surplus_measurement_task
+        if task is None or task.done():
+            return
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
     def _surplus_power_w(self, entity_id: str) -> float | None:
         state = self.hass.states.get(entity_id)
         if state is None or state.attributes.get("device_class") != "power":

@@ -170,6 +170,13 @@ class BatterySmartFlowDashboard extends HTMLElement {
         });
         return;
       }
+      const stopMeasurement = nodeFor("[data-surplus-measure-stop]");
+      if (stopMeasurement) {
+        this._callTraining("stop_surplus_measurement", stopMeasurement, {
+          entry_id: stopMeasurement.dataset.entryId,
+        });
+        return;
+      }
       const groupEdit = nodeFor("[data-group-edit]");
       if (groupEdit) {
         this._optionsReturnFocus = groupEdit;
@@ -1542,6 +1549,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       apply_regulation_training_candidate: ["training_applied", "training_apply"],
       reset_regulation_training_candidate: ["training_reset_done", "training_reset"],
       start_surplus_measurement: ["surplus_measure_started", "surplus_measure_start"],
+      stop_surplus_measurement: ["surplus_measure_cancelled", "surplus_measure_stop"],
     }[service] || ["training_failed", "apply"];
     button.textContent = this._t("saving");
     this._hass.callService("battery_smartflow_ai", service, data).then(() => {
@@ -2122,7 +2130,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const surplusLoads = Array.isArray(entry.surplus_loads) ? entry.surplus_loads : [];
       const recommended = surplusState?.attributes?.recommended_entity_id;
       const measurement = surplusState?.attributes?.measurement || {};
-      surplusCards.push(`<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="detail-row"><span>${this._escape(this._t("surplus_preview_status"))}</span><strong>${this._escape(this._t(`surplus_status_${surplusStatus}`))}</strong></div>${recommended ? `<p>${this._escape(this._t("surplus_preview_recommendation"))}: ${this._escape(recommended)}</p>` : ""}<div>${surplusLoads.map((load) => `<div class="detail-row"><span>${this._escape(load.entity_id)}</span><strong>${load.measurement_pending ? this._escape(this._t("surplus_measure_pending")) : `${this._escape(String(load.rated_power_w))} W`} · ${this._escape(this._t("surplus_priority"))} ${this._escape(String(load.priority))}</strong>${load.power_entity_id ? `<small>${this._escape(load.power_entity_id)}</small><button class="apply" type="button" data-surplus-measure="${this._escape(load.entity_id)}" data-entry-id="${entryId}" ${measurement.status === "running" ? "disabled" : ""}>${this._escape(this._t("surplus_measure_start"))}</button>` : ""}</div>`).join("")}</div>${measurement.status && measurement.status !== "idle" ? `<p>${this._escape(this._t("surplus_measure_status"))}: ${this._escape(this._t(`surplus_measure_${measurement.status}`))}${measurement.samples ? ` · ${this._escape(String(measurement.samples))}` : ""}</p>` : ""}<p class="training-muted">${this._escape(this._t("surplus_preview_only"))}</p></article>`);
+      surplusCards.push(`<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="detail-row"><span>${this._escape(this._t("surplus_preview_status"))}</span><strong>${this._escape(this._t(`surplus_status_${surplusStatus}`))}</strong></div>${recommended ? `<p>${this._escape(this._t("surplus_preview_recommendation"))}: ${this._escape(recommended)}</p>` : ""}<div>${surplusLoads.map((load) => `<div class="detail-row"><span>${this._escape(load.entity_id)}</span><strong>${load.measurement_pending ? this._escape(this._t("surplus_measure_pending")) : `${this._escape(String(load.rated_power_w))} W`} · ${this._escape(this._t("surplus_priority"))} ${this._escape(String(load.priority))}</strong>${load.power_entity_id ? `<small>${this._escape(load.power_entity_id)}</small><button class="apply" type="button" data-surplus-measure="${this._escape(load.entity_id)}" data-entry-id="${entryId}" ${measurement.status === "running" ? "disabled" : ""}>${this._escape(this._t("surplus_measure_start"))}</button>` : ""}</div>`).join("")}</div>${measurement.status && measurement.status !== "idle" ? `<p>${this._escape(this._t("surplus_measure_status"))}: ${this._escape(this._t(`surplus_measure_${measurement.status}`))}${measurement.samples ? ` · ${this._escape(String(measurement.samples))}` : ""}</p>` : ""}${measurement.status === "running" ? `<button class="apply" type="button" data-surplus-measure-stop data-entry-id="${entryId}">${this._escape(this._t("surplus_measure_stop"))}</button>` : ""}<p class="training-muted">${this._escape(this._t("surplus_preview_only"))}</p></article>`);
       debugCards.push(
         `<article class="dashboard-entry-card debug-entry">${entryHeading}<div class="detail-row"><span>${this._escape(this._t("training_status"))}</span><strong>${this._escape(this._t(debugActive ? "debug_active" : "debug_idle"))}</strong></div>${debugActive ? `<div class="detail-row"><span>${this._escape(this._t("debug_samples"))}</span><strong>${this._escape(debugSamples)}</strong></div><div class="detail-row"><span>${this._escape(this._t("debug_end"))}</span><strong>${this._escape(debugEnds)}</strong></div>` : `<div class="debug-duration"><label for="debug-duration-${entryId}">${this._escape(this._t("debug_duration"))}</label><select id="debug-duration-${entryId}" data-debug-duration="${entryId}"><option value="10">10 min</option><option value="30">30 min</option><option value="60">60 min</option><option value="120">120 min</option></select></div>`}<button class="apply" type="button" data-dashboard-setting="debug-${debugActive ? "stop" : "start"}" data-entry-id="${entryId}">${this._escape(this._t(debugActive ? "debug_stop" : "debug_start"))}</button></article>`
       );

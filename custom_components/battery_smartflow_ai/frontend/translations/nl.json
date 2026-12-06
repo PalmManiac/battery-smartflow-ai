@@ -578,5 +578,6 @@
   "surplus_measure_turn_off_failed": "Uitschakelen mislukt",
   "surplus_measure_cancelled": "Afgebroken",
   "option_device_id": "Apparaat",
-  "option_power_entity_id": "Vermogenssensor"
+  "option_power_entity_id": "Vermogenssensor",
+  "surplus_measure_stop": "Meting stoppen"
 }
