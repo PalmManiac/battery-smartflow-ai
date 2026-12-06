@@ -127,6 +127,23 @@ def _multi_system_snapshot(hass: HomeAssistant) -> dict[str, Any]:
             )
             if isinstance(persisted, dict) and key in persisted
         }
+        charge_commit = {
+            key: persisted.get(key)
+            for key in (
+                "charge_commit_active",
+                "charge_commit_phase",
+                "charge_commit_type",
+                "charge_commit_source_reason",
+                "charge_commit_target_soc",
+                "charge_commit_started_at",
+                "charge_commit_valid_until",
+                "charge_commit_price_per_kwh",
+                "charge_commit_acceptable_price_per_kwh",
+                "charge_commit_requested_power_w",
+                "charge_commit_abort_reason",
+            )
+            if isinstance(persisted, dict) and key in persisted
+        }
         systems.append(
             {
                 "system": f"entry_{index:02d}",
@@ -137,6 +154,7 @@ def _multi_system_snapshot(hass: HomeAssistant) -> dict[str, Any]:
                 "allocation_snapshot": allocation,
                 "regulation_profile": profile,
                 "group_runtime": group_runtime,
+                "charge_commit": charge_commit,
             }
         )
     snapshot = {"active_system_count": len(systems), "systems": systems}

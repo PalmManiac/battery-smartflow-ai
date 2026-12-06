@@ -406,6 +406,28 @@ class LearnedPlanningRule(BaseRule):
             "learned_charge_window_latest_start_reached",
             "learned_charge_window_deadline_too_close_start_now",
         ):
+            # A learned deadline may be based on the relative peak of an almost
+            # flat price curve. That alone does not justify buying grid energy.
+            # Keep this optional price strategy idle unless the forecast contains
+            # a future slot where discharging the charged energy is worthwhile.
+            current_price = engine._current_import_price(ctx)
+            discharge_threshold = engine._compute_effective_discharge_threshold(ctx)
+            future_prices = [
+                point.price
+                for point in engine._import_price_points(ctx)
+                if point.start > ctx.now
+            ]
+            if (
+                current_price is None
+                or discharge_threshold is None
+                or not future_prices
+                or max(future_prices) < max(
+                    float(discharge_threshold),
+                    float(current_price) * (1.0 + max(0.0, float(ctx.profit_margin_pct)) / 100.0),
+                )
+            ):
+                return None
+
             planned_power_w = float(
                 getattr(plan, "requested_charge_power_w", 0.0) or 0.0
             )
