@@ -8,7 +8,11 @@ from typing import Any
 
 
 MAX_DATA_AGE_SECONDS = 30.0
-MAX_COLD_PACK_TEMPERATURE_C = 2.0
+# The SF2400 Pro can keep reporting cold protection until its packs reach about
+# 11 C. Permit a renewed wakeup while the device itself still reports the fault.
+MAX_COLD_WAKEUP_PACK_TEMPERATURE_C = 12.0
+INITIAL_50W_WAKEUP_MAX_SECONDS = 1800.0
+MAX_50W_WAKEUP_SECONDS = 3600.0
 
 
 def cold_wakeup_evidence(state: Any, *, now: datetime) -> bool:
@@ -41,7 +45,7 @@ def cold_wakeup_evidence(state: Any, *, now: datetime) -> bool:
         temperatures
         and all(temperature is not None for temperature in temperatures)
         and max(float(temperature) for temperature in temperatures)
-        <= MAX_COLD_PACK_TEMPERATURE_C
+        <= MAX_COLD_WAKEUP_PACK_TEMPERATURE_C
     )
 
 
@@ -80,8 +84,9 @@ def cold_wakeup_stop_command(command: Any) -> bool:
 def cold_wakeup_50w_should_stop(
     *, ac_input: Any, pv_input: Any, now: datetime,
     active_seconds: float, enabled: bool,
+    heating_active: Any = None, protection_active: Any = None,
 ) -> bool:
-    """Fail closed if the bounded wakeup uses grid power or loses telemetry."""
+    """Stop a 50 W wakeup on grid draw, lost telemetry or completed heating."""
 
     def recent_watts(measured: Any) -> float | None:
         observed = getattr(measured, "observed_at", None)
@@ -98,10 +103,32 @@ def cold_wakeup_50w_should_stop(
 
     grid_w = recent_watts(ac_input)
     pv_w = recent_watts(pv_input)
+
+    def recent_flag(measured: Any) -> bool | None:
+        observed = getattr(measured, "observed_at", None)
+        if not getattr(measured, "valid", False) or observed is None:
+            return None
+        age = (now - observed).total_seconds()
+        if age < 0 or age > MAX_DATA_AGE_SECONDS:
+            return None
+        value = getattr(measured, "value", None)
+        return value if isinstance(value, bool) else None
+
+    heating = recent_flag(heating_active)
+    protection = recent_flag(protection_active)
     return bool(
         not enabled
         or grid_w is None
         or grid_w > 5
-        or active_seconds >= 1800
+        or active_seconds >= MAX_50W_WAKEUP_SECONDS
+        or (
+            active_seconds >= INITIAL_50W_WAKEUP_MAX_SECONDS
+            and not (
+                heating is True
+                and protection is True
+                and pv_w is not None
+                and pv_w > 5
+            )
+        )
         or (active_seconds >= 60 and (pv_w is None or pv_w <= 5))
     )
