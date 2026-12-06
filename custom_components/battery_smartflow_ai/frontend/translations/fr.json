@@ -581,5 +581,21 @@
   "surplus_status_batteries_not_full": "Batterie pas encore pleine",
   "surplus_status_switch_unavailable": "Interrupteur indisponible",
   "surplus_status_all_on": "Tous les appareils sont allumés",
-  "surplus_status_waiting_for_surplus": "Attente d’un surplus stable"
+  "surplus_status_waiting_for_surplus": "Attente d’un surplus stable",
+  "surplus_load_device": "Ajouter un appareil mesuré",
+  "surplus_measure_warning": "L’appareil sera immédiatement allumé pendant environ 10 minutes puis éteint. Il peut consommer de l’électricité du réseau. Démarrer la mesure ?",
+  "surplus_measure_start": "Mesurer la puissance",
+  "surplus_measure_started": "Mesure démarrée",
+  "surplus_measure_pending": "Mesure en attente",
+  "surplus_measure_status": "Mesure",
+  "surplus_measure_running": "En cours",
+  "surplus_measure_completed": "Terminée",
+  "surplus_measure_insufficient_samples": "Mesures valides insuffisantes",
+  "surplus_measure_switch_off_during_measurement": "Interrupteur éteint",
+  "surplus_measure_sensor_unavailable": "Capteur indisponible",
+  "surplus_measure_service_error": "Erreur de service",
+  "surplus_measure_turn_off_failed": "Arrêt impossible",
+  "surplus_measure_cancelled": "Annulée",
+  "option_device_id": "Appareil",
+  "option_power_entity_id": "Capteur de puissance"
 }

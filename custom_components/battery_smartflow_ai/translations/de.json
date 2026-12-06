@@ -274,7 +274,8 @@
       "group_not_found": "Die ausgewählte Batteriegruppe ist nicht mehr vorhanden.",
       "topology_record_in_use": "Der Eintrag wird noch von einem Geräteausgang oder Stromkreis verwendet.",
       "topology_record_missing": "Der ausgewählte Topologie-Eintrag ist nicht mehr vorhanden.",
-      "surplus_load_missing": "Der ausgewählte Verbraucher ist nicht mehr vorhanden."
+      "surplus_load_missing": "Der ausgewählte Verbraucher ist nicht mehr vorhanden.",
+      "surplus_device_missing": "Kein geeignetes Gerät gefunden"
     },
     "error": {
       "invalid_zensdk_ip": "Gib eine private IPv4-Adresse des Zendure-Geräts ein.",
@@ -326,7 +327,9 @@
           "installed_pv_wp": "Installierte theoretische PV-Modulleistung der Anlage in Wp. Dieser Wert wird für relative PV-Kontextschwellen und weitere PV-bezogene Logik verwendet."
         }
       },
-      "surplus_loads": {"title": "Überschussverbraucher", "description": "Beliebig viele normale Home-Assistant-Schalter einrichten. Diese Entwicklungsversion speichert die Einträge und zeigt nur eine Vorschau; sie schaltet keine Verbraucher.", "menu_options": {"surplus_load_add": "Verbraucher hinzufügen", "surplus_load_edit_select": "Verbraucher bearbeiten", "surplus_load_remove": "Verbraucher entfernen"}},
+      "surplus_loads": {"title": "Überschussverbraucher", "description": "Beliebig viele normale Home-Assistant-Schalter einrichten. Diese Entwicklungsversion speichert die Einträge und zeigt nur eine Vorschau; sie schaltet keine Verbraucher.", "menu_options": {"surplus_load_device": "Messbares Gerät hinzufügen", "surplus_load_add": "Verbraucher hinzufügen", "surplus_load_edit_select": "Verbraucher bearbeiten", "surplus_load_remove": "Verbraucher entfernen"}},
+      "surplus_load_device": {"title": "Gerät mit Leistungssensor", "data": {"device_id": "Gerät"}},
+      "surplus_load_device_entities": {"title": "Messbares Gerät hinzufügen", "data": {"entity_id": "Schalter", "power_entity_id": "Leistungssensor", "priority": "Priorität"}},
       "surplus_load_add": {"title": "Überschussverbraucher hinzufügen", "data": {"entity_id": "Schalter", "rated_power_w": "Leistungsaufnahme (W)", "priority": "Priorität"}, "data_description": {"priority": "Kleinere Zahlen werden zuerst zugeschaltet. Die Anzahl ist nicht fest begrenzt."}},
       "surplus_load_edit_select": {"title": "Verbraucher zum Bearbeiten wählen", "data": {"entity_id": "Verbraucher"}},
       "surplus_load_edit": {"title": "Überschussverbraucher bearbeiten", "data": {"entity_id": "Schalter", "rated_power_w": "Leistungsaufnahme (W)", "priority": "Priorität"}},

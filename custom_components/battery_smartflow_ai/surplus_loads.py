@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
+from statistics import median
 from typing import Any
 
 
@@ -19,12 +20,16 @@ class SurplusLoad:
     entity_id: str
     rated_power_w: float
     priority: int = 0
+    power_entity_id: str | None = None
+    measurement_pending: bool = False
 
     def __post_init__(self) -> None:
         if not self.entity_id.startswith("switch."):
             raise ValueError("surplus consumer must be a switch entity")
         if not isfinite(self.rated_power_w) or self.rated_power_w <= 0:
             raise ValueError("rated_power_w must be finite and positive")
+        if self.power_entity_id is not None and not self.power_entity_id.startswith("sensor."):
+            raise ValueError("power measurement must be a sensor entity")
 
 
 def configured_surplus_loads(raw: Any) -> list[SurplusLoad]:
@@ -52,9 +57,22 @@ def configured_surplus_loads(raw: Any) -> list[SurplusLoad]:
             raise ValueError("invalid surplus load power or priority") from err
         if priority < 0:
             raise ValueError("priority must be non-negative")
-        result.append(SurplusLoad(entity_id, power, priority))
+        power_entity_id = item.get("power_entity_id") or None
+        result.append(SurplusLoad(entity_id, power, priority, power_entity_id, item.get("measurement_pending") is True))
         seen.add(entity_id)
     return result
+
+
+def measured_rated_power(samples: list[float], *, minimum_samples: int = 90) -> float | None:
+    """Accept only a sustained positive power measurement."""
+
+    if len(samples) < minimum_samples or any(not isfinite(value) or value < 0 for value in samples):
+        return None
+    result = median(samples)
+    if result <= 0:
+        return None
+    stable = sum(abs(value - result) <= max(20.0, result * 0.25) for value in samples)
+    return round(result, 1) if stable / len(samples) >= 0.8 else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +119,7 @@ class SurplusLoadPlanner:
         ):
             if not isfinite(value) or value < 0:
                 raise ValueError("planner thresholds must be finite and non-negative")
-        self._loads = sorted(loads, key=lambda load: (load.priority, load.entity_id))
+        self._loads = sorted((load for load in loads if not load.measurement_pending), key=lambda load: (load.priority, load.entity_id))
         self._start_margin_w = start_margin_w
         self._start_delay_s = start_delay_s
         self._import_tolerance_w = import_tolerance_w

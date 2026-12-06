@@ -562,5 +562,21 @@
   "surplus_status_batteries_not_full": "Batterij nog niet vol",
   "surplus_status_switch_unavailable": "Schakelaar niet beschikbaar",
   "surplus_status_all_on": "Alle verbruikers al aan",
-  "surplus_status_waiting_for_surplus": "Wacht op stabiel overschot"
+  "surplus_status_waiting_for_surplus": "Wacht op stabiel overschot",
+  "surplus_load_device": "Gemeten apparaat toevoegen",
+  "surplus_measure_warning": "De verbruiker wordt direct ongeveer 10 minuten ingeschakeld en daarna uitgeschakeld. Daarbij kan stroom van het net worden afgenomen. Meting starten?",
+  "surplus_measure_start": "Vermogen meten",
+  "surplus_measure_started": "Meting gestart",
+  "surplus_measure_pending": "Meting in afwachting",
+  "surplus_measure_status": "Meting",
+  "surplus_measure_running": "Bezig",
+  "surplus_measure_completed": "Voltooid",
+  "surplus_measure_insufficient_samples": "Te weinig geldige metingen",
+  "surplus_measure_switch_off_during_measurement": "Schakelaar uitgeschakeld",
+  "surplus_measure_sensor_unavailable": "Sensor niet beschikbaar",
+  "surplus_measure_service_error": "Servicefout",
+  "surplus_measure_turn_off_failed": "Uitschakelen mislukt",
+  "surplus_measure_cancelled": "Afgebroken",
+  "option_device_id": "Apparaat",
+  "option_power_entity_id": "Vermogenssensor"
 }

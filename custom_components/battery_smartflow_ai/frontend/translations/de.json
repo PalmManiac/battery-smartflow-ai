@@ -561,5 +561,21 @@
   "surplus_status_batteries_not_full": "Batterie noch nicht voll",
   "surplus_status_switch_unavailable": "Schalter nicht erreichbar",
   "surplus_status_all_on": "Alle Verbraucher bereits an",
-  "surplus_status_waiting_for_surplus": "Warte auf stabilen Überschuss"
+  "surplus_status_waiting_for_surplus": "Warte auf stabilen Überschuss",
+  "surplus_load_device": "Messbares Gerät hinzufügen",
+  "surplus_measure_warning": "Der Verbraucher wird sofort für etwa 10 Minuten eingeschaltet und anschließend ausgeschaltet. Dabei kann Strom aus dem Netz bezogen werden. Messung starten?",
+  "surplus_measure_start": "Leistung messen",
+  "surplus_measure_started": "Messung gestartet",
+  "surplus_measure_pending": "Messung ausstehend",
+  "surplus_measure_status": "Messung",
+  "surplus_measure_running": "Läuft",
+  "surplus_measure_completed": "Abgeschlossen",
+  "surplus_measure_insufficient_samples": "Zu wenig gültige Messwerte",
+  "surplus_measure_switch_off_during_measurement": "Schalter wurde ausgeschaltet",
+  "surplus_measure_sensor_unavailable": "Sensor nicht verfügbar",
+  "surplus_measure_service_error": "Servicefehler",
+  "surplus_measure_turn_off_failed": "Ausschalten fehlgeschlagen",
+  "surplus_measure_cancelled": "Abgebrochen",
+  "option_device_id": "Gerät",
+  "option_power_entity_id": "Leistungssensor"
 }

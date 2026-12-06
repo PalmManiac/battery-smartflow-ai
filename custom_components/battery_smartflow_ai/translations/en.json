@@ -295,7 +295,8 @@
       "group_not_found": "The selected battery group no longer exists.",
       "topology_record_in_use": "This item is still used by a device output or circuit.",
       "topology_record_missing": "The selected topology item no longer exists.",
-      "surplus_load_missing": "The selected consumer no longer exists."
+      "surplus_load_missing": "The selected consumer no longer exists.",
+      "surplus_device_missing": "No suitable device found."
     },
     "error": {
       "invalid_zensdk_ip": "Enter a private IPv4 address for the Zendure device.",
@@ -336,7 +337,9 @@
         "data": {"native_zendure_always_smart_mode_1": "Keep Smart Mode 1 during standby"},
         "data_description": {"native_zendure_always_smart_mode_1": "Enabled by default. This applies when the selected model and communication path support direct Smart Mode writes. When disabled, models use their existing standby behavior, including Smart Mode 0 where the device matrix specifies it."}
       },
-      "surplus_loads": {"title": "Surplus consumers", "description": "Add any number of ordinary Home Assistant switches. This development build saves the configuration and shows a read-only decision preview; it does not switch loads.", "menu_options": {"surplus_load_add": "Add consumer", "surplus_load_edit_select": "Edit consumer", "surplus_load_remove": "Remove consumer"}},
+      "surplus_loads": {"title": "Surplus consumers", "description": "Add any number of ordinary Home Assistant switches. This development build saves the configuration and shows a read-only decision preview; it does not switch loads.", "menu_options": {"surplus_load_device": "Add measured device", "surplus_load_add": "Add consumer", "surplus_load_edit_select": "Edit consumer", "surplus_load_remove": "Remove consumer"}},
+      "surplus_load_device": {"title": "Device with power sensor", "data": {"device_id": "Device"}},
+      "surplus_load_device_entities": {"title": "Add measured device", "data": {"entity_id": "Switch", "power_entity_id": "Power sensor", "priority": "Priority"}},
       "surplus_load_add": {"title": "Add surplus consumer", "data": {"entity_id": "Switch", "rated_power_w": "Rated power (W)", "priority": "Priority"}},
       "surplus_load_edit_select": {"title": "Choose consumer to edit", "data": {"entity_id": "Consumer"}},
       "surplus_load_edit": {"title": "Edit surplus consumer", "data": {"entity_id": "Switch", "rated_power_w": "Rated power (W)", "priority": "Priority"}},

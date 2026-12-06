@@ -14,6 +14,7 @@ SurplusLoad = module.SurplusLoad
 SurplusObservation = module.SurplusObservation
 SurplusLoadPlanner = module.SurplusLoadPlanner
 configured_surplus_loads = module.configured_surplus_loads
+measured_rated_power = module.measured_rated_power
 
 
 def observation(t, export, *, import_w=0, discharge=0, full=True, fresh=True, states=None):
@@ -101,3 +102,21 @@ def test_fractional_priority_is_rejected():
         configured_surplus_loads([
             {"entity_id": "switch.load", "rated_power_w": 100, "priority": 1.5}
         ])
+
+
+def test_unmeasured_device_cannot_receive_a_start_recommendation():
+    loads = configured_surplus_loads([
+        {"entity_id": "switch.load", "power_entity_id": "sensor.load_power", "rated_power_w": 1000, "priority": 1, "measurement_pending": True}
+    ])
+    planner = SurplusLoadPlanner(loads, start_delay_s=0)
+    assert planner.evaluate(
+        observation(0, 5000, states={"switch.load": False}), managed_on=set()
+    ) is None
+
+
+def test_power_measurement_requires_sustained_valid_samples():
+    assert measured_rated_power([500.0] * 89) is None
+    assert measured_rated_power([500.0] * 100 + [2000.0]) == 500.0
+    assert measured_rated_power([0.0] * 100) is None
+    assert measured_rated_power([float("nan")] * 100) is None
+    assert measured_rated_power([100.0] * 50 + [1000.0] * 50) is None

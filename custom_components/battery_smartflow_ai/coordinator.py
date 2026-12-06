@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from collections.abc import Sequence
@@ -10,6 +11,7 @@ from typing import Any, Mapping
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
@@ -19,7 +21,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .ai_status import map_ai_status
-from .surplus_loads import SurplusLoadPlanner, SurplusObservation, configured_surplus_loads
+from .surplus_loads import SurplusLoadPlanner, SurplusObservation, configured_surplus_loads, measured_rated_power
 from .cold_wakeup import cold_wakeup_50w_should_stop, cold_wakeup_evidence
 from .soc_plausibility import SocAccountingDecision, evaluate_soc_for_accounting
 from .const import (
@@ -1786,6 +1788,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._surplus_loads = []
             self._surplus_load_config_valid = False
         self._surplus_load_planner = SurplusLoadPlanner(self._surplus_loads)
+        self._surplus_measurement_task: asyncio.Task | None = None
+        self._surplus_measurement: dict[str, Any] = {"status": "idle"}
         self._grid_sensor_gap_grace = GridSensorGapGrace(
             grace_seconds=max(5.0, float(UPDATE_INTERVAL) * 1.5)
         )
@@ -6642,9 +6646,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Show a conservative, read-only consumer decision for live telemetry."""
 
         if not self._surplus_load_config_valid:
-            return {"status": "configuration_invalid", "load_count": 0}
+            return {"status": "configuration_invalid", "load_count": 0, "measurement": self._surplus_measurement}
         if not self._surplus_loads:
-            return {"status": "not_configured", "load_count": 0}
+            return {"status": "not_configured", "load_count": 0, "measurement": self._surplus_measurement}
 
         batteries_full = soc is not None and float(soc) >= float(soc_max)
         runtime = getattr(self, "native_zendure", None)
@@ -6726,7 +6730,101 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "grid_export_w": round(grid_export_w, 1),
             "batteries_full": batteries_full,
             "load_count": len(self._surplus_loads),
+            "measurement": self._surplus_measurement,
         }
+
+    async def async_start_surplus_measurement(self, entity_id: str) -> None:
+        """Start an explicitly confirmed ten-minute device power measurement."""
+
+        if self._surplus_measurement_task and not self._surplus_measurement_task.done():
+            raise ValueError("surplus_measurement_running")
+        load = next((item for item in self._surplus_loads if item.entity_id == entity_id), None)
+        if load is None or not load.power_entity_id:
+            raise ValueError("surplus_measurement_sensor_missing")
+        registry = er.async_get(self.hass)
+        switch_entry = registry.async_get(entity_id)
+        power_entry = registry.async_get(load.power_entity_id)
+        if (
+            switch_entry is None or power_entry is None
+            or not switch_entry.device_id
+            or switch_entry.device_id != power_entry.device_id
+            or switch_entry.disabled_by or power_entry.disabled_by
+        ):
+            raise ValueError("surplus_measurement_device_mismatch")
+        switch = self.hass.states.get(entity_id)
+        if switch is None or switch.state != "off":
+            raise ValueError("surplus_measurement_switch_must_be_off")
+        standby_power = self._surplus_power_w(load.power_entity_id)
+        if standby_power is None:
+            raise ValueError("surplus_measurement_sensor_unavailable")
+        if standby_power > 20:
+            raise ValueError("surplus_measurement_sensor_active_while_off")
+        self._surplus_measurement = {"status": "running", "entity_id": entity_id, "samples": 0}
+        self._surplus_measurement_task = self.hass.async_create_task(
+            self._async_measure_surplus_load(load),
+            f"surplus measurement {entity_id}",
+        )
+
+    def _surplus_power_w(self, entity_id: str) -> float | None:
+        state = self.hass.states.get(entity_id)
+        if state is None or state.attributes.get("device_class") != "power":
+            return None
+        unit = state.attributes.get("unit_of_measurement")
+        if unit not in {"W", "kW"}:
+            return None
+        value = _to_float(state.state, None)
+        if value is None or not math.isfinite(value) or value < 0:
+            return None
+        return value * (1000 if unit == "kW" else 1)
+
+    async def _async_measure_surplus_load(self, load) -> None:
+        samples: list[float] = []
+        result: float | None = None
+        failure = "insufficient_samples"
+        try:
+            await self.hass.services.async_call("switch", "turn_on", {"entity_id": load.entity_id}, blocking=True)
+            for index in range(120):
+                await asyncio.sleep(5)
+                switch = self.hass.states.get(load.entity_id)
+                if switch is None or switch.state != "on":
+                    failure = "switch_off_during_measurement"
+                    break
+                power = self._surplus_power_w(load.power_entity_id)
+                if power is None:
+                    failure = "sensor_unavailable"
+                    break
+                if index >= 6:
+                    samples.append(power)
+                self._surplus_measurement = {"status": "running", "entity_id": load.entity_id, "samples": len(samples)}
+            else:
+                result = measured_rated_power(samples)
+        except asyncio.CancelledError:
+            failure = "cancelled"
+            raise
+        except Exception:
+            failure = "service_error"
+            _LOGGER.exception("Surplus consumer measurement failed")
+        finally:
+            try:
+                final_switch = self.hass.states.get(load.entity_id)
+                if final_switch is not None and final_switch.state == "on":
+                    await self.hass.services.async_call("switch", "turn_off", {"entity_id": load.entity_id}, blocking=True)
+            except Exception:
+                _LOGGER.exception("Could not turn off measured surplus consumer")
+                failure = "turn_off_failed"
+                result = None
+            self._surplus_measurement = {"status": "completed" if result is not None else failure, "entity_id": load.entity_id, "samples": len(samples), "rated_power_w": round(result, 1) if result is not None else None}
+            self._surplus_measurement_task = None
+        if result is not None:
+            options = dict(self.entry.options)
+            records = [dict(item) for item in options.get(CONF_SURPLUS_LOADS, [])]
+            for item in records:
+                if item.get("entity_id") == load.entity_id and item.get("power_entity_id") == load.power_entity_id:
+                    item["rated_power_w"] = round(result, 1)
+                    item.pop("measurement_pending", None)
+                    options[CONF_SURPLUS_LOADS] = records
+                    self.hass.config_entries.async_update_entry(self.entry, options=options)
+                    break
 
     async def _async_update_data(self) -> dict[str, Any]:
         # Include periodic cycles in the same throttle so grid events cannot
