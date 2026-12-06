@@ -5826,8 +5826,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 soc=float(soc),
                 soc_max=float(soc_max),
             )
+            # Full-battery passthrough is only useful when live PV is measured.
+            # Daylight alone can otherwise force the minimum output from the
+            # battery during cloudy or no-PV periods.
             forced = bool(
-                mppt_clips_without_output
+                pv_val > 0.0
+                and mppt_clips_without_output
                 and daylight_available
                 and float(max_output_w or 0.0) >= 60.0
                 and house_val >= 60.0
