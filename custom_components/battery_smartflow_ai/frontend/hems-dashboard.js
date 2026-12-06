@@ -160,6 +160,23 @@ class BatterySmartFlowDashboard extends HTMLElement {
         }
         return;
       }
+      const measureLoad = nodeFor("[data-surplus-measure]");
+      if (measureLoad) {
+        if (!window.confirm(this._t("surplus_measure_warning"))) return;
+        this._callTraining("start_surplus_measurement", measureLoad, {
+          entry_id: measureLoad.dataset.entryId,
+          entity_id: measureLoad.dataset.surplusMeasure,
+          confirm: true,
+        });
+        return;
+      }
+      const stopMeasurement = nodeFor("[data-surplus-measure-stop]");
+      if (stopMeasurement) {
+        this._callTraining("stop_surplus_measurement", stopMeasurement, {
+          entry_id: stopMeasurement.dataset.entryId,
+        });
+        return;
+      }
       const groupEdit = nodeFor("[data-group-edit]");
       if (groupEdit) {
         this._optionsReturnFocus = groupEdit;
@@ -1531,6 +1548,8 @@ class BatterySmartFlowDashboard extends HTMLElement {
       stop_regulation_training: ["training_stopped", "stop_training"],
       apply_regulation_training_candidate: ["training_applied", "training_apply"],
       reset_regulation_training_candidate: ["training_reset_done", "training_reset"],
+      start_surplus_measurement: ["surplus_measure_started", "surplus_measure_start"],
+      stop_surplus_measurement: ["surplus_measure_cancelled", "surplus_measure_stop"],
     }[service] || ["training_failed", "apply"];
     button.textContent = this._t("saving");
     this._hass.callService("battery_smartflow_ai", service, data).then(() => {
@@ -1863,7 +1882,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
           : this._t("expert_settings");
     let content = "";
     if (step.type === "menu") {
-      const menuLabel = { general: "general_settings", expert: "expert_settings", smart_mode: "smart_mode_settings", native_zendure: "native_zendure_settings", debug: "debug_settings", surplus_loads: "surplus_loads", surplus_load_add: "surplus_load_add", surplus_load_edit_select: "surplus_load_edit_select", surplus_load_remove: "surplus_load_remove", systems_groups: "systems_groups", group_create: "group_create", group_edit_select: "group_edit_select", group_remove: "group_remove", group_wizard_back_sensors: "group_wizard_back_sensors", group_wizard_back_strategy: "group_wizard_back_strategy", group_wizard_save: "group_wizard_save", group_wizard_continue_review: "group_wizard_continue_review", group_wizard_pv_add: "group_wizard_pv_add", group_wizard_pv_remove_select: "group_wizard_pv_remove_select" };
+      const menuLabel = { general: "general_settings", expert: "expert_settings", smart_mode: "smart_mode_settings", native_zendure: "native_zendure_settings", debug: "debug_settings", surplus_loads: "surplus_loads", surplus_load_device: "surplus_load_device", surplus_load_add: "surplus_load_add", surplus_load_edit_select: "surplus_load_edit_select", surplus_load_remove: "surplus_load_remove", systems_groups: "systems_groups", group_create: "group_create", group_edit_select: "group_edit_select", group_remove: "group_remove", group_wizard_back_sensors: "group_wizard_back_sensors", group_wizard_back_strategy: "group_wizard_back_strategy", group_wizard_save: "group_wizard_save", group_wizard_continue_review: "group_wizard_continue_review", group_wizard_pv_add: "group_wizard_pv_add", group_wizard_pv_remove_select: "group_wizard_pv_remove_select" };
       Object.assign(menuLabel, { energy_scopes: "energy_scopes", energy_scope_create: "energy_scope_create", energy_scope_edit_select: "energy_scope_edit_select", energy_scope_remove_select: "energy_scope_remove_select", energy_scope_edit: "energy_scope_edit", energy_scope_pv_sources: "energy_scope_pv_sources", energy_scope_pv_add: "energy_scope_pv_add", energy_scope_pv_remove_select: "energy_scope_pv_remove_select", energy_scope_save: "energy_scope_save" });
       Object.assign(menuLabel, {
         electrical_topology: "electrical_topology", topology_circuits: "topology_circuits", topology_domains: "topology_domains", topology_connections: "topology_connections", topology_review: "topology_review",
@@ -1996,7 +2015,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const title = this._optionsFlowTitle || this._t("settings_shortcuts");
       const stepId = String(this._optionsStepId || "");
       const topology = stepId === "electrical_topology" || stepId.startsWith("topology_");
-      const wide = this._optionsFlowLoading || stepId.startsWith("energy_scope") || stepId.startsWith("group_wizard") || topology;
+      const wide = this._optionsFlowLoading || stepId.startsWith("surplus_load") || stepId.startsWith("energy_scope") || stepId.startsWith("group_wizard") || topology;
       const sensorLayout = stepId === "group_wizard_sensors" || stepId === "group_wizard_pv_add" || stepId.startsWith("energy_scope");
       const sizeClass = wide ? ` options-modal-wide${topology ? " options-modal-topology" : sensorLayout ? " options-modal-sensors" : ""}` : "";
       const body = this._optionsFlowLoading
@@ -2019,6 +2038,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       || stepId.startsWith("group_")
       || stepId.startsWith("topology_")
       || stepId.startsWith("energy_scope")
+      || stepId.startsWith("surplus_load")
     ));
   }
 
@@ -2109,7 +2129,8 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const surplusStatus = surplusState?.state || "not_configured";
       const surplusLoads = Array.isArray(entry.surplus_loads) ? entry.surplus_loads : [];
       const recommended = surplusState?.attributes?.recommended_entity_id;
-      surplusCards.push(`<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="detail-row"><span>${this._escape(this._t("surplus_preview_status"))}</span><strong>${this._escape(this._t(`surplus_status_${surplusStatus}`))}</strong></div>${recommended ? `<p>${this._escape(this._t("surplus_preview_recommendation"))}: ${this._escape(recommended)}</p>` : ""}<div>${surplusLoads.map((load) => `<div class="detail-row"><span>${this._escape(load.entity_id)}</span><strong>${this._escape(String(load.rated_power_w))} W · ${this._escape(this._t("surplus_priority"))} ${this._escape(String(load.priority))}</strong></div>`).join("")}</div><p class="training-muted">${this._escape(this._t("surplus_preview_only"))}</p></article>`);
+      const measurement = surplusState?.attributes?.measurement || {};
+      surplusCards.push(`<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="detail-row"><span>${this._escape(this._t("surplus_preview_status"))}</span><strong>${this._escape(this._t(`surplus_status_${surplusStatus}`))}</strong></div>${recommended ? `<p>${this._escape(this._t("surplus_preview_recommendation"))}: ${this._escape(recommended)}</p>` : ""}<div>${surplusLoads.map((load) => `<div class="detail-row"><span>${this._escape(load.entity_id)}</span><strong>${load.measurement_pending ? this._escape(this._t("surplus_measure_pending")) : `${this._escape(String(load.rated_power_w))} W`} · ${this._escape(this._t("surplus_priority"))} ${this._escape(String(load.priority))}</strong>${load.power_entity_id ? `<small>${this._escape(load.power_entity_id)}</small><button class="apply" type="button" data-surplus-measure="${this._escape(load.entity_id)}" data-entry-id="${entryId}" ${measurement.status === "running" ? "disabled" : ""}>${this._escape(this._t("surplus_measure_start"))}</button>` : ""}</div>`).join("")}</div>${measurement.status && measurement.status !== "idle" ? `<p>${this._escape(this._t("surplus_measure_status"))}: ${this._escape(this._t(`surplus_measure_${measurement.status}`))}${measurement.samples ? ` · ${this._escape(String(measurement.samples))}` : ""}</p>` : ""}${measurement.status === "running" ? `<button class="apply" type="button" data-surplus-measure-stop data-entry-id="${entryId}">${this._escape(this._t("surplus_measure_stop"))}</button>` : ""}<p class="training-muted">${this._escape(this._t("surplus_preview_only"))}</p></article>`);
       debugCards.push(
         `<article class="dashboard-entry-card debug-entry">${entryHeading}<div class="detail-row"><span>${this._escape(this._t("training_status"))}</span><strong>${this._escape(this._t(debugActive ? "debug_active" : "debug_idle"))}</strong></div>${debugActive ? `<div class="detail-row"><span>${this._escape(this._t("debug_samples"))}</span><strong>${this._escape(debugSamples)}</strong></div><div class="detail-row"><span>${this._escape(this._t("debug_end"))}</span><strong>${this._escape(debugEnds)}</strong></div>` : `<div class="debug-duration"><label for="debug-duration-${entryId}">${this._escape(this._t("debug_duration"))}</label><select id="debug-duration-${entryId}" data-debug-duration="${entryId}"><option value="10">10 min</option><option value="30">30 min</option><option value="60">60 min</option><option value="120">120 min</option></select></div>`}<button class="apply" type="button" data-dashboard-setting="debug-${debugActive ? "stop" : "start"}" data-entry-id="${entryId}">${this._escape(this._t(debugActive ? "debug_stop" : "debug_start"))}</button></article>`
       );

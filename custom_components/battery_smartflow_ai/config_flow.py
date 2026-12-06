@@ -9,6 +9,7 @@ from uuid import uuid4
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.helpers import selector
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .battery_groups import (
     DEFAULT_GROUP_OBJECTIVE,
@@ -1542,6 +1543,8 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 "entity_id": load.entity_id,
                 "rated_power_w": load.rated_power_w,
                 "priority": load.priority,
+                **({"power_entity_id": load.power_entity_id} if load.power_entity_id else {}),
+                **({"measurement_pending": True} if load.measurement_pending else {}),
             }
             for load in configured_surplus_loads(
                 self.config_entry.options.get(CONF_SURPLUS_LOADS)
@@ -1552,9 +1555,87 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
         """Manage any number of optional switch consumers."""
 
         menu = ["surplus_load_add"]
+        if self._surplus_device_candidates():
+            menu.insert(0, "surplus_load_device")
         if self._surplus_load_records():
             menu.extend(("surplus_load_edit_select", "surplus_load_remove"))
         return self.async_show_menu(step_id="surplus_loads", menu_options=menu)
+
+    def _surplus_device_candidates(self) -> dict[str, dict[str, Any]]:
+        """List HA devices with an actual switch and power sensor."""
+
+        devices = dr.async_get(self.hass)
+        entities = er.async_get(self.hass)
+        result: dict[str, dict[str, Any]] = {}
+        for item in entities.entities.values():
+            if not item.device_id or item.disabled_by:
+                continue
+            if item.domain not in {"switch", "sensor"}:
+                continue
+            if item.domain == "sensor":
+                state = self.hass.states.get(item.entity_id)
+                if state is None or state.attributes.get("device_class") != "power":
+                    continue
+                if state.attributes.get("unit_of_measurement") not in {"W", "kW"}:
+                    continue
+            record = result.setdefault(item.device_id, {"switches": [], "sensors": []})
+            record["switches" if item.domain == "switch" else "sensors"].append(item.entity_id)
+        return {
+            device_id: {**record, "label": (devices.async_get(device_id).name_by_user or devices.async_get(device_id).name or device_id) if devices.async_get(device_id) else device_id}
+            for device_id, record in result.items()
+            if record["switches"] and record["sensors"]
+        }
+
+    async def async_step_surplus_load_device(self, user_input=None):
+        candidates = self._surplus_device_candidates()
+        if not candidates:
+            return self.async_abort(reason="surplus_device_missing")
+        if user_input is not None:
+            device_id = user_input.get("device_id")
+            if device_id not in candidates:
+                return self.async_show_form(step_id="surplus_load_device", data_schema=self._surplus_device_schema(candidates), errors={"base": "surplus_device_missing"})
+            self._surplus_selected_device = device_id
+            candidate = candidates[device_id]
+            if len(candidate["switches"]) == len(candidate["sensors"]) == 1:
+                return await self.async_step_surplus_load_device_entities({
+                    "entity_id": candidate["switches"][0],
+                    "power_entity_id": candidate["sensors"][0],
+                    "priority": len(self._surplus_load_records()) + 1,
+                })
+            return await self.async_step_surplus_load_device_entities()
+        return self.async_show_form(step_id="surplus_load_device", data_schema=self._surplus_device_schema(candidates))
+
+    def _surplus_device_schema(self, candidates):
+        return vol.Schema({vol.Required("device_id"): selector.SelectSelector(selector.SelectSelectorConfig(
+            options=[{"value": key, "label": value["label"]} for key, value in sorted(candidates.items(), key=lambda pair: pair[1]["label"])],
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        ))})
+
+    async def async_step_surplus_load_device_entities(self, user_input=None):
+        candidate = self._surplus_device_candidates().get(getattr(self, "_surplus_selected_device", ""))
+        if candidate is None:
+            return self.async_abort(reason="surplus_device_missing")
+        schema = vol.Schema({
+            vol.Required("entity_id"): selector.SelectSelector(selector.SelectSelectorConfig(
+                options=sorted(candidate["switches"]), mode=selector.SelectSelectorMode.DROPDOWN)),
+            vol.Required("power_entity_id"): selector.SelectSelector(selector.SelectSelectorConfig(
+                options=sorted(candidate["sensors"]), mode=selector.SelectSelectorMode.DROPDOWN)),
+            vol.Required("priority", default=len(self._surplus_load_records()) + 1): selector.NumberSelector(selector.NumberSelectorConfig(
+                min=0, max=1000000, step=1, mode=selector.NumberSelectorMode.BOX)),
+        })
+        if user_input is None:
+            return self.async_show_form(step_id="surplus_load_device_entities", data_schema=schema)
+        if user_input.get("entity_id") not in candidate["switches"] or user_input.get("power_entity_id") not in candidate["sensors"]:
+            return self.async_show_form(step_id="surplus_load_device_entities", data_schema=schema, errors={"base": "invalid_surplus_load"})
+        records = self._surplus_load_records()
+        records.append({"entity_id": user_input["entity_id"], "power_entity_id": user_input["power_entity_id"], "rated_power_w": 1000, "priority": int(user_input["priority"]), "measurement_pending": True})
+        try:
+            configured_surplus_loads(records)
+        except ValueError:
+            return self.async_show_form(step_id="surplus_load_device_entities", data_schema=schema, errors={"base": "invalid_surplus_load"})
+        options = dict(self.config_entry.options)
+        options[CONF_SURPLUS_LOADS] = records
+        return self.async_create_entry(title="", data=options)
 
     def _surplus_load_schema(self, current: dict[str, Any] | None = None):
         current = current or {}
@@ -1597,6 +1678,8 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     "entity_id": str(user_input["entity_id"]).strip(),
                     "rated_power_w": float(user_input["rated_power_w"]),
                     "priority": int(user_input["priority"]),
+                    **({"power_entity_id": current["power_entity_id"]} if current and current.get("power_entity_id") else {}),
+                    **({"measurement_pending": True} if current and current.get("measurement_pending") else {}),
                 }
             except (KeyError, TypeError, ValueError, OverflowError):
                 return self.async_show_form(

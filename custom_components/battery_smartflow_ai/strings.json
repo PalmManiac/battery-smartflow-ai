@@ -293,6 +293,7 @@
       "no_groups": "There are no battery groups to edit or remove.",
       "group_not_found": "The selected battery group no longer exists.",
       "surplus_load_missing": "The selected consumer no longer exists.",
+      "surplus_device_missing": "No suitable device found",
       "topology_record_in_use": "This item is still used by a device output or circuit.",
       "topology_record_missing": "The selected topology item no longer exists."
     },
@@ -320,7 +321,9 @@
           "debug": "Debug mode"
         }
       },
-      "surplus_loads": {"title": "Surplus consumers", "description": "Add any number of ordinary Home Assistant switches. This development build saves the configuration and shows a read-only decision preview; it does not switch loads.", "menu_options": {"surplus_load_add": "Add consumer", "surplus_load_edit_select": "Edit consumer", "surplus_load_remove": "Remove consumer"}},
+      "surplus_loads": {"title": "Surplus consumers", "description": "Add any number of ordinary Home Assistant switches. This development build saves the configuration and shows a read-only decision preview; it does not switch loads.", "menu_options": {"surplus_load_device": "Add measured device", "surplus_load_add": "Add consumer", "surplus_load_edit_select": "Edit consumer", "surplus_load_remove": "Remove consumer"}},
+      "surplus_load_device": {"title": "Device with power sensor", "data": {"device_id": "Device"}},
+      "surplus_load_device_entities": {"title": "Add measured device", "data": {"entity_id": "Switch", "power_entity_id": "Power sensor", "priority": "Priority"}},
       "surplus_load_add": {"title": "Add surplus consumer", "data": {"entity_id": "Switch", "rated_power_w": "Rated power (W)", "priority": "Priority"}, "data_description": {"priority": "Lower numbers switch on first. There is no fixed limit on the number of consumers."}},
       "surplus_load_edit_select": {"title": "Choose consumer to edit", "data": {"entity_id": "Consumer"}},
       "surplus_load_edit": {"title": "Edit surplus consumer", "data": {"entity_id": "Switch", "rated_power_w": "Rated power (W)", "priority": "Priority"}},
