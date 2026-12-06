@@ -339,7 +339,7 @@
       },
       "surplus_loads": {"title": "Surplus consumers", "description": "Add any number of ordinary Home Assistant switches. This development build saves the configuration and shows a read-only decision preview; it does not switch loads.", "menu_options": {"surplus_load_device": "Add measured device", "surplus_load_add": "Add consumer", "surplus_load_edit_select": "Edit consumer", "surplus_load_remove": "Remove consumer"}},
       "surplus_load_device": {"title": "Device with power sensor", "data": {"device_id": "Device"}},
-      "surplus_load_device_entities": {"title": "Add measured device", "data": {"entity_id": "Switch", "power_entity_id": "Power sensor", "priority": "Priority"}},
+      "surplus_load_device_entities": {"title": "Add measured device", "description": "The switch and power sensor belong to the selected device. Saving only adds it as pending; no power value has been measured yet. Start the measurement separately in the portal.", "data": {"entity_id": "Switch", "power_entity_id": "Power sensor", "priority": "Priority"}},
       "surplus_load_add": {"title": "Add surplus consumer", "data": {"entity_id": "Switch", "rated_power_w": "Rated power (W)", "priority": "Priority"}},
       "surplus_load_edit_select": {"title": "Choose consumer to edit", "data": {"entity_id": "Consumer"}},
       "surplus_load_edit": {"title": "Edit surplus consumer", "data": {"entity_id": "Switch", "rated_power_w": "Rated power (W)", "priority": "Priority"}},

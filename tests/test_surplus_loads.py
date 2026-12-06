@@ -106,12 +106,21 @@ def test_fractional_priority_is_rejected():
 
 def test_unmeasured_device_cannot_receive_a_start_recommendation():
     loads = configured_surplus_loads([
-        {"entity_id": "switch.load", "power_entity_id": "sensor.load_power", "rated_power_w": 1000, "priority": 1, "measurement_pending": True}
+        {"entity_id": "switch.load", "power_entity_id": "sensor.load_power", "rated_power_w": 0, "priority": 1, "measurement_pending": True}
     ])
     planner = SurplusLoadPlanner(loads, start_delay_s=0)
     assert planner.evaluate(
         observation(0, 5000, states={"switch.load": False}), managed_on=set()
     ) is None
+
+
+def test_zero_power_requires_pending_measurement():
+    import pytest
+
+    with pytest.raises(ValueError):
+        configured_surplus_loads([
+            {"entity_id": "switch.load", "rated_power_w": 0, "priority": 1}
+        ])
 
 
 def test_power_measurement_requires_sustained_valid_samples():

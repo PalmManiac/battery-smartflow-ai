@@ -329,7 +329,7 @@
       },
       "surplus_loads": {"title": "Überschussverbraucher", "description": "Beliebig viele normale Home-Assistant-Schalter einrichten. Diese Entwicklungsversion speichert die Einträge und zeigt nur eine Vorschau; sie schaltet keine Verbraucher.", "menu_options": {"surplus_load_device": "Messbares Gerät hinzufügen", "surplus_load_add": "Verbraucher hinzufügen", "surplus_load_edit_select": "Verbraucher bearbeiten", "surplus_load_remove": "Verbraucher entfernen"}},
       "surplus_load_device": {"title": "Gerät mit Leistungssensor", "data": {"device_id": "Gerät"}},
-      "surplus_load_device_entities": {"title": "Messbares Gerät hinzufügen", "data": {"entity_id": "Schalter", "power_entity_id": "Leistungssensor", "priority": "Priorität"}},
+      "surplus_load_device_entities": {"title": "Messbares Gerät hinzufügen", "description": "Schalter und Leistungssensor gehören zum gewählten Gerät. Speichern merkt es nur für die Messung vor; ein Leistungswert wurde noch nicht ermittelt. Starte die Messung anschließend im Portal.", "data": {"entity_id": "Schalter", "power_entity_id": "Leistungssensor", "priority": "Priorität"}},
       "surplus_load_add": {"title": "Überschussverbraucher hinzufügen", "data": {"entity_id": "Schalter", "rated_power_w": "Leistungsaufnahme (W)", "priority": "Priorität"}, "data_description": {"priority": "Kleinere Zahlen werden zuerst zugeschaltet. Die Anzahl ist nicht fest begrenzt."}},
       "surplus_load_edit_select": {"title": "Verbraucher zum Bearbeiten wählen", "data": {"entity_id": "Verbraucher"}},
       "surplus_load_edit": {"title": "Überschussverbraucher bearbeiten", "data": {"entity_id": "Schalter", "rated_power_w": "Leistungsaufnahme (W)", "priority": "Priorität"}},

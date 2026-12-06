@@ -578,5 +578,6 @@
   "surplus_measure_cancelled": "Cancelled",
   "option_device_id": "Device",
   "option_power_entity_id": "Power sensor",
-  "surplus_measure_stop": "Stop measurement"
+  "surplus_measure_stop": "Stop measurement",
+  "surplus_device_pending_help": "Check the switch and power sensor. Saving only queues the device for measurement. Nothing is switched on and no power value is set yet. Start the measurement from the consumer list afterward."
 }

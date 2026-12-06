@@ -26,8 +26,10 @@ class SurplusLoad:
     def __post_init__(self) -> None:
         if not self.entity_id.startswith("switch."):
             raise ValueError("surplus consumer must be a switch entity")
-        if not isfinite(self.rated_power_w) or self.rated_power_w <= 0:
-            raise ValueError("rated_power_w must be finite and positive")
+        if not isfinite(self.rated_power_w) or self.rated_power_w < 0 or (
+            self.rated_power_w == 0 and not self.measurement_pending
+        ):
+            raise ValueError("rated_power_w must be positive after measurement")
         if self.power_entity_id is not None and not self.power_entity_id.startswith("sensor."):
             raise ValueError("power measurement must be a sensor entity")
 

@@ -1595,13 +1595,6 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             if device_id not in candidates:
                 return self.async_show_form(step_id="surplus_load_device", data_schema=self._surplus_device_schema(candidates), errors={"base": "surplus_device_missing"})
             self._surplus_selected_device = device_id
-            candidate = candidates[device_id]
-            if len(candidate["switches"]) == len(candidate["sensors"]) == 1:
-                return await self.async_step_surplus_load_device_entities({
-                    "entity_id": candidate["switches"][0],
-                    "power_entity_id": candidate["sensors"][0],
-                    "priority": len(self._surplus_load_records()) + 1,
-                })
             return await self.async_step_surplus_load_device_entities()
         return self.async_show_form(step_id="surplus_load_device", data_schema=self._surplus_device_schema(candidates))
 
@@ -1616,9 +1609,9 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
         if candidate is None:
             return self.async_abort(reason="surplus_device_missing")
         schema = vol.Schema({
-            vol.Required("entity_id"): selector.SelectSelector(selector.SelectSelectorConfig(
+            vol.Required("entity_id", default=candidate["switches"][0]): selector.SelectSelector(selector.SelectSelectorConfig(
                 options=sorted(candidate["switches"]), mode=selector.SelectSelectorMode.DROPDOWN)),
-            vol.Required("power_entity_id"): selector.SelectSelector(selector.SelectSelectorConfig(
+            vol.Required("power_entity_id", default=candidate["sensors"][0]): selector.SelectSelector(selector.SelectSelectorConfig(
                 options=sorted(candidate["sensors"]), mode=selector.SelectSelectorMode.DROPDOWN)),
             vol.Required("priority", default=len(self._surplus_load_records()) + 1): selector.NumberSelector(selector.NumberSelectorConfig(
                 min=0, max=1000000, step=1, mode=selector.NumberSelectorMode.BOX)),
@@ -1628,7 +1621,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
         if user_input.get("entity_id") not in candidate["switches"] or user_input.get("power_entity_id") not in candidate["sensors"]:
             return self.async_show_form(step_id="surplus_load_device_entities", data_schema=schema, errors={"base": "invalid_surplus_load"})
         records = self._surplus_load_records()
-        records.append({"entity_id": user_input["entity_id"], "power_entity_id": user_input["power_entity_id"], "rated_power_w": 1000, "priority": int(user_input["priority"]), "measurement_pending": True})
+        records.append({"entity_id": user_input["entity_id"], "power_entity_id": user_input["power_entity_id"], "rated_power_w": 0, "priority": int(user_input["priority"]), "measurement_pending": True})
         try:
             configured_surplus_loads(records)
         except ValueError:
@@ -1651,7 +1644,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             vol.Required(
                 "rated_power_w", default=current.get("rated_power_w", 1000)
             ): selector.NumberSelector(selector.NumberSelectorConfig(
-                min=1, max=100000, step=1,
+                min=0 if current.get("measurement_pending") else 1, max=100000, step=1,
                 mode=selector.NumberSelectorMode.BOX,
                 unit_of_measurement="W",
             )),
@@ -1679,7 +1672,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     "rated_power_w": float(user_input["rated_power_w"]),
                     "priority": int(user_input["priority"]),
                     **({"power_entity_id": current["power_entity_id"]} if current and current.get("power_entity_id") else {}),
-                    **({"measurement_pending": True} if current and current.get("measurement_pending") else {}),
+                    **({"measurement_pending": True} if current and current.get("measurement_pending") and float(user_input["rated_power_w"]) == 0 else {}),
                 }
             except (KeyError, TypeError, ValueError, OverflowError):
                 return self.async_show_form(

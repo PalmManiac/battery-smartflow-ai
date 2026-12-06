@@ -579,5 +579,6 @@
   "surplus_measure_cancelled": "Afgebroken",
   "option_device_id": "Apparaat",
   "option_power_entity_id": "Vermogenssensor",
-  "surplus_measure_stop": "Meting stoppen"
+  "surplus_measure_stop": "Meting stoppen",
+  "surplus_device_pending_help": "Controleer de schakelaar en vermogenssensor. Opslaan zet het apparaat alleen klaar voor de meting. Er wordt niets ingeschakeld en nog geen vermogen ingesteld. Start daarna de meting in de lijst."
 }
