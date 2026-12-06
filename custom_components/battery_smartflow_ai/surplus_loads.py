@@ -77,6 +77,17 @@ def measured_rated_power(samples: list[float], *, minimum_samples: int = 90) -> 
     return round(result, 1) if stable / len(samples) >= 0.8 else None
 
 
+def only_surplus_loads_changed(previous: Mapping[str, Any], current: Mapping[str, Any]) -> bool:
+    """Guard the in-place options update; all other edits still reload."""
+
+    key = "surplus_loads"
+    return previous.get(key) != current.get(key) and {
+        name: value for name, value in previous.items() if name != key
+    } == {
+        name: value for name, value in current.items() if name != key
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class SurplusObservation:
     """Fresh site readings and actual switch states for one evaluation."""

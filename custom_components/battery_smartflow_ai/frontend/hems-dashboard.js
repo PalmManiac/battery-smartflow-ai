@@ -176,6 +176,22 @@ class BatterySmartFlowDashboard extends HTMLElement {
         });
         return;
       }
+      const measureNow = nodeFor("[data-surplus-measure-now]");
+      if (measureNow) {
+        const prompt = this._surplusMeasurePrompt;
+        this._surplusMeasurePrompt = null;
+        this._scheduleRender();
+        if (prompt) this._hass.callService("battery_smartflow_ai", "start_surplus_measurement", {
+          entry_id: prompt.entryId, entity_id: prompt.entityId, confirm: true,
+        }).then(() => this._showNotice(this._t("surplus_measure_started")))
+          .catch((error) => this._showNotice(String(error)));
+        return;
+      }
+      if (nodeFor("[data-surplus-measure-later]")) {
+        this._surplusMeasurePrompt = null;
+        this._scheduleRender();
+        return;
+      }
       const stopMeasurement = nodeFor("[data-surplus-measure-stop]");
       if (stopMeasurement) {
         this._callTraining("stop_surplus_measurement", stopMeasurement, {
@@ -1580,6 +1596,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       this._topologyDraftHasChanges = false;
       this._groupWizardActive = ["group_create", "group_edit_select", "group_edit"].includes(stepId);
       this._optionsFlowId = null;
+      this._optionsEntryId = entryId;
       this._optionsStepId = null;
       this._optionsFlowBody = "";
       this._optionsFlowError = "";
@@ -2017,6 +2034,9 @@ class BatterySmartFlowDashboard extends HTMLElement {
   }
 
   _optionsFlowEditor() {
+    if (this._surplusMeasurePrompt) {
+      return `<div class="options-modal-backdrop" role="presentation"><section class="options-modal" role="dialog" aria-modal="true" aria-labelledby="surplus-measure-title"><div class="options-modal-header"><h2 id="surplus-measure-title">${this._escape(this._t("surplus_measure_title"))}</h2></div><p>${this._escape(this._t("surplus_measure_warning"))}</p><div class="settings-actions"><button class="apply" type="button" data-surplus-measure-now>${this._escape(this._t("surplus_measure_start"))}</button><button class="apply" type="button" data-surplus-measure-later>${this._escape(this._t("surplus_measure_later"))}</button></div></section></div>`;
+    }
     if (!this._optionsFlowId && !this._optionsFlowLoading && !this._optionsFlowError) return "";
     if (this._optionsFlowLoading || this._optionsFlowError || this._isOptionsDialogOpen()) {
       const title = this._optionsFlowTitle || this._t("settings_shortcuts");
@@ -2094,6 +2114,12 @@ class BatterySmartFlowDashboard extends HTMLElement {
       if (!nextStepId && /^topology_(circuit|domain|connection)_(add|edit|remove)$/.test(submittedStepId)) {
         this._topologyDraftHasChanges = true;
       }
+      if (step?.type === "create_entry" && submittedStepId === "surplus_load_device_entities") {
+        this._surplusMeasurePrompt = {
+          entryId: this._optionsEntryId,
+          entityId: data.entity_id,
+        };
+      }
       this._renderOptionsFlow(step);
     } catch (error) {
       this._showNotice(String(error));
@@ -2134,7 +2160,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       );
       const surplusState = entry.surplus_load_preview_entity && this._hass.states[entry.surplus_load_preview_entity];
       const surplusStatus = surplusState?.state || "not_configured";
-      const surplusLoads = Array.isArray(entry.surplus_loads) ? entry.surplus_loads : [];
+      const surplusLoads = Array.isArray(surplusState?.attributes?.loads) ? surplusState.attributes.loads : Array.isArray(entry.surplus_loads) ? entry.surplus_loads : [];
       const recommended = surplusState?.attributes?.recommended_entity_id;
       const measurement = surplusState?.attributes?.measurement || {};
       surplusCards.push(`<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="detail-row"><span>${this._escape(this._t("surplus_preview_status"))}</span><strong>${this._escape(this._t(`surplus_status_${surplusStatus}`))}</strong></div>${recommended ? `<p>${this._escape(this._t("surplus_preview_recommendation"))}: ${this._escape(recommended)}</p>` : ""}<div>${surplusLoads.map((load) => `<div class="detail-row"><span>${this._escape(load.entity_id)}</span><strong>${load.measurement_pending ? this._escape(this._t("surplus_measure_pending")) : `${this._escape(String(load.rated_power_w))} W`} · ${this._escape(this._t("surplus_priority"))} ${this._escape(String(load.priority))}</strong>${load.power_entity_id ? `<small>${this._escape(load.power_entity_id)}</small><button class="apply" type="button" data-surplus-measure="${this._escape(load.entity_id)}" data-entry-id="${entryId}" ${measurement.status === "running" ? "disabled" : ""}>${this._escape(this._t("surplus_measure_start"))}</button>` : ""}</div>`).join("")}</div>${measurement.status && measurement.status !== "idle" ? `<p>${this._escape(this._t("surplus_measure_status"))}: ${this._escape(this._t(`surplus_measure_${measurement.status}`))}${measurement.samples ? ` · ${this._escape(String(measurement.samples))}` : ""}</p>` : ""}${measurement.status === "running" ? `<button class="apply" type="button" data-surplus-measure-stop data-entry-id="${entryId}">${this._escape(this._t("surplus_measure_stop"))}</button>` : ""}<p class="training-muted">${this._escape(this._t("surplus_preview_only"))}</p></article>`);

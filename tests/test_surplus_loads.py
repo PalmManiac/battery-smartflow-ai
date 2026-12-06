@@ -15,6 +15,7 @@ SurplusObservation = module.SurplusObservation
 SurplusLoadPlanner = module.SurplusLoadPlanner
 configured_surplus_loads = module.configured_surplus_loads
 measured_rated_power = module.measured_rated_power
+only_surplus_loads_changed = module.only_surplus_loads_changed
 
 
 def observation(t, export, *, import_w=0, discharge=0, full=True, fresh=True, states=None):
@@ -129,3 +130,10 @@ def test_power_measurement_requires_sustained_valid_samples():
     assert measured_rated_power([0.0] * 100) is None
     assert measured_rated_power([float("nan")] * 100) is None
     assert measured_rated_power([100.0] * 50 + [1000.0] * 50) is None
+
+
+def test_only_consumer_list_edits_can_skip_full_reload():
+    original = {"surplus_loads": [], "other_setting": 1}
+    assert only_surplus_loads_changed(original, {"surplus_loads": [{"entity_id": "switch.a"}], "other_setting": 1})
+    assert not only_surplus_loads_changed(original, {"surplus_loads": [], "other_setting": 1})
+    assert not only_surplus_loads_changed(original, {"surplus_loads": [{"entity_id": "switch.a"}], "other_setting": 2})
