@@ -1,12 +1,14 @@
 """Verified native battery model and capacity resolution."""
 
 import unittest
+from types import SimpleNamespace
 
 from support import bootstrap
 
 bootstrap()
 
 from custom_components.battery_smartflow_ai.native_capacity import (
+    native_capacity,
     pack_capacity_kwh,
     resolve_pack_profile,
 )
@@ -18,7 +20,7 @@ class NativePackProfileTests(unittest.TestCase):
             ("A003-test", None): ("AIO2400", 2.4),
             ("A000-test", None): ("AB1000", 0.96),
             ("B000-test", None): ("AB1000S", 0.96),
-            ("B000-test", "70"): ("I8000", 8.0),
+            ("B000-test", "70"): ("AB1000S", 0.96),
             ("C00F-test", None): ("AB2000S", 1.92),
             ("C00E-test", None): ("AB2000X", 1.92),
             ("C00A-test", None): ("AB2000", 1.92),
@@ -38,7 +40,6 @@ class NativePackProfileTests(unittest.TestCase):
     def test_pack_type_fallback_handles_missing_or_short_serial(self):
         cases = {
             "5": ("AB3000X", 2.88),
-            "70": ("I8000", 8.0),
             "250": ("AB1000", 0.96),
             "300": ("AB2000S / AB2000X", 1.92),
             "500": ("I2400", 2.4),
@@ -52,6 +53,35 @@ class NativePackProfileTests(unittest.TestCase):
         self.assertIsNone(resolve_pack_profile(None, None))
         self.assertIsNone(resolve_pack_profile("short", "999"))
         self.assertEqual(pack_capacity_kwh(None, "5"), 2.88)
+        self.assertIsNone(resolve_pack_profile(None, "70"))
+
+    def test_type_70_needs_sf4000_parent_for_internal_pack(self):
+        self.assertEqual(
+            pack_capacity_kwh("B000-test", "70", "SolarFlow 800"), 0.96
+        )
+        self.assertEqual(
+            pack_capacity_kwh("B000-test", "70", "SF4000MixAC+"), 8.0
+        )
+        self.assertEqual(
+            resolve_pack_profile(None, "70", "SF4000MixAC+").model, "I8000"
+        )
+
+    def test_solarflow_800_four_ab1000s_total_384_kwh(self):
+        packs = tuple(
+            SimpleNamespace(
+                pack_id=f"pack-{index}",
+                serial_number=f"B000-{index}",
+                pack_type=SimpleNamespace(valid=True, value="70"),
+                soc_pct=SimpleNamespace(valid=True),
+            )
+            for index in range(4)
+        )
+        state = SimpleNamespace(model="SolarFlow 800", packs=packs, diagnostics={})
+
+        result = native_capacity(state, expected_count=4)
+
+        self.assertEqual(result.capacity_kwh, 3.84)
+        self.assertEqual(result.reason, "pack_profiles")
 
 
 if __name__ == "__main__":
