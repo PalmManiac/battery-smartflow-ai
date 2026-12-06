@@ -1788,8 +1788,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._surplus_loads = []
             self._surplus_load_config_valid = False
         self._surplus_load_planner = SurplusLoadPlanner(self._surplus_loads)
+        self._surplus_loaded_options = dict(entry.options)
         self._surplus_measurement_task: asyncio.Task | None = None
         self._surplus_measurement: dict[str, Any] = {"status": "idle"}
+
         self._grid_sensor_gap_grace = GridSensorGapGrace(
             grace_seconds=max(5.0, float(UPDATE_INTERVAL) * 1.5)
         )
@@ -6633,6 +6635,51 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "strategy_priority": 800,
         }
 
+    def update_surplus_load_options(self, options: Mapping[str, Any]) -> None:
+        """Apply a consumer-list edit without restarting active device control."""
+
+        self._surplus_loaded_options = dict(options)
+        try:
+            self._surplus_loads = configured_surplus_loads(options.get(CONF_SURPLUS_LOADS))
+            self._surplus_load_config_valid = True
+        except ValueError:
+            self._surplus_loads = []
+            self._surplus_load_config_valid = False
+        self._surplus_load_planner = SurplusLoadPlanner(self._surplus_loads)
+        running_entity = self._surplus_measurement.get("entity_id")
+        if (
+            self._surplus_measurement_task is not None
+            and not self._surplus_measurement_task.done()
+            and running_entity not in {load.entity_id for load in self._surplus_loads}
+        ):
+            self._surplus_measurement_task.cancel()
+        if self.data:
+            data = dict(self.data)
+            details = dict(data.get("details") or {})
+            preview = dict(details.get("surplus_load_preview") or {})
+            preview["load_count"] = len(self._surplus_loads)
+            preview["loads"] = self._surplus_load_descriptions()
+            if not self._surplus_loads:
+                preview["status"] = "not_configured"
+            elif preview.get("status") == "not_configured":
+                preview["status"] = "waiting_for_surplus"
+            details["surplus_load_preview"] = preview
+            details["surplus_load_preview_status"] = preview.get("status")
+            data["details"] = details
+            self.async_set_updated_data(data)
+
+    def _surplus_load_descriptions(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "entity_id": load.entity_id,
+                "rated_power_w": load.rated_power_w,
+                "priority": load.priority,
+                "power_entity_id": load.power_entity_id,
+                "measurement_pending": load.measurement_pending,
+            }
+            for load in self._surplus_loads
+        ]
+
     def _surplus_load_preview(
         self,
         *,
@@ -6646,9 +6693,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Show a conservative, read-only consumer decision for live telemetry."""
 
         if not self._surplus_load_config_valid:
-            return {"status": "configuration_invalid", "load_count": 0, "measurement": self._surplus_measurement}
+            return {"status": "configuration_invalid", "load_count": 0, "loads": [], "measurement": self._surplus_measurement}
         if not self._surplus_loads:
-            return {"status": "not_configured", "load_count": 0, "measurement": self._surplus_measurement}
+            return {"status": "not_configured", "load_count": 0, "loads": [], "measurement": self._surplus_measurement}
 
         batteries_full = soc is not None and float(soc) >= float(soc_max)
         runtime = getattr(self, "native_zendure", None)
@@ -6730,6 +6777,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "grid_export_w": round(grid_export_w, 1),
             "batteries_full": batteries_full,
             "load_count": len(self._surplus_loads),
+            "loads": self._surplus_load_descriptions(),
             "measurement": self._surplus_measurement,
         }
 
@@ -6739,6 +6787,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._surplus_measurement_task and not self._surplus_measurement_task.done():
             raise ValueError("surplus_measurement_running")
         load = next((item for item in self._surplus_loads if item.entity_id == entity_id), None)
+        if load is None:
+            self.update_surplus_load_options(self.entry.options)
+            load = next((item for item in self._surplus_loads if item.entity_id == entity_id), None)
         if load is None or not load.power_entity_id:
             raise ValueError("surplus_measurement_sensor_missing")
         registry = er.async_get(self.hass)

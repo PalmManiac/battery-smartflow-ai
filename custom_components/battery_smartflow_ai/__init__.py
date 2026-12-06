@@ -23,6 +23,7 @@ from .const import (
 )
 from .debug_recorder import DebugRecorderHandoff
 from .device_profiles import remove_deprecated_profile_overrides
+from .surplus_loads import only_surplus_loads_changed
 
 try:
     import homeassistant.helpers.config_validation as cv
@@ -590,6 +591,13 @@ async def async_remove_config_entry_device(
 async def _async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload after options changes, including native discovery setup."""
 
+    coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if coordinator is not None:
+        previous = getattr(coordinator, "_surplus_loaded_options", None)
+        current = dict(entry.options)
+        if previous is not None and only_surplus_loads_changed(previous, current):
+            coordinator.update_surplus_load_options(current)
+            return
     await hass.config_entries.async_reload(entry.entry_id)
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
