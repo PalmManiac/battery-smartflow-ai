@@ -110,7 +110,8 @@ class NativeCapacityTests(unittest.TestCase):
         self.assertEqual(incomplete.reason, "inventory_incomplete")
 
     def test_internal_large_pack_is_not_mistaken_for_ab1000(self):
-        self.assertEqual(pack_capacity_kwh("B000-test", "70"), 8.0)
+        self.assertEqual(pack_capacity_kwh("B000-test", "70", "SF4000MixAC+"), 8.0)
+        self.assertEqual(pack_capacity_kwh("B000-test", "70", "SolarFlow 800"), 0.96)
         self.assertEqual(pack_capacity_kwh(None, "5"), 2.88)
 
     def test_derived_values_keep_valid_zero_and_unknown_codes(self):
