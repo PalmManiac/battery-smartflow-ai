@@ -399,13 +399,3 @@ def _finite_nonnegative(value: Any) -> float:
     except (TypeError, ValueError):
         return 0.0
     return max(0.0, result) if isfinite(result) else 0.0
-
-
-def _optional_finite_nonnegative(value: Any) -> float | None:
-    if value is None:
-        return None
-    try:
-        result = float(value)
-    except (TypeError, ValueError):
-        return None
-    return max(0.0, result) if isfinite(result) else None
