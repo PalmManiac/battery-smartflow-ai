@@ -39,7 +39,7 @@ def virtual_device_model(language: str | None) -> str:
 
 INTEGRATION_MANUFACTURER = "PalmManiac"
 INTEGRATION_MODEL = "Home Assistant Integration"
-INTEGRATION_VERSION = "6.0.19-test3"
+INTEGRATION_VERSION = "6.0.19-test4"
 
 # V5 native Zendure discovery is observation-only in the first development
 # build. The App Token is account discovery material and must never be copied
@@ -599,6 +599,7 @@ DECISION_REASON_ENUMS = [
     "learned_charge_window_active",
     "charge_commit_active",
     "charge_commit_waiting_price",
+    "strategic_ac_charge_blocked_price_conflict",
     "learned_charge_window_latest_start_reached",
     "learned_charge_window_no_charge_needed",
     "valley_opportunity_charge",
