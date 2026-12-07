@@ -601,5 +601,13 @@
   "surplus_measure_stop": "Arrêter la mesure",
   "surplus_device_pending_help": "Vérifiez l’interrupteur et le capteur de puissance. L’enregistrement prépare seulement la mesure. Aucun appareil n’est allumé et aucune puissance n’est définie. Lancez ensuite la mesure dans la liste.",
   "surplus_measure_title": "Démarrer la mesure de puissance",
-  "surplus_measure_later": "Mesurer plus tard"
+  "surplus_measure_later": "Mesurer plus tard",
+  "autarky_title": "Autonomie énergétique",
+  "autarky_help": "Part de la consommation de la maison couverte directement par le PV ou par la batterie avec une énergie connue comme provenant du PV. L’énergie chargée depuis le réseau ou d’origine inconnue n’est pas comptée. L’énergie déjà stockée est considérée comme inconnue au départ.",
+  "autarky_now": "Autonomie maintenant",
+  "autarky_today": "Autonomie aujourd’hui",
+  "autarky_week": "Autonomie cette semaine",
+  "autarky_month": "Autonomie ce mois",
+  "autarky_quarter": "Autonomie ce trimestre",
+  "autarky_year": "Autonomie cette année"
 }

@@ -53,7 +53,7 @@ _SF800PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf800plus.png"
 _PANEL_NAME = "battery-smartflow-ai-hems-dashboard"
 _STATIC_PATH_KEY = f"{DOMAIN}_dashboard_static_registered"
 _STATIC_PATH_LOCK_KEY = f"{DOMAIN}_dashboard_static_registration_lock"
-DASHBOARD_VERSION = "1.0.74"
+DASHBOARD_VERSION = "1.0.75"
 
 _SYSTEM_SIGNAL_SENSOR_KEYS = (
     "native_zendure_status",
@@ -105,6 +105,12 @@ _DASHBOARD_SENSOR_KEYS = (
     "economics_average_battery_discharge_value",
     "economics_average_native_pv_to_home_return",
     "economics_total_economic_efficiency_pct",
+    "autarky_now_pct",
+    "autarky_today_pct",
+    "autarky_week_pct",
+    "autarky_month_pct",
+    "autarky_quarter_pct",
+    "autarky_year_pct",
 )
 
 

@@ -581,5 +581,13 @@
   "surplus_measure_stop": "Stop measurement",
   "surplus_device_pending_help": "Check the switch and power sensor. Saving only queues the device for measurement. Nothing is switched on and no power value is set yet. Start the measurement from the consumer list afterward.",
   "surplus_measure_title": "Start power measurement",
-  "surplus_measure_later": "Measure later"
+  "surplus_measure_later": "Measure later",
+  "autarky_title": "Energy independence",
+  "autarky_help": "Share of household consumption supplied directly by PV or by the battery using energy known to come from PV charging. Grid-charged energy and battery energy of unknown origin do not count. Existing stored energy is treated as unknown at first.",
+  "autarky_now": "Autarky now",
+  "autarky_today": "Autarky today",
+  "autarky_week": "Autarky this week",
+  "autarky_month": "Autarky this month",
+  "autarky_quarter": "Autarky this quarter",
+  "autarky_year": "Autarky this year"
 }

@@ -581,5 +581,13 @@
   "surplus_measure_stop": "Messung abbrechen",
   "surplus_device_pending_help": "Prüfe Schalter und Leistungssensor. Speichern merkt das Gerät nur für die Messung vor. Es wird dabei noch nichts eingeschaltet und noch kein Leistungswert gesetzt. Starte die Messung danach in der Verbraucherliste.",
   "surplus_measure_title": "Leistungsmessung starten",
-  "surplus_measure_later": "Später messen"
+  "surplus_measure_later": "Später messen",
+  "autarky_title": "Autarkie",
+  "autarky_help": "Anteil des Hausverbrauchs, der direkt aus PV oder aus nachweislich PV-geladener Batterieenergie gedeckt wird. Netzladung und Speicherenergie unbekannter Herkunft zählen nicht. Beim Start gilt bereits gespeicherte Energie vorsichtshalber als unbekannt.",
+  "autarky_now": "Autarkie jetzt",
+  "autarky_today": "Autarkie heute",
+  "autarky_week": "Autarkie diese Woche",
+  "autarky_month": "Autarkie diesen Monat",
+  "autarky_quarter": "Autarkie dieses Quartal",
+  "autarky_year": "Autarkie dieses Jahr"
 }
