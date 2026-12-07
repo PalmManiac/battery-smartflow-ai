@@ -603,7 +603,6 @@
   "surplus_measure_title": "Démarrer la mesure de puissance",
   "surplus_measure_later": "Mesurer plus tard",
   "autarky_title": "Autonomie énergétique",
-  "autarky_help": "L’autonomie indique la part de la consommation couverte sans prélèvement sur le réseau pendant la période. Le PV et la décharge de la batterie comptent comme alimentation indépendante ; la recharge depuis le réseau compte comme consommation du réseau et est compensée par la décharge de la batterie sur la même période. Le bilan quotidien repart à zéro à minuit.",
   "autarky_now": "Autonomie maintenant",
   "autarky_today": "Autonomie aujourd’hui",
   "autarky_week": "Autonomie cette semaine",

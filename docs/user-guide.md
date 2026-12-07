@@ -194,6 +194,17 @@ The overview shows live readings, system health, and discovered SolarFlow
 devices with their battery packs. State of charge appears as a colored fill;
 open the details for a system or battery pack when you need more telemetry.
 
+#### Autonomy gauges
+
+When the autonomy sensors are available, the overview displays semicircle gauges
+for the current value and for the day, week, month, quarter, and year. Periods
+follow Home Assistant's local calendar. Direct PV used by the household and
+battery discharge count as grid-independent supply, regardless of how the battery
+was previously charged. Grid charging counts as grid consumption when it occurs
+and is offset against battery discharge within the same period. The daily value
+starts over at midnight. These gauges report energy use and do not affect
+regulation.
+
 ![BSFAI Portal: energy overview, system health, and hardware topology](images/v510_portal_overview.png)
 
 ### Energy and forecast

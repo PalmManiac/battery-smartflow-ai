@@ -214,6 +214,17 @@ Die Übersicht zeigt Live-Werte, Systemzustand und erkannte SolarFlow-Geräte
 mit zugehörigen Akku-Packs. Der SoC wird als farbiger Füllstand dargestellt;
 Details zu System und Akku-Pack lassen sich gezielt öffnen.
 
+#### Autarkieanzeigen
+
+Wenn die Autarkie-Sensoren vorhanden sind, zeigt die Übersicht Halbkreise für den
+aktuellen Wert sowie für Tag, Woche, Monat, Quartal und Jahr. Die Zeiträume folgen
+dem lokalen Home-Assistant-Kalender. Direkt im Haushalt genutzter PV-Strom und
+Batterieentladung zählen als netzunabhängige Versorgung – unabhängig davon, womit
+die Batterie zuvor geladen wurde. Netzladung zählt im Ladezeitpunkt als
+Netzverbrauch und wird innerhalb desselben Zeitraums mit der Batterieentladung
+verrechnet. Der Tageswert beginnt um Mitternacht neu. Die Anzeigen dienen der
+Auswertung und beeinflussen die Regelung nicht.
+
 ![BSFAI-Portal Energieübersicht, Systemzustand und Hardware-Topologie](images/v510_portal_overview.png)
 
 ### Energie und Prognose
