@@ -60,7 +60,9 @@ class HemsActivityTracker:
                 )
             return MeasuredValue.available(
                 False,
-                observed_at=self._last_activity_at,
+                # The inactive state is a fresh conclusion from the healthy
+                # monitoring window, not a replay of the old activity event.
+                observed_at=now,
             )
 
         if not self._monitoring or self._monitoring_started_at is None:
@@ -71,7 +73,10 @@ class HemsActivityTracker:
                 ValueValidity.NEVER_RECEIVED,
                 observed_at=self._monitoring_started_at,
             )
-        return MeasuredValue.available(False, observed_at=self._monitoring_started_at)
+        # A quiet window only proves inactivity while monitoring is healthy.
+        # Stamp that derived result with its evaluation time so consumers that
+        # require fresh safety state do not reject it forever after startup.
+        return MeasuredValue.available(False, observed_at=now)
 
     def diagnostics(self, *, now: datetime) -> HemsActivityDiagnostic:
         anchor = self._last_activity_at or self._monitoring_started_at
