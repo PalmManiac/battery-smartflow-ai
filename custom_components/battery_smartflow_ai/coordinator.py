@@ -222,6 +222,12 @@ from .economics import (
     direct_native_pv_to_home_power,
     priceable_energy_flows,
 )
+from .autarky import (
+    AutarkyAccumulator,
+    aggregate_charge_sources,
+    aggregate_stored_energy_kwh,
+    household_source_power,
+)
 from .automatic_strategy import (
     AutomaticStrategy,
     economic_discharge_continuation_reason,
@@ -1753,6 +1759,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._energy_accumulator = EnergyAccumulator(
             day_timezone=dt_util.get_default_time_zone()
         )
+        self._autarky_accumulator = AutarkyAccumulator(
+            day_timezone=dt_util.get_default_time_zone()
+        )
         self._economics_engine = EconomicsEngine(
             currency=self.price_currency.code
         )
@@ -1837,6 +1846,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "economics_energy_state": None,
             "economics_money_state": None,
             "economics_money_day": None,
+            "autarky_state": None,
             "native_pv_home_accounting_supported": False,
             "full_charge_maintenance": None,
 
@@ -2137,6 +2147,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             self._energy_accumulator = EnergyAccumulator.from_state(
                 self._persist.get("economics_energy_state"),
+                day_timezone=dt_util.get_default_time_zone(),
+            )
+            self._autarky_accumulator = AutarkyAccumulator.from_state(
+                self._persist.get("autarky_state"),
                 day_timezone=dt_util.get_default_time_zone(),
             )
             self._economics_engine = EconomicsEngine.from_state(
@@ -7540,6 +7554,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             native_battery_totals = _native_battery_power_totals(
                 all_native_states
             )
+            autarky_stored_energy_kwh = aggregate_stored_energy_kwh(
+                all_native_states,
+                fallback_capacity_kwh=battery_capacity_kwh,
+                fallback_soc_pct=soc,
+            )
             if native_battery_totals is not None:
                 (
                     house_load_battery_charge_w,
@@ -8787,6 +8806,97 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             battery_to_home_w = max(
                 0.0, float(battery_discharge_w) - battery_to_grid_w
             )
+            autarky_native_pv_w = float(native_pv_w)
+            autarky_native_pv_valid = bool(
+                native_pv_configured and native_pv_sensor_valid
+            )
+            if len(all_native_states) > 1:
+                native_pv_values = []
+                for device_state in all_native_states:
+                    measured_pv = device_state.pv_power_w
+                    if measured_pv is None or not measured_pv.valid:
+                        native_pv_values = []
+                        break
+                    try:
+                        value = float(measured_pv.value)
+                    except (TypeError, ValueError):
+                        native_pv_values = []
+                        break
+                    if not math.isfinite(value):
+                        native_pv_values = []
+                        break
+                    native_pv_values.append(max(0.0, value))
+                if len(native_pv_values) == len(all_native_states):
+                    autarky_native_pv_w = sum(native_pv_values)
+                    autarky_native_pv_valid = True
+                else:
+                    # A partial PV sum could wrongly label grid-charged energy
+                    # as solar-origin, so use only the global flow fallback.
+                    autarky_native_pv_w = 0.0
+                    autarky_native_pv_valid = False
+
+            autarky_charge_pricing = None
+            if float(house_load_battery_charge_w) > 30.0:
+                # This classification is used only for the physical PV/grid
+                # split. Unlike economic accounting, unknown price data must
+                # not make grid energy look like PV-origin energy.
+                autarky_charge_pricing = classify_charge_pricing(
+                    grid_import_w=float(grid_import or 0.0),
+                    grid_export_w=float(grid_export or 0.0),
+                    decision_charge_w=float(decision.charge_w or 0.0),
+                    decision_ac_mode=str(decision.ac_mode),
+                    price_now=(
+                        pricing_price_now
+                        if pricing_price_now is not None
+                        else 0.0
+                    ),
+                    feed_in_tariff=float(feed_in_tariff),
+                    battery_charge_w=float(house_load_battery_charge_w),
+                    decision_reason=charge_pricing_reason,
+                    native_pv_w=autarky_native_pv_w,
+                    native_pv_valid=autarky_native_pv_valid,
+                )
+            autarky_grid_charge_w, autarky_pv_charge_w = (
+                aggregate_charge_sources(
+                    total_charge_w=float(house_load_battery_charge_w),
+                    measured_charge_w=float(house_load_battery_charge_w),
+                    pricing=autarky_charge_pricing,
+                    grid_import_w=float(grid_import),
+                    grid_export_w=float(grid_export),
+                )
+            )
+            (
+                autarky_direct_pv_to_home_w,
+                autarky_battery_to_home_w,
+            ) = household_source_power(
+                house_load_w=float(house_load),
+                pv_w=float(pv_w),
+                grid_import_w=float(grid_import),
+                grid_export_w=float(grid_export),
+                battery_charge_w=float(house_load_battery_charge_w),
+                battery_discharge_w=float(house_load_battery_discharge_w),
+                grid_charge_w=autarky_grid_charge_w,
+                pv_charge_w=autarky_pv_charge_w,
+            )
+            autarky_runtime_values = self._autarky_accumulator.add_sample(
+                sampled_at=now,
+                valid=bool(
+                    grid_sensor_valid
+                    and pv_sensor_valid
+                    and (
+                        battery_ac_power_sensor_valid
+                        or house_load_battery_power_source == "native_multi_system"
+                    )
+                ),
+                house_load_w=float(house_load),
+                direct_pv_to_home_w=autarky_direct_pv_to_home_w,
+                battery_to_home_w=autarky_battery_to_home_w,
+                pv_charge_w=autarky_pv_charge_w,
+                grid_charge_w=autarky_grid_charge_w,
+                battery_discharge_w=float(house_load_battery_discharge_w),
+                stored_energy_kwh=autarky_stored_energy_kwh,
+            )
+            self._persist["autarky_state"] = self._autarky_accumulator.to_state()
             native_ac_output = (
                 native_state.ac_output_power_w
                 if native_state is not None
@@ -8912,6 +9022,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "economics_total_economic_efficiency_pct": (
                     self._economics_engine.total_economic_efficiency_pct()
                 ),
+                **autarky_runtime_values,
             }
             if not bool(
                 self._persist.get("native_pv_home_accounting_supported", False)

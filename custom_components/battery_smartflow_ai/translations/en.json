@@ -1585,6 +1585,12 @@
       "economics_total_economic_efficiency_pct": {
         "name": "Balance since start – Economic efficiency"
       },
+      "autarky_now_pct": {"name": "Autarky – now"},
+      "autarky_today_pct": {"name": "Autarky – today"},
+      "autarky_week_pct": {"name": "Autarky – this week"},
+      "autarky_month_pct": {"name": "Autarky – this month"},
+      "autarky_quarter_pct": {"name": "Autarky – this quarter"},
+      "autarky_year_pct": {"name": "Autarky – this year"},
       "economics_daily_grid_to_battery_kwh": {
         "name": "Energy today – Grid to battery"
       },
