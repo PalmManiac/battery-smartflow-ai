@@ -225,7 +225,6 @@ from .economics import (
 from .autarky import (
     AutarkyAccumulator,
     aggregate_charge_sources,
-    aggregate_stored_energy_kwh,
     household_source_power,
 )
 from .automatic_strategy import (
@@ -7554,11 +7553,6 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             native_battery_totals = _native_battery_power_totals(
                 all_native_states
             )
-            autarky_stored_energy_kwh = aggregate_stored_energy_kwh(
-                all_native_states,
-                fallback_capacity_kwh=battery_capacity_kwh,
-                fallback_soc_pct=soc,
-            )
             if native_battery_totals is not None:
                 (
                     house_load_battery_charge_w,
@@ -8891,10 +8885,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 house_load_w=float(house_load),
                 direct_pv_to_home_w=autarky_direct_pv_to_home_w,
                 battery_to_home_w=autarky_battery_to_home_w,
-                pv_charge_w=autarky_pv_charge_w,
                 grid_charge_w=autarky_grid_charge_w,
-                battery_discharge_w=float(house_load_battery_discharge_w),
-                stored_energy_kwh=autarky_stored_energy_kwh,
             )
             self._persist["autarky_state"] = self._autarky_accumulator.to_state()
             native_ac_output = (

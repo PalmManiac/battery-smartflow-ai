@@ -2,69 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from math import isfinite
 from typing import Any
 
-from .native_capacity import native_capacity
-
 _PERIODS = ("today", "week", "month", "quarter", "year")
 _MAX_INTERVAL_SECONDS = 300.0
-_CHARGE_EFFICIENCY = 0.90
-_DISCHARGE_EFFICIENCY = 0.90
-
-
-def aggregate_stored_energy_kwh(
-    states: Sequence[Any] = (),
-    *,
-    fallback_capacity_kwh: float | None = None,
-    fallback_soc_pct: float | None = None,
-) -> float | None:
-    """Return measured battery energy for all fresh native systems if known."""
-
-    if states:
-        total_kwh = 0.0
-        states_complete = True
-        for state in states:
-            soc = getattr(state, "soc_pct", None)
-            if soc is None or not getattr(soc, "valid", False):
-                states_complete = False
-                break
-            capacity = native_capacity(
-                state,
-                require_fresh_pack_soc=False,
-            ).capacity_kwh
-            if capacity is None or capacity <= 0.0:
-                states_complete = False
-                break
-            try:
-                soc_pct = float(soc.value)
-            except (TypeError, ValueError):
-                states_complete = False
-                break
-            if not isfinite(soc_pct) or not 0.0 <= soc_pct <= 100.0:
-                states_complete = False
-                break
-            total_kwh += capacity * soc_pct / 100.0
-        if states_complete:
-            return total_kwh if total_kwh > 0.0 else 0.0
-        if len(states) > 1:
-            return None
-
-    try:
-        capacity = float(fallback_capacity_kwh)
-        soc_pct = float(fallback_soc_pct)
-    except (TypeError, ValueError):
-        return None
-    if (
-        not isfinite(capacity)
-        or not isfinite(soc_pct)
-        or capacity <= 0.0
-        or not 0.0 <= soc_pct <= 100.0
-    ):
-        return None
-    return capacity * soc_pct / 100.0
 
 
 def aggregate_charge_sources(
@@ -79,8 +23,8 @@ def aggregate_charge_sources(
 
     The supplied pricing sample should describe the measured total charge
     across the group. If no measured split is available, charging during a
-    material grid import is treated as grid-origin. This can understate
-    autonomy, but it never labels uncertain energy as PV-origin.
+    material grid import is treated as grid charging. This conservative split
+    keeps grid charging out of the direct-PV-to-home estimate.
     """
 
     try:
@@ -153,15 +97,15 @@ def household_source_power(
 
 
 class AutarkyAccumulator:
-    """Persist current and calendar-period autonomy percentages.
+    """Persist current and calendar-period grid-independence percentages.
 
-    Existing battery energy is initially unknown and is not counted as PV
-    energy. New PV/grid charge and discharge measurements update provenance
-    pools. The source fraction is only credited when the stored-energy baseline
-    is known; restarts rebase against current SoC without filling downtime.
+    Battery discharge counts as supply independent of the grid at the time it
+    serves household load. Grid charging is counted as grid consumption in the
+    interval when it occurs. Period totals net grid charging against battery
+    discharge only inside the same selected calendar period.
     """
 
-    STATE_VERSION = 1
+    STATE_VERSION = 2
 
     def __init__(
         self,
@@ -176,14 +120,15 @@ class AutarkyAccumulator:
         self._max_interval_seconds = maximum
         self._last_sample_at: datetime | None = None
         self._periods: dict[str, dict[str, float | str | None]] = {
-            period: {"key": None, "load_kwh": 0.0, "autonomous_kwh": 0.0}
+            period: {
+                "key": None,
+                "load_kwh": 0.0,
+                "direct_pv_kwh": 0.0,
+                "battery_to_home_kwh": 0.0,
+                "grid_charge_kwh": 0.0,
+            }
             for period in _PERIODS
         }
-        self._pv_inventory_kwh = 0.0
-        self._grid_inventory_kwh = 0.0
-        self._unknown_inventory_kwh = 0.0
-        self._inventory_initialized = False
-        self._needs_reconcile = True
 
     @classmethod
     def from_state(
@@ -193,7 +138,7 @@ class AutarkyAccumulator:
         day_timezone: tzinfo = UTC,
         max_interval_seconds: float = _MAX_INTERVAL_SECONDS,
     ) -> AutarkyAccumulator:
-        """Restore period totals and source pools without backfilling downtime."""
+        """Restore matching period totals without backfilling downtime."""
 
         accumulator = cls(
             day_timezone=day_timezone,
@@ -211,33 +156,24 @@ class AutarkyAccumulator:
                     accumulator._periods[period] = {
                         "key": str(item["key"]) if item.get("key") else None,
                         "load_kwh": _finite_nonnegative(item.get("load_kwh")),
-                        "autonomous_kwh": _finite_nonnegative(
-                            item.get("autonomous_kwh")
+                        "direct_pv_kwh": _finite_nonnegative(
+                            item.get("direct_pv_kwh")
+                        ),
+                        "battery_to_home_kwh": _finite_nonnegative(
+                            item.get("battery_to_home_kwh")
+                        ),
+                        "grid_charge_kwh": _finite_nonnegative(
+                            item.get("grid_charge_kwh")
                         ),
                     }
-            inventory = raw.get("inventory")
-            if isinstance(inventory, Mapping):
-                accumulator._pv_inventory_kwh = _finite_nonnegative(
-                    inventory.get("pv_kwh")
-                )
-                accumulator._grid_inventory_kwh = _finite_nonnegative(
-                    inventory.get("grid_kwh")
-                )
-                accumulator._unknown_inventory_kwh = _finite_nonnegative(
-                    inventory.get("unknown_kwh")
-                )
-                accumulator._inventory_initialized = bool(
-                    inventory.get("initialized", False)
-                )
         except (TypeError, ValueError):
             return cls(
                 day_timezone=day_timezone,
                 max_interval_seconds=max_interval_seconds,
             )
-        # A fresh SoC reading will reconcile the persisted source pools. The
-        # prior timestamp is intentionally ignored so HA downtime is not added.
+        # The prior timestamp is intentionally ignored so HA downtime is not
+        # added. A fresh sample begins a new bounded measurement interval.
         accumulator._last_sample_at = None
-        accumulator._needs_reconcile = True
         return accumulator
 
     def add_sample(
@@ -248,21 +184,16 @@ class AutarkyAccumulator:
         house_load_w: float,
         direct_pv_to_home_w: float,
         battery_to_home_w: float,
-        pv_charge_w: float,
         grid_charge_w: float,
-        battery_discharge_w: float,
-        stored_energy_kwh: float | None,
     ) -> dict[str, float | None]:
         """Record one valid power sample and return the six display values."""
 
         if sampled_at.tzinfo is None or sampled_at.utcoffset() is None:
             raise ValueError("sampled_at must be timezone-aware")
         self._ensure_periods(sampled_at.astimezone(self._day_timezone))
-        stored = _optional_finite_nonnegative(stored_energy_kwh)
 
         if not valid:
             self._last_sample_at = None
-            self._needs_reconcile = True
             return self.values(current=None)
 
         house = _finite_nonnegative(house_load_w)
@@ -271,47 +202,33 @@ class AutarkyAccumulator:
             max(0.0, house - direct_pv),
             _finite_nonnegative(battery_to_home_w),
         )
-        pv_charge = _finite_nonnegative(pv_charge_w)
         grid_charge = _finite_nonnegative(grid_charge_w)
-        discharge = _finite_nonnegative(battery_discharge_w)
 
         previous = self._last_sample_at
-        if self._needs_reconcile:
-            self._reconcile_inventory(stored)
-            self._needs_reconcile = not self._inventory_initialized
-
-        elapsed = 0.0
-        accounted = 0.0
         if previous is not None:
             sampled_at_utc = sampled_at.astimezone(UTC)
             previous_utc = previous.astimezone(UTC)
             elapsed = (sampled_at_utc - previous_utc).total_seconds()
             if elapsed <= 0.0:
-                return self.values(current=self._current_pct(house, direct_pv, battery_home))
+                return self.values(
+                    current=self._current_pct(
+                        house, direct_pv, battery_home, grid_charge
+                    )
+                )
             accounted = min(elapsed, self._max_interval_seconds)
-            if elapsed > self._max_interval_seconds:
-                # Rebase after a long interruption and do not guess the source
-                # of energy that moved while samples were missing.
-                self._reconcile_inventory(stored)
-                self._needs_reconcile = False
-            pv_share = self._pv_share()
-            autonomous = min(house, direct_pv + battery_home * pv_share)
             interval_start = sampled_at_utc - timedelta(seconds=accounted)
             self._accumulate_periods(
                 interval_start,
                 sampled_at,
                 house_load_w=house,
-                autonomous_w=autonomous,
+                direct_pv_w=direct_pv,
+                battery_to_home_w=battery_home,
+                grid_charge_w=grid_charge,
             )
-            if elapsed <= self._max_interval_seconds:
-                self._update_inventory(
-                    pv_charge_w=pv_charge,
-                    grid_charge_w=grid_charge,
-                    battery_discharge_w=discharge,
-                    duration_seconds=accounted,
-                )
 
-        current_pct = self._current_pct(house, direct_pv, battery_home)
+        current_pct = self._current_pct(
+            house, direct_pv, battery_home, grid_charge
+        )
         self._last_sample_at = sampled_at
         return self.values(current=current_pct)
 
@@ -321,15 +238,29 @@ class AutarkyAccumulator:
         result: dict[str, float | None] = {"autarky_now_pct": current}
         for period in _PERIODS:
             item = self._periods[period]
-            load = _finite_nonnegative(item.get("load_kwh"))
-            autonomous = _finite_nonnegative(item.get("autonomous_kwh"))
-            percentage = (100.0 * autonomous / load) if load > 0.000001 else 0.0
-            key = "autarky_today_pct" if period == "today" else f"autarky_{period}_pct"
+            house_load = _finite_nonnegative(item.get("load_kwh"))
+            direct_pv = _finite_nonnegative(item.get("direct_pv_kwh"))
+            battery_to_home = _finite_nonnegative(
+                item.get("battery_to_home_kwh")
+            )
+            grid_charge = _finite_nonnegative(item.get("grid_charge_kwh"))
+            total_consumption = house_load + grid_charge
+            independent = direct_pv + max(0.0, battery_to_home - grid_charge)
+            percentage = (
+                100.0 * independent / total_consumption
+                if total_consumption > 0.000001
+                else 0.0
+            )
+            key = (
+                "autarky_today_pct"
+                if period == "today"
+                else f"autarky_{period}_pct"
+            )
             result[key] = round(min(100.0, max(0.0, percentage)), 1)
         return result
 
     def to_state(self) -> dict[str, Any]:
-        """Serialize periods and battery-source provenance."""
+        """Serialize time-period totals under the current accounting model."""
 
         return {
             "version": self.STATE_VERSION,
@@ -337,15 +268,13 @@ class AutarkyAccumulator:
                 period: {
                     "key": self._periods[period]["key"],
                     "load_kwh": self._periods[period]["load_kwh"],
-                    "autonomous_kwh": self._periods[period]["autonomous_kwh"],
+                    "direct_pv_kwh": self._periods[period]["direct_pv_kwh"],
+                    "battery_to_home_kwh": self._periods[period][
+                        "battery_to_home_kwh"
+                    ],
+                    "grid_charge_kwh": self._periods[period]["grid_charge_kwh"],
                 }
                 for period in _PERIODS
-            },
-            "inventory": {
-                "pv_kwh": self._pv_inventory_kwh,
-                "grid_kwh": self._grid_inventory_kwh,
-                "unknown_kwh": self._unknown_inventory_kwh,
-                "initialized": self._inventory_initialized,
             },
         }
 
@@ -354,82 +283,19 @@ class AutarkyAccumulator:
         house_load_w: float,
         direct_pv_to_home_w: float,
         battery_to_home_w: float,
+        grid_charge_w: float,
     ) -> float:
         house = _finite_nonnegative(house_load_w)
-        if house <= 0.0:
+        total_consumption = house + _finite_nonnegative(grid_charge_w)
+        if total_consumption <= 0.0:
             return 0.0
-        autonomous = direct_pv_to_home_w + battery_to_home_w * self._pv_share()
-        return round(min(100.0, max(0.0, 100.0 * autonomous / house)), 1)
-
-    def _pv_share(self) -> float:
-        if not self._inventory_initialized:
-            return 0.0
-        total = (
-            self._pv_inventory_kwh
-            + self._grid_inventory_kwh
-            + self._unknown_inventory_kwh
+        independent = (
+            _finite_nonnegative(direct_pv_to_home_w)
+            + _finite_nonnegative(battery_to_home_w)
         )
-        if total <= 0.000001:
-            return 0.0
-        return min(1.0, max(0.0, self._pv_inventory_kwh / total))
-
-    def _reconcile_inventory(self, stored_energy_kwh: float | None) -> None:
-        if stored_energy_kwh is None:
-            return
-        stored = max(0.0, stored_energy_kwh)
-        total = (
-            self._pv_inventory_kwh
-            + self._grid_inventory_kwh
-            + self._unknown_inventory_kwh
+        return round(
+            min(100.0, max(0.0, 100.0 * independent / total_consumption)), 1
         )
-        if not self._inventory_initialized:
-            self._unknown_inventory_kwh += max(0.0, stored - total)
-            if total > stored and total > 0.0:
-                self._scale_inventory(stored / total)
-            self._inventory_initialized = True
-            return
-        if stored > total:
-            self._unknown_inventory_kwh += stored - total
-        elif total > stored and total > 0.0:
-            # SoC is the best available inventory boundary after downtime.
-            self._scale_inventory(stored / total)
-
-    def _scale_inventory(self, factor: float) -> None:
-        ratio = min(1.0, max(0.0, factor))
-        self._pv_inventory_kwh *= ratio
-        self._grid_inventory_kwh *= ratio
-        self._unknown_inventory_kwh *= ratio
-
-    def _update_inventory(
-        self,
-        *,
-        pv_charge_w: float,
-        grid_charge_w: float,
-        battery_discharge_w: float,
-        duration_seconds: float,
-    ) -> None:
-        hours = max(0.0, duration_seconds) / 3600.0
-        self._pv_inventory_kwh += (
-            max(0.0, pv_charge_w) * hours * _CHARGE_EFFICIENCY / 1000.0
-        )
-        self._grid_inventory_kwh += (
-            max(0.0, grid_charge_w) * hours * _CHARGE_EFFICIENCY / 1000.0
-        )
-        stored_out = (
-            max(0.0, battery_discharge_w)
-            * hours
-            / _DISCHARGE_EFFICIENCY
-            / 1000.0
-        )
-        total = (
-            self._pv_inventory_kwh
-            + self._grid_inventory_kwh
-            + self._unknown_inventory_kwh
-        )
-        if total <= 0.000001 or stored_out <= 0.0:
-            return
-        remaining_ratio = max(0.0, 1.0 - stored_out / total)
-        self._scale_inventory(remaining_ratio)
 
     def _accumulate_periods(
         self,
@@ -437,7 +303,9 @@ class AutarkyAccumulator:
         end: datetime,
         *,
         house_load_w: float,
-        autonomous_w: float,
+        direct_pv_w: float,
+        battery_to_home_w: float,
+        grid_charge_w: float,
     ) -> None:
         cursor = start.astimezone(UTC)
         end_utc = end.astimezone(UTC)
@@ -454,14 +322,25 @@ class AutarkyAccumulator:
             seconds = max(0.0, (segment_end - cursor).total_seconds())
             if seconds <= 0.0:
                 break
-            load_kwh = house_load_w * seconds / 3_600_000.0
-            autonomous_kwh = autonomous_w * seconds / 3_600_000.0
+            kwh_factor = seconds / 3_600_000.0
+            load_kwh = house_load_w * kwh_factor
+            direct_pv_kwh = direct_pv_w * kwh_factor
+            battery_to_home_kwh = battery_to_home_w * kwh_factor
+            grid_charge_kwh = grid_charge_w * kwh_factor
             for period in _PERIODS:
                 item = self._periods[period]
                 item["load_kwh"] = _finite_nonnegative(item.get("load_kwh")) + load_kwh
-                item["autonomous_kwh"] = (
-                    _finite_nonnegative(item.get("autonomous_kwh"))
-                    + autonomous_kwh
+                item["direct_pv_kwh"] = (
+                    _finite_nonnegative(item.get("direct_pv_kwh"))
+                    + direct_pv_kwh
+                )
+                item["battery_to_home_kwh"] = (
+                    _finite_nonnegative(item.get("battery_to_home_kwh"))
+                    + battery_to_home_kwh
+                )
+                item["grid_charge_kwh"] = (
+                    _finite_nonnegative(item.get("grid_charge_kwh"))
+                    + grid_charge_kwh
                 )
             cursor = segment_end
 
@@ -472,7 +351,9 @@ class AutarkyAccumulator:
                 self._periods[period] = {
                     "key": key,
                     "load_kwh": 0.0,
-                    "autonomous_kwh": 0.0,
+                    "direct_pv_kwh": 0.0,
+                    "battery_to_home_kwh": 0.0,
+                    "grid_charge_kwh": 0.0,
                 }
 
     def _next_period_boundary(self, local: datetime, period: str) -> datetime:

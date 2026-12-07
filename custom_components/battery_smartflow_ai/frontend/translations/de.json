@@ -583,7 +583,7 @@
   "surplus_measure_title": "Leistungsmessung starten",
   "surplus_measure_later": "Später messen",
   "autarky_title": "Autarkie",
-  "autarky_help": "Anteil des Hausverbrauchs, der direkt aus PV oder aus nachweislich PV-geladener Batterieenergie gedeckt wird. Netzladung und Speicherenergie unbekannter Herkunft zählen nicht. Beim Start gilt bereits gespeicherte Energie vorsichtshalber als unbekannt.",
+  "autarky_help": "Autarkie zeigt den Anteil des Verbrauchs, der im Zeitraum ohne Netzbezug gedeckt wird. PV und Batterieentladung zählen als netzunabhängige Versorgung; Netzladung zählt als Netzverbrauch und wird im selben Zeitraum mit der Batterieentladung verrechnet. Die Tagesbilanz beginnt um Mitternacht neu.",
   "autarky_now": "Autarkie jetzt",
   "autarky_today": "Autarkie heute",
   "autarky_week": "Autarkie diese Woche",
