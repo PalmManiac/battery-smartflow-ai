@@ -1012,6 +1012,7 @@
           "learned_charge_window_active": "Fenêtre de charge apprise active",
           "charge_commit_active": "Engagement de charge CA actif",
           "charge_commit_waiting_price": "Engagement de charge CA en attente de la fenêtre tarifaire",
+          "strategic_ac_charge_blocked_price_conflict": "Charge réseau bloquée en raison d’un conflit de prix",
           "learned_charge_window_latest_start_reached": "Planification apprise : dernier démarrage atteint",
           "learned_charge_window_no_charge_needed": "Planification apprise : aucune recharge nécessaire",
           "valley_opportunity_charge": "Creux de prix utilisé car le PV réel est à peine disponible",
