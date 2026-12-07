@@ -584,7 +584,7 @@
   "surplus_measure_title": "Vermogensmeting starten",
   "surplus_measure_later": "Later meten",
   "autarky_title": "Energieonafhankelijkheid",
-  "autarky_help": "Het deel van het huishoudelijke verbruik dat rechtstreeks door PV of door de batterij met aantoonbaar uit PV afkomstige energie wordt gedekt. Laden vanaf het net en batterij-energie met onbekende herkomst tellen niet mee. Reeds opgeslagen energie geldt aanvankelijk als onbekend.",
+  "autarky_help": "Autarkie toont welk deel van het verbruik in de periode zonder netafname wordt gedekt. PV en batterijontlading tellen als onafhankelijke levering; laden vanaf het net telt als netverbruik en wordt binnen dezelfde periode verrekend met batterijontlading. De dagbalans begint om middernacht opnieuw.",
   "autarky_now": "Autonomie nu",
   "autarky_today": "Autonomie vandaag",
   "autarky_week": "Autonomie deze week",
