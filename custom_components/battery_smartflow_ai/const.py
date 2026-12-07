@@ -600,6 +600,7 @@ DECISION_REASON_ENUMS = [
     "learned_charge_window_active",
     "charge_commit_active",
     "charge_commit_waiting_price",
+    "strategic_ac_charge_blocked_price_conflict",
     "learned_charge_window_latest_start_reached",
     "learned_charge_window_no_charge_needed",
     "valley_opportunity_charge",
