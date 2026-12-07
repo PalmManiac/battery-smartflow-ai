@@ -5717,6 +5717,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cell_voltage_emergency_active: bool,
         additional_battery_charge_w: float,
         pv_charge_latched: bool,
+        automatic_mode_active: bool,
+        price_now: float | None,
+        very_expensive_threshold: float,
         forecast_status: str,
         pv_outlook: str,
         forecast_remaining_today_kwh: float,
@@ -5799,6 +5802,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     )
                     or 80.0
                 ),
+            )
+            price_priority_pv_use = bool(
+                automatic_mode_active
+                and price_now is not None
+                and float(price_now) >= float(very_expensive_threshold)
+                and import_val >= max(60.0, min_house_load_w * 0.5)
             )
 
             daylight_available = bool(
@@ -5917,6 +5926,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             elif (
                 not low_soc_passthrough
+                and not price_priority_pv_use
                 and forecast_blocks_pv_passthrough_start(
                     mppt_clips_without_output=mppt_clips_without_output,
                     already_active=active,
@@ -5975,6 +5985,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     (
                         not bool(pv_charge_latched)
                         or low_soc_load_deficit
+                        or price_priority_pv_use
                     )
                     and enough_pv
                     and enough_house_load
@@ -5985,6 +5996,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     )
                     and (
                         low_soc_load_deficit
+                        or price_priority_pv_use
                         or forecast_surplus_expected
                         or import_val <= max(250.0, house_val * 0.50)
                     )
@@ -7881,11 +7893,18 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         cell_voltage_emergency_active=bool(cell_voltage_emergency_active),
                         additional_battery_charge_w=float(additional_battery_charge_w or 0.0),
                         pv_charge_latched=bool(pv_charge_latched),
+                        automatic_mode_active=(ai_mode == AI_MODE_AUTOMATIC),
                         forecast_status=str(forecast_summary.status),
                         pv_outlook=str(forecast_summary.pv_outlook),
                         forecast_remaining_today_kwh=float(
                             forecast_summary.remaining_today_kwh
                         ),
+                        price_now=(
+                            float(price_now)
+                            if price_now is not None
+                            else None
+                        ),
+                        very_expensive_threshold=float(very_expensive),
                         battery_capacity_kwh=float(battery_capacity_kwh),
                     )
                 )
@@ -9842,17 +9861,6 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 entity_mode=self._state(self.entities.ac_mode),
             )
 
-            active_command_write_pending = bool(
-                (
-                    ac_mode == ZENDURE_MODE_INPUT
-                    and regulation_device_command.should_write_input
-                )
-                or (
-                    ac_mode == ZENDURE_MODE_OUTPUT
-                    and regulation_device_command.should_write_output
-                )
-            )
-
             command_effectiveness_result = evaluate_command_effectiveness(
                 now=dt_util.as_utc(now),
                 requested_mode=str(ac_mode),
@@ -9865,9 +9873,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 grid_import_w=float(grid_import or 0.0),
                 current_ac_mode=current_ac_mode,
-                active_command_write_pending=bool(
-                    active_command_write_pending
-                ),
+                # The command builder flags refer to a write that will happen
+                # later in this update. This effectiveness check runs before
+                # execution, so treating that future write as pending resets
+                # the mismatch counter on every cycle (notably for ZenSDK,
+                # where no HA Number entity mirrors the output limit).
+                active_command_write_pending=False,
                 previous=self._get_command_effectiveness_state(),
                 config=self._command_effectiveness_config,
                 check_input_underperformance=bool(

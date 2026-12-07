@@ -701,6 +701,49 @@ class PvHouseLoadPassthroughRule(BaseRule):
         if target_w <= 0.0:
             return None
 
+        # At a very expensive live price, serve the measured household load
+        # from this system's native PV first, then let the battery cover only
+        # the remaining demand. The normal PeakRule uses a grid-error target
+        # that can swing well below the native-PV passthrough target; using the
+        # house load as the bounded request avoids that conflict while keeping
+        # the regular regulation loop and all discharge protections in force.
+        price_now = engine._current_import_price(ctx)
+        price_weighted_native_pv = bool(
+            ctx.ai_mode == "automatic"
+            and price_now is not None
+            and float(price_now) >= float(ctx.very_expensive_threshold)
+            and float(ctx.grid_import_w or 0.0) >= 60.0
+            and float(ctx.soc) > float(ctx.soc_min)
+            and not engine._discharge_protection_active(ctx)
+            and engine._automatic_discharge_context_allows(ctx)
+            and engine._relative_discharge_price_reached(ctx)
+            and not engine._pv_surplus_blocks_discharge(ctx)
+            and not (
+                engine._detect_adaptive_peak(ctx)
+                and engine._is_market_discharge_window(ctx)
+                and engine._is_effective_discharge_price_reached(ctx)
+            )
+        )
+        if price_weighted_native_pv:
+            house_load_target_w = min(
+                max(0.0, float(ctx.house_load_w or 0.0)),
+                max(0.0, float(ctx.max_discharge_w or 0.0)),
+            )
+            discharge_target_w = min(
+                max(target_w, house_load_target_w),
+                max(0.0, float(ctx.max_discharge_w or 0.0)),
+            )
+            return engine._with_thresholds(
+                ctx,
+                DecisionResult(
+                    action="discharge",
+                    ac_mode="output",
+                    charge_w=0.0,
+                    discharge_w=discharge_target_w,
+                    reason="very_expensive_force_discharge",
+                ),
+            )
+
         return engine._with_thresholds(
             ctx,
             DecisionResult(
