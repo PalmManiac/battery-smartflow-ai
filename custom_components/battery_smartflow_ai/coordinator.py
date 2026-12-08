@@ -6678,6 +6678,21 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 and hasattr(native_runtime, "selected_device_state")
                 else None
             )
+            native_mode = (
+                native_state.mode.value
+                if native_state is not None and native_state.mode.valid
+                else None
+            )
+            current_ac_mode = resolve_observed_ac_mode(
+                native_mode=(
+                    str(native_mode) if native_mode is not None else None
+                ),
+                native_mode_valid=bool(
+                    native_state is not None
+                    and native_state.mode.valid
+                ),
+                entity_mode=self._state(self.entities.ac_mode),
+            )
             native_soc = native_state.soc_pct if native_state is not None else None
             soc = (
                 float(native_soc.value)
@@ -7229,8 +7244,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         or 0.0
                     ),
                     last_output_w=float(
-                        self._persist.get("last_set_output_w", 0.0)
-                        or 0.0
+                        0.0
+                        if current_ac_mode == "input"
+                        else (
+                            self._persist.get("last_set_output_w", 0.0)
+                            or 0.0
+                        )
                     ),
                     additional_battery_discharge_w=float(
                         additional_battery_discharge_w or 0.0
@@ -7671,6 +7690,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 pv_w=float(pv_w),
                 house_load_w=float(house_load),
                 battery_discharge_w=float(battery_discharge_w),
+                battery_charge_w=float(battery_charge_w),
                 last_output_w=float(
                     self._persist.get("last_set_output_w", 0.0)
                     or 0.0
@@ -9428,7 +9448,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 intent=strategy_intent,
                 grid=grid_history_state,
                 runtime=regulation_runtime,
-                current_ac_mode=self._state(self.entities.ac_mode),
+                current_ac_mode=current_ac_mode,
                 additional_battery_discharge_w=float(additional_battery_discharge_w or 0.0),
                 discharge_allowed=bool(discharge_allowed_for_regulation),
                 offgrid_power_w=float(offgrid_power_w),
@@ -9527,7 +9547,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 intent=strategy_intent,
                 arbiter=mode_arbiter_result,
                 power=regulation_power_result,
-                current_ac_mode=self._state(self.entities.ac_mode),
+                current_ac_mode=current_ac_mode,
                 last_input_limit_w=float(self._persist.get("last_set_input_w", 0.0) or 0.0),
                 last_output_limit_w=float(self._persist.get("last_set_output_w", 0.0) or 0.0),
                 current_input_limit_w=_to_float(
@@ -9573,22 +9593,6 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 float(regulation_device_command.output_limit_w)
                 if ac_mode == ZENDURE_MODE_OUTPUT
                 else 0.0
-            )
-
-            native_mode = (
-                native_state.mode.value
-                if native_state is not None and native_state.mode.valid
-                else None
-            )
-            current_ac_mode = resolve_observed_ac_mode(
-                native_mode=(
-                    str(native_mode) if native_mode is not None else None
-                ),
-                native_mode_valid=bool(
-                    native_state is not None
-                    and native_state.mode.valid
-                ),
-                entity_mode=self._state(self.entities.ac_mode),
             )
 
             command_effectiveness_result = evaluate_command_effectiveness(
