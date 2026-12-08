@@ -8103,7 +8103,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             maintenance_decision = None
             per_system_maintenance: list[tuple[str, Any]] = []
-            maintenance_pv_share_w = max(0.0, float(grid_export or 0.0))
+            maintenance_pv_share_w = max(
+                0.0, float(pv_attributable_export_w or 0.0)
+            )
             maintenance_enabled = bool(self.entry.options.get(
                 SETTING_FULL_CHARGE_MAINTENANCE_ENABLED,
                 DEFAULT_FULL_CHARGE_MAINTENANCE_ENABLED,
@@ -8118,11 +8120,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         device_id=system_id,
                         now=now,
                         enabled=maintenance_enabled,
-                        pv_window_favorable=bool(
-                            pv_charge_latched
-                            or float(grid_export or 0.0)
-                            >= float(pv_charge_start_export_w)
-                        ),
+                        # The source-aware latch has already verified live PV
+                        # attribution and the configured export threshold. A
+                        # zero threshold must not make 0 W export a PV window.
+                        pv_window_favorable=bool(pv_charge_latched),
                         price_window_favorable=bool(
                             price_now is not None
                             and self._engine._is_valley_price_now(ctx)
@@ -8155,7 +8156,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     for system_id, decision_item in per_system_maintenance
                 )
                 maintenance_pv_share_w = (
-                    max(0.0, float(grid_export or 0.0))
+                    max(0.0, float(pv_attributable_export_w or 0.0))
                     / max(1, pv_request_count)
                 )
                 maintenance_commands_raw = self._persist.get(
