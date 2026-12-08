@@ -127,11 +127,8 @@ def advance_pv_charge_hysteresis(
             and pv_attributable_export_w >= hold_export_threshold
         )
     )
-    output_command_active = output_command_w > 25.0
-
     has_start_surplus = bool(
-        not output_command_active
-        and pv_source_plausible
+        pv_source_plausible
         and pv_attributable_export_w >= start_threshold
     )
     has_hold_surplus = bool(
@@ -151,9 +148,10 @@ def advance_pv_charge_hysteresis(
     if latched:
         start_counter = 0
 
-        if output_command_active or battery_source_dominates_export:
-            # A stale/false latch must release while OUTPUT is still the source
-            # of export. Count this conflict twice to clear within four cycles.
+        if battery_source_dominates_export:
+            # Release the latch only when battery discharge, rather than PV,
+            # explains the measured export. A remembered OUTPUT setpoint alone
+            # is not evidence that OUTPUT is still physically active.
             stop_counter += 2
         elif not pv_source_plausible:
             # Strong import plus no plausible PV source is unambiguous. Two
@@ -1002,7 +1000,10 @@ class PvRule(BaseRule):
                 charge_w <= 0.0
                 and active_charge_can_ramp_down
             ):
-                charge_w = prev_charge_w
+                charge_w = max(
+                    prev_charge_w,
+                    float(ctx.battery_charge_w or 0.0),
+                )
 
         if (
             soft_start_ready
@@ -1619,7 +1620,11 @@ class DecisionEngine:
         if not bool(ctx.pv_charge_latched):
             return False
 
-        previous_input_w = max(0.0, float(ctx.prev_charge_w or 0.0))
+        previous_input_w = max(
+            0.0,
+            float(ctx.prev_charge_w or 0.0),
+            float(ctx.battery_charge_w or 0.0),
+        )
         if previous_input_w <= 0.0:
             return False
 
