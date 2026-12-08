@@ -4301,7 +4301,16 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         state = device_states.get(device_id)
                         if state is None:
                             return None, 0.0, None
-                        charge = state.charge_power_w
+                        # Battery charging can continue from native PV after
+                        # the AC input limit has reached zero. For a group
+                        # handover, only AC input represents the controlled
+                        # charge direction; using total battery charge here
+                        # would keep the group waiting on PV production.
+                        charge = state.ac_input_power_w
+                        if not charge.valid or charge.value is None:
+                            # Keep the existing conservative fallback on
+                            # devices that do not report AC input power.
+                            charge = state.charge_power_w
                         discharge = state.discharge_power_w
                         charge_w = (
                             max(0.0, float(charge.value))
