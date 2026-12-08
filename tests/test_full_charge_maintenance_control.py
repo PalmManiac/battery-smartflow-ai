@@ -62,6 +62,22 @@ class FullChargeMaintenanceControlTests(unittest.TestCase):
         self.assertEqual(result.decision.charge_w, 340.0)
         self.assertEqual(result.decision.reason, "pv_surplus_charge")
 
+    def test_zero_watt_pv_window_does_not_override_high_price_discharge(self):
+        discharge = DecisionResult(
+            "discharge", "output", 0.0, 700.0, "very_expensive_force_discharge"
+        )
+        result = apply_maintenance_charge_request(
+            discharge,
+            request(MaintenanceWindow.PV_SURPLUS),
+            configured_soc_max=80.0,
+            max_charge_w=1200.0,
+            grid_export_w=0.0,
+            automation_allowed=True,
+        )
+        self.assertFalse(result.applied)
+        self.assertIs(result.decision, discharge)
+        self.assertEqual(result.effective_soc_max, 80.0)
+
     def test_manual_and_emergency_paths_are_never_overridden(self):
         emergency = DecisionResult(
             "emergency", "input", 300.0, 0.0, "emergency_latched_charge"

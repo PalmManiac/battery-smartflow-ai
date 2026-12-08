@@ -55,11 +55,20 @@ def apply_maintenance_charge_request(
     charge_w = float(max_charge_w)
     reason = "planning_latest_start"
     if maintenance.selected_window is MaintenanceWindow.PV_SURPLUS:
-        charge_w = min(
-            float(max_charge_w),
-            max(float(decision.charge_w or 0.0) if decision.reason == "pv_surplus_charge" else 0.0,
-                float(grid_export_w), 0.0),
+        existing_pv_charge_w = (
+            max(0.0, float(decision.charge_w or 0.0))
+            if decision.reason == "pv_surplus_charge"
+            else 0.0
         )
+        pv_charge_w = min(
+            max(0.0, float(max_charge_w or 0.0)),
+            max(existing_pv_charge_w, float(grid_export_w or 0.0), 0.0),
+        )
+        if pv_charge_w <= 0.0:
+            # A zero-watt PV maintenance request must not mask a valid
+            # discharge decision or force the arbiter to wait for export.
+            return MaintenanceStrategyApplication(decision, configured_soc_max)
+        charge_w = pv_charge_w
         reason = "pv_surplus_charge"
     elif maintenance.selected_window is MaintenanceWindow.LOW_PRICE:
         reason = "valley_opportunity_charge"
