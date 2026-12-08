@@ -150,7 +150,7 @@ class RuntimeSnapshot:
                 observed_at=self.now,
             ),
             charge_power_w=MeasuredValue.available(
-                max(0.0, self.prev_charge_w),
+                max(0.0, self.battery_charge_w),
                 observed_at=self.now,
             ),
             discharge_power_w=MeasuredValue.available(
