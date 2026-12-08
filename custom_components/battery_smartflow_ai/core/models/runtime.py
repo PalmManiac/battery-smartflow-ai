@@ -69,6 +69,7 @@ class RuntimeSnapshot:
     # avg_charge_price remains the legacy SoC-based trading estimate.
     economics_average_battery_charge_price: float | None = None
     battery_discharge_w: float = 0.0
+    battery_charge_w: float = 0.0
     last_output_w: float = 0.0
 
     additional_battery_charge_w: float = 0.0
