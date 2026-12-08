@@ -33,6 +33,14 @@ class FullChargeMaintenanceCoordinatorTests(unittest.TestCase):
         self.assertIn("native_runtime.full_charge_maintenance_input(", self.source)
         self.assertIn("pv_window_favorable=bool(", self.source)
         self.assertIn("price_window_favorable=bool(", self.source)
+        pv_window = self.source[
+            self.source.index("pv_window_favorable=bool("):
+            self.source.index("price_window_favorable=bool(")
+        ]
+        self.assertIn("pv_charge_latched", pv_window)
+        self.assertNotIn("grid_export", pv_window)
+        self.assertNotIn("pv_charge_start_export_w", pv_window)
+        self.assertIn("pv_attributable_export_w", self.source)
         self.assertIn(
             'self._persist.get("charge_commit_active", False)', self.source
         )
