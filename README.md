@@ -65,6 +65,13 @@ not a second hardware controller.
 See the [English portal guide](docs/user-guide.md#the-bsfai-portal) or the
 [German portal guide](docs/anleitung.md#das-bsfai-portal).
 
+### Battery groups
+
+The group wizard covers system selection, shared objectives and balancing,
+electrical topology, grid and price sensors, and optional per-installation PV
+forecasts. See the [English group guide](docs/user-guide.md#battery-groups) or
+the [German group guide](docs/anleitung.md#batteriegruppen).
+
 ## Community project: SmartFlow Preisampel
 
 An independent community project adds a dashboard card for visualizing BSFAI
