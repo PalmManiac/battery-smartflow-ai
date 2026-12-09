@@ -321,7 +321,8 @@
           "debug": "Debug mode"
         }
       },
-      "surplus_loads": {"title": "Surplus consumers", "description": "Add any number of ordinary Home Assistant switches. This development build saves the configuration and shows a read-only decision preview; it does not switch loads.", "menu_options": {"surplus_load_device": "Add measured device", "surplus_load_add": "Add consumer", "surplus_load_edit_select": "Edit consumer", "surplus_load_remove": "Remove consumer"}},
+      "surplus_loads": {"title": "Surplus consumers", "description": "Add any number of ordinary Home Assistant switches. They are switched only while the batteries are full and export stays at least 100 W above the next load's rated power for 30 seconds. BSFAI turns off loads it switched on if grid import, battery discharge or missing measurements make operation unsafe. Automatic switching is disabled by default.", "menu_options": {"surplus_load_control": "Automatic switching", "surplus_load_device": "Add measured device", "surplus_load_add": "Add consumer", "surplus_load_edit_select": "Edit consumer", "surplus_load_remove": "Remove consumer"}},
+      "surplus_load_control": {"title": "Automatic consumer switching", "description": "Warning: When enabled, BSFAI may switch configured loads on automatically and will switch off loads it turned on when surplus operation is no longer safe. This option is disabled by default.", "data": {"surplus_loads_enabled": "Enable automatic switching"}},
       "surplus_load_device": {"title": "Device with power sensor", "data": {"device_id": "Device"}},
       "surplus_load_device_entities": {"title": "Add measured device", "description": "The switch and power sensor belong to the selected device. Saving only adds it as pending; no power value has been measured yet. Start the measurement separately in the portal.", "data": {"entity_id": "Switch", "power_entity_id": "Power sensor", "priority": "Priority"}},
       "surplus_load_add": {"title": "Add surplus consumer", "data": {"entity_id": "Switch", "rated_power_w": "Rated power (W)", "priority": "Priority"}, "data_description": {"priority": "Lower numbers switch on first. There is no fixed limit on the number of consumers."}},
@@ -738,7 +739,7 @@
       }
     },
     "sensor": {
-      "surplus_load_preview_status": {"name": "Surplus consumer preview"},
+      "surplus_load_preview_status": {"name": "Surplus consumer control", "state": {"not_configured": "No consumers configured", "configuration_invalid": "Invalid configuration", "ready": "Switch-on recommended", "telemetry_unavailable": "Measurements unavailable", "grid_import": "Importing from grid", "battery_discharge": "Battery discharging", "batteries_not_full": "Battery not full yet", "switch_unavailable": "Switch unavailable", "all_on": "All consumers already on", "waiting_for_surplus": "Waiting for stable surplus", "consumer_activated": "Consumer switched on", "consumer_deactivated": "Consumer switched off", "switch_error": "Switch command not confirmed", "control_disabled": "Automatic switching disabled"}},
       "grid_power": {"name": "Grid power"},
       "grid_phase_a_power": {"name": "Shelly grid phase A power"},
       "grid_phase_b_power": {"name": "Shelly grid phase B power"},

@@ -59,6 +59,7 @@ from .const import (
     CONF_ADDITIONAL_BATTERY_DISCHARGE_ENTITY,
     CONF_BATTERY_GROUPS,
     CONF_SURPLUS_LOADS,
+    CONF_SURPLUS_LOADS_ENABLED,
     CONF_ENERGY_SCOPES,
     CONF_NATIVE_ZENDURE_SELECTED_DEVICE,
     CONF_DEVICE_PROFILE,
@@ -440,6 +441,29 @@ def _native_battery_power_totals(states) -> tuple[float, float] | None:
         discharge_total += sample[1]
 
     return charge_total, discharge_total
+
+
+def _native_discovered_device_ids(runtime: Any) -> tuple[str, ...] | None:
+    """Return the native device inventory across property and method APIs."""
+
+    if runtime is None:
+        return ()
+    try:
+        raw_ids = getattr(runtime, "discovered_device_ids", ())
+        raw_ids = raw_ids() if callable(raw_ids) else raw_ids
+    except Exception:  # noqa: BLE001 - fail closed on an invalid runtime inventory
+        return None
+    if raw_ids is None:
+        return ()
+    if isinstance(raw_ids, (str, bytes, Mapping)):
+        return None
+    try:
+        device_ids = tuple(raw_ids)
+    except TypeError:
+        return None
+    if any(not isinstance(device_id, str) or not device_id for device_id in device_ids):
+        return None
+    return tuple(sorted(set(device_ids)))
 
 
 def _clamp_season_counter(value: Any) -> int:
@@ -1370,7 +1394,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if charge_w and discharge_w:
             return ("group_command_direction_invalid", None)
         target_w = charge_w if charge_w > 0 else -discharge_w
-        if objective == GROUP_OBJECTIVE_UPS_PRICE_ARBITRAGE:
+        surplus_interlock = command.reason == "surplus_load_interlock"
+        if surplus_interlock:
+            # The consumer safety interlock has already zeroed any discharge
+            # request. Do not let a group objective recalculate and restore it.
+            target_w = charge_w
+        elif objective == GROUP_OBJECTIVE_UPS_PRICE_ARBITRAGE:
             if not scope.get("price_entity"):
                 return ("group_ups_price_unavailable", None)
             market_price = self._get_import_market_price(self._clock.utc_now())
@@ -1841,6 +1870,16 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._surplus_load_config_valid = False
         self._surplus_load_planner = SurplusLoadPlanner(self._surplus_loads)
         self._surplus_loaded_options = dict(entry.options)
+        self._surplus_load_control_enabled = (
+            entry.options.get(CONF_SURPLUS_LOADS_ENABLED, False) is True
+        )
+        self._surplus_last_control: dict[str, Any] = {
+            "status": "control_disabled",
+            "enabled": self._surplus_load_control_enabled,
+            "load_count": len(self._surplus_loads),
+            "loads": [],
+            "measurement": {"status": "idle"},
+        }
         self._surplus_measurement_task: asyncio.Task | None = None
         self._surplus_measurement: dict[str, Any] = {"status": "idle"}
 
@@ -1855,6 +1894,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._persist: dict[str, Any] = {
             "runtime_mode": dict(self.runtime_mode),
+            "surplus_loads_managed_on": [],
 
             # last applied setpoints
             "last_set_mode": None,
@@ -6717,8 +6757,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "strategy_priority": 800,
         }
 
-    def update_surplus_load_options(self, options: Mapping[str, Any]) -> None:
-        """Apply a consumer-list edit without restarting active device control."""
+    async def update_surplus_load_options(self, options: Mapping[str, Any]) -> None:
+        """Apply consumer edits and safely release switches no longer managed."""
 
         self._surplus_loaded_options = dict(options)
         try:
@@ -6727,6 +6767,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except ValueError:
             self._surplus_loads = []
             self._surplus_load_config_valid = False
+        self._surplus_load_control_enabled = (
+            options.get(CONF_SURPLUS_LOADS_ENABLED, False) is True
+        )
         self._surplus_load_planner = SurplusLoadPlanner(self._surplus_loads)
         running_entity = self._surplus_measurement.get("entity_id")
         if (
@@ -6735,20 +6778,154 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             and running_entity not in {load.entity_id for load in self._surplus_loads}
         ):
             self._surplus_measurement_task.cancel()
+
+        managed = self._surplus_managed_on_entities()
+        removed = managed - {load.entity_id for load in self._surplus_loads}
+        if not self._surplus_load_control_enabled or not self._surplus_load_config_valid:
+            removed = managed
+        if removed:
+            await self._async_shed_owned_surplus_loads(removed)
+
+        self._surplus_last_control = {
+            "status": (
+                "configuration_invalid"
+                if not self._surplus_load_config_valid
+                else "not_configured"
+                if not self._surplus_loads
+                else "waiting_for_surplus"
+            ),
+            "enabled": self._surplus_load_control_enabled,
+            "load_count": len(self._surplus_loads),
+            "loads": self._surplus_load_descriptions(),
+            "managed_on": sorted(self._surplus_managed_on_entities()),
+            "measurement": self._surplus_measurement,
+        }
         if self.data:
             data = dict(self.data)
             details = dict(data.get("details") or {})
-            preview = dict(details.get("surplus_load_preview") or {})
-            preview["load_count"] = len(self._surplus_loads)
-            preview["loads"] = self._surplus_load_descriptions()
-            if not self._surplus_loads:
-                preview["status"] = "not_configured"
-            elif preview.get("status") == "not_configured":
-                preview["status"] = "waiting_for_surplus"
-            details["surplus_load_preview"] = preview
-            details["surplus_load_preview_status"] = preview.get("status")
+            details["surplus_load_preview"] = self._surplus_load_preview()
+            details["surplus_load_preview_status"] = details[
+                "surplus_load_preview"
+            ]["status"]
             data["details"] = details
             self.async_set_updated_data(data)
+
+    async def async_shutdown(self) -> None:
+        """Stop owned consumer switches when the integration unloads."""
+
+        task = self._surplus_measurement_task
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        await self._async_shed_owned_surplus_loads()
+
+    def _surplus_managed_on_entities(self) -> set[str]:
+        raw = self._persist.get("surplus_loads_managed_on", [])
+        if not isinstance(raw, (list, tuple, set)):
+            return set()
+        return {
+            entity_id
+            for entity_id in raw
+            if isinstance(entity_id, str) and entity_id.startswith("switch.")
+        }
+
+    async def _async_save_surplus_managed_on(self, entity_ids: set[str]) -> None:
+        normalized = sorted(
+            entity_id
+            for entity_id in entity_ids
+            if isinstance(entity_id, str) and entity_id.startswith("switch.")
+        )
+        if self._persist.get("surplus_loads_managed_on") == normalized:
+            return
+        self._persist["surplus_loads_managed_on"] = normalized
+        await self._save()
+
+    async def _async_apply_surplus_action(self, action) -> bool:
+        """Run one planner action and confirm its resulting switch state."""
+
+        managed = self._surplus_managed_on_entities()
+        if action.turn_on:
+            # Claim ownership before the physical switch call so a restart can
+            # still turn the consumer off if the service call is interrupted.
+            managed.add(action.entity_id)
+            await self._async_save_surplus_managed_on(managed)
+        try:
+            await self.hass.services.async_call(
+                "switch",
+                "turn_on" if action.turn_on else "turn_off",
+                {"entity_id": action.entity_id},
+                blocking=True,
+            )
+        except Exception:
+            _LOGGER.exception(
+                "Could not switch surplus consumer %s %s",
+                action.entity_id,
+                "on" if action.turn_on else "off",
+            )
+
+        state = self.hass.states.get(action.entity_id)
+        expected = "on" if action.turn_on else "off"
+        if state is not None and state.state == expected:
+            if action.turn_on:
+                managed.add(action.entity_id)
+            else:
+                managed.discard(action.entity_id)
+            await self._async_save_surplus_managed_on(managed)
+            return True
+        if action.turn_on and state is not None and state.state == "off":
+            managed.discard(action.entity_id)
+            await self._async_save_surplus_managed_on(managed)
+        return False
+
+    async def _async_shed_owned_surplus_loads(
+        self, entity_ids: set[str] | None = None
+    ) -> bool:
+        """Turn off only switches previously turned on by this integration."""
+
+        managed = self._surplus_managed_on_entities()
+        requested = managed if entity_ids is None else managed & entity_ids
+        already_off = {
+            entity_id
+            for entity_id in requested
+            if (state := self.hass.states.get(entity_id)) is not None
+            and state.state == "off"
+        }
+        managed -= already_off
+        if already_off:
+            await self._async_save_surplus_managed_on(managed)
+
+        to_switch_off = {
+            entity_id
+            for entity_id in requested - already_off
+            if (state := self.hass.states.get(entity_id)) is None
+            or state.state != "off"
+        }
+        if to_switch_off:
+            try:
+                await self.hass.services.async_call(
+                    "switch",
+                    "turn_off",
+                    {"entity_id": sorted(to_switch_off)},
+                    blocking=True,
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "Could not safely turn off owned surplus consumers"
+                )
+
+        turned_off = {
+            entity_id
+            for entity_id in to_switch_off
+            if (state := self.hass.states.get(entity_id)) is not None
+            and state.state == "off"
+        }
+        if turned_off:
+            managed -= turned_off
+            await self._async_save_surplus_managed_on(managed)
+        return not bool(requested & managed)
 
     def _surplus_load_descriptions(self) -> list[dict[str, Any]]:
         return [
@@ -6762,7 +6939,30 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for load in self._surplus_loads
         ]
 
-    def _surplus_load_preview(
+    def _surplus_batteries_full(
+        self, *, soc: float | None, soc_max: float
+    ) -> bool:
+        batteries_full = soc is not None and float(soc) >= float(soc_max)
+        runtime = getattr(self, "native_zendure", None)
+        device_ids = _native_discovered_device_ids(runtime)
+        if device_ids is None:
+            return False
+        if device_ids:
+            try:
+                states_by_id = runtime.fresh_device_state_map()
+                batteries_full = all(
+                    device_id in states_by_id
+                    and (native_soc := states_by_id[device_id].soc_pct) is not None
+                    and native_soc.valid
+                    and _to_float(native_soc.value, None) is not None
+                    and float(native_soc.value) >= float(soc_max)
+                    for device_id in device_ids
+                )
+            except (AttributeError, TypeError, ValueError):
+                batteries_full = False
+        return batteries_full
+
+    async def _async_control_surplus_loads(
         self,
         *,
         soc: float | None,
@@ -6770,98 +6970,201 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         grid_import_w: float,
         grid_export_w: float,
         battery_discharge_w: float,
+        requested_discharge_w: float,
+        additional_battery_discharge_w: float,
         telemetry_fresh: bool,
     ) -> dict[str, Any]:
-        """Show a conservative, read-only consumer decision for live telemetry."""
+        """Evaluate one conservative action before applying a battery target."""
+
+        runtime = getattr(self, "native_zendure", None)
+        native_device_ids = _native_discovered_device_ids(runtime)
+        if native_device_ids is None:
+            telemetry_fresh = False
+        elif native_device_ids:
+            try:
+                native_states = runtime.fresh_device_state_map()
+                if any(device_id not in native_states for device_id in native_device_ids):
+                    telemetry_fresh = False
+                else:
+                    native_samples = [
+                        _native_battery_power_sample(
+                            native_states[device_id].charge_power_w,
+                            native_states[device_id].discharge_power_w,
+                        )
+                        for device_id in native_device_ids
+                    ]
+                    if any(sample is None for sample in native_samples):
+                        telemetry_fresh = False
+                    else:
+                        native_discharge_w = sum(
+                            sample[1] for sample in native_samples if sample is not None
+                        )
+                        primary_discharge_w = max(
+                            0.0,
+                            float(battery_discharge_w)
+                            - max(0.0, float(additional_battery_discharge_w)),
+                        )
+                        battery_discharge_w = max(
+                            primary_discharge_w, native_discharge_w
+                        ) + max(0.0, float(additional_battery_discharge_w))
+            except (AttributeError, TypeError, ValueError):
+                telemetry_fresh = False
+
+        managed = self._surplus_managed_on_entities()
+        for entity_id in tuple(managed):
+            state = self.hass.states.get(entity_id)
+            if state is not None and state.state == "off":
+                managed.discard(entity_id)
+        await self._async_save_surplus_managed_on(managed)
+        orphaned = managed - {load.entity_id for load in self._surplus_loads}
+        if orphaned:
+            await self._async_shed_owned_surplus_loads(orphaned)
+            managed = self._surplus_managed_on_entities()
+        if not self._surplus_load_control_enabled and managed:
+            await self._async_shed_owned_surplus_loads()
+            managed = self._surplus_managed_on_entities()
 
         if not self._surplus_load_config_valid:
-            return {"status": "configuration_invalid", "load_count": 0, "loads": [], "measurement": self._surplus_measurement}
-        if not self._surplus_loads:
-            return {"status": "not_configured", "load_count": 0, "loads": [], "measurement": self._surplus_measurement}
-
-        batteries_full = soc is not None and float(soc) >= float(soc_max)
-        runtime = getattr(self, "native_zendure", None)
-        selected_id = getattr(runtime, "selected_device_id", None)
-        groups = self.entry.options.get(CONF_BATTERY_GROUPS, {})
-        groups = groups.get("groups", {}) if isinstance(groups, Mapping) else {}
-        if not isinstance(groups, Mapping):
-            groups = {}
-        members = next(
-            (
-                group.get("members", ())
-                for group in groups.values()
-                if isinstance(group, Mapping)
-                and selected_id in (group.get("members") or ())
-                and group.get("control_enabled") is True
-            ),
-            (),
-        )
-        if len(members) > 1:
+            if managed:
+                await self._async_shed_owned_surplus_loads()
+            status = "configuration_invalid"
             batteries_full = False
-            try:
-                snapshots = runtime.shadow_allocation_snapshots(
-                    reserve_soc_pct=0, maximum_soc_pct=soc_max,
-                )
-                by_id = {
-                    item.get("device_id"): item
-                    for item in snapshots if isinstance(item, Mapping)
-                }
-                batteries_full = all(
-                    member in by_id
-                    and _to_float(by_id[member].get("soc_pct"), None) is not None
-                    and float(by_id[member]["soc_pct"]) >= float(
-                        _to_float(by_id[member].get("maximum_soc_pct"), soc_max)
-                    )
-                    for member in members
-                )
-            except (AttributeError, TypeError, ValueError):
-                batteries_full = False
-
-        states = {
-            load.entity_id: (
-                True if (state := self.hass.states.get(load.entity_id))
-                and state.state == "on" else False if state and state.state == "off"
-                else None
-            )
-            for load in self._surplus_loads
-        }
-        observation = SurplusObservation(
-            sampled_at=self._clock.monotonic(),
-            telemetry_fresh=telemetry_fresh,
-            batteries_full=batteries_full,
-            grid_export_w=max(0.0, float(grid_export_w)),
-            grid_import_w=max(0.0, float(grid_import_w)),
-            battery_discharge_w=max(0.0, float(battery_discharge_w)),
-            switch_on=states,
-        )
-        action = self._surplus_load_planner.evaluate(
-            observation, managed_on=set(),
-        )
-        if action is not None:
-            status = "ready"
-        elif not telemetry_fresh:
-            status = "telemetry_unavailable"
-        elif grid_import_w > 50:
-            status = "grid_import"
-        elif battery_discharge_w > 30:
-            status = "battery_discharge"
-        elif not batteries_full:
-            status = "batteries_not_full"
-        elif any(state is None for state in states.values()):
-            status = "switch_unavailable"
-        elif all(states.values()):
-            status = "all_on"
+            action = None
+        elif not self._surplus_loads:
+            if managed:
+                await self._async_shed_owned_surplus_loads()
+            status = "not_configured"
+            batteries_full = False
+            action = None
         else:
-            status = "waiting_for_surplus"
+            batteries_full = self._surplus_batteries_full(
+                soc=soc, soc_max=soc_max
+            )
+            states = {
+                load.entity_id: (
+                    True
+                    if (state := self.hass.states.get(load.entity_id))
+                    and state.state == "on"
+                    else False
+                    if state and state.state == "off"
+                    else None
+                )
+                for load in self._surplus_loads
+            }
+            observation = SurplusObservation(
+                sampled_at=self._clock.monotonic(),
+                telemetry_fresh=telemetry_fresh,
+                batteries_full=batteries_full,
+                grid_export_w=max(0.0, float(grid_export_w)),
+                grid_import_w=max(0.0, float(grid_import_w)),
+                battery_discharge_w=max(0.0, float(battery_discharge_w)),
+                requested_discharge_w=max(
+                    0.0, float(requested_discharge_w)
+                ),
+                switch_on=states,
+            )
+            action = self._surplus_load_planner.evaluate(
+                observation, managed_on=managed
+            )
+            if action is not None:
+                if action.turn_on and not self._surplus_load_control_enabled:
+                    status = "ready"
+                else:
+                    succeeded = await self._async_apply_surplus_action(action)
+                    status = (
+                        "consumer_activated"
+                        if succeeded and action.turn_on
+                        else "consumer_deactivated"
+                        if succeeded
+                        else "switch_error"
+                    )
+            elif not telemetry_fresh:
+                status = "telemetry_unavailable"
+            elif grid_import_w > 50:
+                status = "grid_import"
+            elif (
+                battery_discharge_w > 30 or requested_discharge_w > 30
+            ):
+                status = "battery_discharge"
+            elif not batteries_full:
+                status = "batteries_not_full"
+            elif any(state is None for state in states.values()):
+                status = "switch_unavailable"
+            elif states and all(states.values()):
+                status = "all_on"
+            else:
+                status = "waiting_for_surplus"
+
+        managed_after = self._surplus_managed_on_entities()
+        managed_still_on = any(
+            (state := self.hass.states.get(entity_id)) is None
+            or state.state != "off"
+            for entity_id in managed_after
+        )
+        managed_state_unknown = any(
+            (state := self.hass.states.get(entity_id)) is None
+            or state.state in {"unknown", "unavailable"}
+            for entity_id in managed_after
+        )
+        requested_discharge_blocked = managed_still_on and (
+            managed_state_unknown
+            or not telemetry_fresh
+            or grid_import_w > 50
+            or max(requested_discharge_w, battery_discharge_w) > 30
+            or not batteries_full
+        )
         return {
             "status": status,
-            "recommended_entity_id": action.entity_id if action else None,
+            "enabled": self._surplus_load_control_enabled,
+            "recommended_entity_id": (
+                action.entity_id
+                if action is not None
+                and action.turn_on
+                and status in {"ready", "switch_error"}
+                else None
+            ),
+            "last_action_entity_id": (
+                action.entity_id
+                if action is not None and status in {
+                    "consumer_activated", "consumer_deactivated", "switch_error"
+                }
+                else None
+            ),
+            "last_action": (
+                ("on" if action.turn_on else "off")
+                if action is not None and status in {
+                    "consumer_activated", "consumer_deactivated", "switch_error"
+                }
+                else None
+            ),
+            "reason": action.reason if action is not None else None,
             "grid_export_w": round(grid_export_w, 1),
+            "grid_import_w": round(grid_import_w, 1),
+            "battery_discharge_w": round(battery_discharge_w, 1),
+            "requested_discharge_w": round(requested_discharge_w, 1),
             "batteries_full": batteries_full,
+            "telemetry_fresh": telemetry_fresh,
+            "battery_discharge_blocked": requested_discharge_blocked,
             "load_count": len(self._surplus_loads),
             "loads": self._surplus_load_descriptions(),
+            "managed_on": sorted(managed_after),
             "measurement": self._surplus_measurement,
         }
+
+    def _surplus_load_preview(self) -> dict[str, Any]:
+        """Expose the latest controller decision to HA and the dashboard."""
+
+        preview = dict(self._surplus_last_control)
+        preview.update(
+            {
+                "enabled": self._surplus_load_control_enabled,
+                "load_count": len(self._surplus_loads),
+                "loads": self._surplus_load_descriptions(),
+                "managed_on": sorted(self._surplus_managed_on_entities()),
+                "measurement": self._surplus_measurement,
+            }
+        )
+        return preview
 
     async def async_start_surplus_measurement(self, entity_id: str) -> None:
         """Start an explicitly confirmed ten-minute device power measurement."""
@@ -6870,7 +7173,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise ValueError("surplus_measurement_running")
         load = next((item for item in self._surplus_loads if item.entity_id == entity_id), None)
         if load is None:
-            self.update_surplus_load_options(self.entry.options)
+            await self.update_surplus_load_options(self.entry.options)
             load = next((item for item in self._surplus_loads if item.entity_id == entity_id), None)
         if load is None or not load.power_entity_id:
             raise ValueError("surplus_measurement_sensor_missing")
@@ -7486,10 +7789,17 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             additional_battery_charge_w = float(additional_battery_charge_w or 0.0)
 
-            additional_battery_discharge_w = _to_float(
-                self._state(self.entities.additional_battery_discharge),
-                0.0,
+            additional_battery_discharge_raw = self._state(
+                self.entities.additional_battery_discharge
             )
+            additional_battery_discharge_value = _to_float(
+                additional_battery_discharge_raw, None
+            )
+            additional_battery_discharge_sensor_valid = (
+                self.entities.additional_battery_discharge is None
+                or additional_battery_discharge_value is not None
+            )
+            additional_battery_discharge_w = additional_battery_discharge_value
             additional_battery_discharge_w = float(additional_battery_discharge_w or 0.0)
             additional_battery_discharge_active = additional_battery_discharge_w > 50.0
 
@@ -10044,6 +10354,40 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         ) = group_power_totals
                         effectiveness_battery_sensor_valid = True
 
+            surplus_battery_discharge_w = max(
+                max(0.0, float(effectiveness_battery_discharge_w or 0.0)),
+                max(0.0, float(battery_discharge_w or 0.0)),
+            ) + max(0.0, float(additional_battery_discharge_w or 0.0))
+            self._surplus_last_control = await self._async_control_surplus_loads(
+                soc=_to_float(soc, None),
+                soc_max=float(soc_max),
+                grid_import_w=float(grid_import or 0.0),
+                grid_export_w=float(grid_export or 0.0),
+                battery_discharge_w=surplus_battery_discharge_w,
+                requested_discharge_w=float(out_w),
+                additional_battery_discharge_w=float(
+                    additional_battery_discharge_w or 0.0
+                ),
+                telemetry_fresh=bool(
+                    grid_sensor_valid
+                    and effectiveness_battery_sensor_valid
+                    and additional_battery_discharge_sensor_valid
+                ),
+            )
+            surplus_discharge_blocked = bool(
+                self._surplus_last_control.get("battery_discharge_blocked")
+            )
+            if surplus_discharge_blocked:
+                regulation_device_command.output_limit_w = 0.0
+                regulation_device_command.should_write_output = True
+                regulation_device_command.skipped = False
+                regulation_device_command.skip_reason = "surplus_load_interlock"
+                regulation_device_command.reason = "surplus_load_interlock"
+                out_w = 0.0
+                strategy_intent.metadata["technical_reason"] = (
+                    "surplus_load_interlock"
+                )
+
             command_effectiveness_result = evaluate_command_effectiveness(
                 now=dt_util.as_utc(now),
                 requested_mode=str(ac_mode),
@@ -10066,12 +10410,14 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     in_w <= float(max_ac_input) + 0.5
                 ),
             )
-            self._store_command_effectiveness_result(
-                command_effectiveness_result
-            )
+            if not surplus_discharge_blocked:
+                self._store_command_effectiveness_result(
+                    command_effectiveness_result
+                )
             if (
                 native_runtime is not None
                 and native_runtime.control_enabled
+                and not surplus_discharge_blocked
                 and hasattr(native_runtime, "observe_command_effectiveness")
             ):
                 native_runtime.observe_command_effectiveness(
@@ -10092,6 +10438,17 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 regulation_device_command.should_write_output = True
                 regulation_device_command.skipped = False
                 regulation_device_command.skip_reason = "none"
+
+            # The consumer interlock takes precedence over an effectiveness
+            # retry: never restore an output target while an owned load remains
+            # on or its off-state could not be confirmed.
+            if surplus_discharge_blocked:
+                effectiveness_retry_direction = None
+                regulation_device_command.output_limit_w = 0.0
+                regulation_device_command.should_write_output = True
+                regulation_device_command.skipped = False
+                regulation_device_command.skip_reason = "surplus_load_interlock"
+                regulation_device_command.reason = "surplus_load_interlock"
 
             regulation_device_command.metadata[
                 "effectiveness_retry_direction"
@@ -11848,16 +12205,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             details["shadow_allocation_status"] = details[
                 "shadow_allocation"
             ]["status"]
-            details["surplus_load_preview"] = self._surplus_load_preview(
-                soc=_to_float(soc, None),
-                soc_max=float(soc_max),
-                grid_import_w=float(grid_import),
-                grid_export_w=float(grid_export),
-                battery_discharge_w=float(battery_discharge_w),
-                telemetry_fresh=bool(
-                    grid_sensor_valid and battery_ac_power_sensor_valid
-                ),
-            )
+            details["surplus_load_preview"] = self._surplus_load_preview()
             details["surplus_load_preview_status"] = details[
                 "surplus_load_preview"
             ]["status"]
