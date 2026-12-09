@@ -596,7 +596,7 @@ async def _async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         previous = getattr(coordinator, "_surplus_loaded_options", None)
         current = dict(entry.options)
         if previous is not None and only_surplus_loads_changed(previous, current):
-            coordinator.update_surplus_load_options(current)
+            await coordinator.update_surplus_load_options(current)
             return
     await hass.config_entries.async_reload(entry.entry_id)
 

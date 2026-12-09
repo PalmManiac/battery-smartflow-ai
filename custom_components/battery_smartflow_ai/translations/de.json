@@ -327,7 +327,8 @@
           "installed_pv_wp": "Installierte theoretische PV-Modulleistung der Anlage in Wp. Dieser Wert wird für relative PV-Kontextschwellen und weitere PV-bezogene Logik verwendet."
         }
       },
-      "surplus_loads": {"title": "Überschussverbraucher", "description": "Beliebig viele normale Home-Assistant-Schalter einrichten. Diese Entwicklungsversion speichert die Einträge und zeigt nur eine Vorschau; sie schaltet keine Verbraucher.", "menu_options": {"surplus_load_device": "Messbares Gerät hinzufügen", "surplus_load_add": "Verbraucher hinzufügen", "surplus_load_edit_select": "Verbraucher bearbeiten", "surplus_load_remove": "Verbraucher entfernen"}},
+      "surplus_loads": {"title": "Überschussverbraucher", "description": "Richte beliebig viele normale Home-Assistant-Schalter ein. Verbraucher werden nur zugeschaltet, wenn die Batterien voll sind und mindestens 30 Sekunden lang mindestens 100 W mehr ins Netz eingespeist werden, als der nächste Verbraucher laut Leistungswert benötigt. BSFAI schaltet eigene Verbraucher ab, wenn Netzbezug, Batterieentladung oder fehlende Messwerte den sicheren Betrieb verhindern. Die automatische Schaltung ist standardmäßig ausgeschaltet.", "menu_options": {"surplus_load_control": "Automatische Schaltung", "surplus_load_device": "Messbares Gerät hinzufügen", "surplus_load_add": "Verbraucher hinzufügen", "surplus_load_edit_select": "Verbraucher bearbeiten", "surplus_load_remove": "Verbraucher entfernen"}},
+      "surplus_load_control": {"title": "Automatische Verbraucher-Schaltung", "description": "Achtung: Wenn diese Option aktiviert ist, kann BSFAI konfigurierte Verbraucher automatisch einschalten. Von BSFAI eingeschaltete Verbraucher werden wieder ausgeschaltet, wenn der Überschuss nicht mehr sicher verfügbar ist. Standardmäßig ist diese Option ausgeschaltet.", "data": {"surplus_loads_enabled": "Automatische Schaltung aktivieren"}},
       "surplus_load_device": {"title": "Gerät mit Leistungssensor", "data": {"device_id": "Gerät"}},
       "surplus_load_device_entities": {"title": "Messbares Gerät hinzufügen", "description": "Schalter und Leistungssensor gehören zum gewählten Gerät. Speichern merkt es nur für die Messung vor; ein Leistungswert wurde noch nicht ermittelt. Starte die Messung anschließend im Portal.", "data": {"entity_id": "Schalter", "power_entity_id": "Leistungssensor", "priority": "Priorität"}},
       "surplus_load_add": {"title": "Überschussverbraucher hinzufügen", "data": {"entity_id": "Schalter", "rated_power_w": "Leistungsaufnahme (W)", "priority": "Priorität"}, "data_description": {"priority": "Kleinere Zahlen werden zuerst zugeschaltet. Die Anzahl ist nicht fest begrenzt."}},
@@ -570,7 +571,7 @@
       }
     },
     "sensor": {
-      "surplus_load_preview_status": {"name": "Überschussverbraucher Vorschau"},
+      "surplus_load_preview_status": {"name": "Überschussverbraucher-Steuerung", "state": {"not_configured": "Keine Verbraucher eingerichtet", "configuration_invalid": "Konfiguration ungültig", "ready": "Einschalten empfohlen", "telemetry_unavailable": "Messwerte fehlen", "grid_import": "Netzbezug aktiv", "battery_discharge": "Batterie entlädt", "batteries_not_full": "Batterie noch nicht voll", "switch_unavailable": "Schalter nicht erreichbar", "all_on": "Alle Verbraucher bereits an", "waiting_for_surplus": "Warte auf stabilen Überschuss", "consumer_activated": "Verbraucher eingeschaltet", "consumer_deactivated": "Verbraucher ausgeschaltet", "switch_error": "Schaltvorgang nicht bestätigt", "control_disabled": "Automatische Schaltung deaktiviert"}},
       "grid_power": {"name": "Netzleistung"},
       "grid_phase_a_power": {"name": "Shelly-Netzleistung Phase A"},
       "grid_phase_b_power": {"name": "Shelly-Netzleistung Phase B"},

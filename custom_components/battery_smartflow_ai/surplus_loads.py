@@ -80,17 +80,18 @@ def measured_rated_power(samples: list[float], *, minimum_samples: int = 90) -> 
 def only_surplus_loads_changed(previous: Mapping[str, Any], current: Mapping[str, Any]) -> bool:
     """Guard the in-place options update; all other edits still reload."""
 
-    key = "surplus_loads"
-    return previous.get(key) != current.get(key) and {
-        name: value for name, value in previous.items() if name != key
+    keys = {"surplus_loads", "surplus_loads_enabled"}
+    changed = any(previous.get(key) != current.get(key) for key in keys)
+    return changed and {
+        name: value for name, value in previous.items() if name not in keys
     } == {
-        name: value for name, value in current.items() if name != key
+        name: value for name, value in current.items() if name not in keys
     }
 
 
 @dataclass(frozen=True, slots=True)
 class SurplusObservation:
-    """Fresh site readings and actual switch states for one evaluation."""
+    """Fresh site readings, targets and actual switch states for one evaluation."""
 
     sampled_at: float
     telemetry_fresh: bool
@@ -99,6 +100,7 @@ class SurplusObservation:
     grid_import_w: float
     battery_discharge_w: float
     switch_on: Mapping[str, bool | None]
+    requested_discharge_w: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +154,7 @@ class SurplusLoadPlanner:
             observation.grid_export_w,
             observation.grid_import_w,
             observation.battery_discharge_w,
+            observation.requested_discharge_w,
         )
         valid = observation.telemetry_fresh and all(
             isfinite(value) and value >= 0 for value in values
@@ -161,18 +164,19 @@ class SurplusLoadPlanner:
             unsafe_reason = "telemetry_unavailable"
         elif observation.grid_import_w > self._import_tolerance_w:
             unsafe_reason = "grid_import"
-        elif observation.battery_discharge_w > self._discharge_tolerance_w:
+        elif (
+            observation.battery_discharge_w > self._discharge_tolerance_w
+            or observation.requested_discharge_w > self._discharge_tolerance_w
+        ):
             unsafe_reason = "battery_discharge"
+        elif not observation.batteries_full:
+            unsafe_reason = "batteries_not_full"
 
         if unsafe_reason is not None:
             self._surplus_since.clear()
             for load in reversed(self._loads):
                 if load.entity_id in managed_on and observation.switch_on.get(load.entity_id) is not False:
                     return SurplusAction(load.entity_id, False, unsafe_reason)
-            return None
-
-        if not observation.batteries_full:
-            self._surplus_since.clear()
             return None
 
         for load in self._loads:

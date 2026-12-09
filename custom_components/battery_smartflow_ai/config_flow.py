@@ -76,6 +76,7 @@ from .const import (
     CONF_SOC_ENTITY,
     CONF_SOC_LIMIT_ENTITY,
     CONF_SURPLUS_LOADS,
+    CONF_SURPLUS_LOADS_ENABLED,
     DEFAULT_BATTERY_PACKS,
     DEFAULT_CELL_VOLTAGE_CUTOFF,
     DEFAULT_CELL_VOLTAGE_PROTECTION_ENABLED,
@@ -1554,12 +1555,35 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
     async def async_step_surplus_loads(self, user_input=None):
         """Manage any number of optional switch consumers."""
 
-        menu = ["surplus_load_add"]
+        menu = ["surplus_load_control", "surplus_load_add"]
         if self._surplus_device_candidates():
             menu.insert(0, "surplus_load_device")
         if self._surplus_load_records():
             menu.extend(("surplus_load_edit_select", "surplus_load_remove"))
         return self.async_show_menu(step_id="surplus_loads", menu_options=menu)
+
+    async def async_step_surplus_load_control(self, user_input=None):
+        """Explicitly opt in to automatic switching of configured loads."""
+
+        enabled = self.config_entry.options.get(
+            CONF_SURPLUS_LOADS_ENABLED, False
+        ) is True
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_SURPLUS_LOADS_ENABLED, default=enabled
+                ): selector.BooleanSelector()
+            }
+        )
+        if user_input is None:
+            return self.async_show_form(
+                step_id="surplus_load_control", data_schema=schema
+            )
+        options = dict(self.config_entry.options)
+        options[CONF_SURPLUS_LOADS_ENABLED] = bool(
+            user_input.get(CONF_SURPLUS_LOADS_ENABLED, False)
+        )
+        return self.async_create_entry(title="", data=options)
 
     def _surplus_device_candidates(self) -> dict[str, dict[str, Any]]:
         """List HA devices with an actual switch and power sensor."""
