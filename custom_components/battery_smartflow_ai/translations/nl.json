@@ -491,6 +491,7 @@
         "state": {
           "automatic": "Automatisch",
           "summer": "Autarkie",
+          "economic": "Economisch",
           "manual": "Handmatig"
         }
       },
@@ -1014,6 +1015,8 @@
           "charge_commit_active": "AC-laadbinding actief",
           "charge_commit_waiting_price": "AC-laadbinding wacht op het prijsvenster",
           "strategic_ac_charge_blocked_price_conflict": "Netladen geblokkeerd vanwege prijsconflict",
+          "economic_charge_advantage_too_small": "Gepland laden van het net geblokkeerd: prijsvoordeel na laadverliezen is te klein",
+          "economic_charge_future_price_unavailable": "Gepland laden van het net geblokkeerd: geen bruikbaar toekomstig prijsvenster",
           "learned_charge_window_latest_start_reached": "Lerende planning: laatste startmoment bereikt",
           "learned_charge_window_no_charge_needed": "Lerende planning: geen bijlading nodig",
           "valley_opportunity_charge": "Prijsdal gebruikt omdat er praktisch geen echte PV beschikbaar is",

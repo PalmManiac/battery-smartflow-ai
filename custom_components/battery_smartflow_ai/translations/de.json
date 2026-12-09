@@ -504,6 +504,7 @@
         "state": {
           "automatic": "Automatik",
           "summer": "Autarkie",
+          "economic": "Wirtschaftlich",
           "manual": "Manuell"
         }
       },
@@ -1028,6 +1029,8 @@
           "charge_commit_active": "AC-Ladebindung aktiv",
           "charge_commit_waiting_price": "AC-Ladebindung wartet auf Preisfenster",
           "strategic_ac_charge_blocked_price_conflict": "Netzladung wegen Preiskonflikt blockiert",
+          "economic_charge_advantage_too_small": "Geplante Netzladung blockiert: Preisvorteil nach Ladeverlusten zu klein",
+          "economic_charge_future_price_unavailable": "Geplante Netzladung blockiert: kein nutzbares zukünftiges Preisfenster",
           "learned_charge_window_latest_start_reached": "Lernplanung: spätester Startzeitpunkt erreicht",
           "learned_charge_window_no_charge_needed": "Lernplanung: keine Nachladung erforderlich",
           "valley_opportunity_charge": "Preis-Tal genutzt, da real kaum PV verfügbar ist",

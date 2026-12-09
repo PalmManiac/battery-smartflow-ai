@@ -128,6 +128,7 @@ from .const import (
     DEFAULT_LEARNED_PLANNING_ENABLED,
     # modes
     AI_MODE_AUTOMATIC,
+    AI_MODE_ECONOMIC,
     AI_MODE_SUMMER,
     AI_MODE_MANUAL,
     normalize_ai_mode,
@@ -253,7 +254,7 @@ from .regulation_power_controller import (
     build_regulation_power_config,
 )
 from .feedforward_shadow import evaluate_feedforward_shadow
-from .device_command import DeviceCommandBuilder, clamp_number_power_request
+from .device_command import DeviceCommandBuilder
 from .command_execution_state import (
     confirmed_command_state_updates,
     confirmed_group_target_state_updates,
@@ -7565,6 +7566,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
                 automatic_mode = ai_mode in {
                     AI_MODE_AUTOMATIC,
+                    AI_MODE_ECONOMIC,
                     AI_MODE_SUMMER,
                 }
                 native_soc_gap_eligible = bool(
@@ -7702,7 +7704,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             #
             # Manual:
             #   No automatic PV handover policy is required.
-            if ai_mode == AI_MODE_AUTOMATIC:
+            if ai_mode in {AI_MODE_AUTOMATIC, AI_MODE_ECONOMIC}:
                 pv_handover_policy = "fast"
                 load_coverage_priority = False
 
@@ -8033,7 +8035,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             automatic_strategy_context = self._automatic_strategy.evaluate(
                 automatic_mode_active=(
-                    str(ai_mode) == AI_MODE_AUTOMATIC
+                    str(ai_mode) in {AI_MODE_AUTOMATIC, AI_MODE_ECONOMIC}
                 ),
                 season_context=automatic_season_context,
                 pv_w=float(pv_w or 0.0),
@@ -8288,7 +8290,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         cell_voltage_emergency_active=bool(cell_voltage_emergency_active),
                         additional_battery_charge_w=float(additional_battery_charge_w or 0.0),
                         pv_charge_latched=bool(pv_charge_latched),
-                        automatic_mode_active=(ai_mode == AI_MODE_AUTOMATIC),
+                        automatic_mode_active=(
+                            ai_mode in {AI_MODE_AUTOMATIC, AI_MODE_ECONOMIC}
+                        ),
                         forecast_status=str(forecast_summary.status),
                         pv_outlook=str(forecast_summary.pv_outlook),
                         forecast_remaining_today_kwh=float(
@@ -8791,7 +8795,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
 
             automatic_economic_hold_active = maintain_active_economic_discharge(
-                automatic_mode_active=(ai_mode == AI_MODE_AUTOMATIC),
+                automatic_mode_active=(
+                    ai_mode in {AI_MODE_AUTOMATIC, AI_MODE_ECONOMIC}
+                ),
                 strategy_active=bool(automatic_strategy_context.active),
                 strategy_allows_discharge=bool(
                     automatic_strategy_context.metadata.get(
@@ -8963,7 +8969,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._persist["automatic_discharge_latch_reason"] = "none"
 
             if (
-                ai_mode == AI_MODE_AUTOMATIC
+                ai_mode in {AI_MODE_AUTOMATIC, AI_MODE_ECONOMIC}
                 and economic_discharge_source_reason is not None
                 and str(decision.action or "") == "discharge"
             ):
@@ -9049,6 +9055,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
                 automatic_mode = ai_mode in {
                     AI_MODE_AUTOMATIC,
+                    AI_MODE_ECONOMIC,
                     AI_MODE_SUMMER,
                 }
                 if (

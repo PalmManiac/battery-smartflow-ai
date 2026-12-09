@@ -1493,10 +1493,26 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const controls = integrationEntities.filter((entity) => /^(number|select)\./.test(entity.entity_id.toLowerCase()));
     const selects = controls.filter((entity) => entity.entity_id.startsWith("select."));
     const numbers = controls.filter((entity) => entity.entity_id.startsWith("number."));
+    const decisionReason = integrationEntities.find((entity) =>
+      entity.entity_id.endsWith("_decision_reason"),
+    );
+    const economicChargeReasons = new Set([
+      "economic_charge_advantage_too_small",
+      "economic_charge_future_price_unavailable",
+      "pv_surplus_charge",
+    ]);
     const selectCards = selects.map((entity) => {
       const isMode = entity.entity_id.endsWith("_ai_mode");
       const labels = this._controlOptionLabels();
-      return `<article class="control-card"><label for="control-${this._escape(entity.entity_id)}">${this._escape(this._controlLabel(entity))}</label><select id="control-${this._escape(entity.entity_id)}" data-control-select="${this._escape(entity.entity_id)}">${(entity.attributes.options || []).map((option) => `<option value="${this._escape(option)}" ${option === entity.state ? "selected" : ""}>${this._escape(labels[option] || option)}</option>`).join("")}</select><button class="apply" data-apply-select="${this._escape(entity.entity_id)}">${this._escape(this._t("apply"))}</button>${isMode && entity.state === "manual" ? `<small>${this._escape(this._t("manual_action_hint"))}</small>` : ""}</article>`;
+      const economicReasonNote = Boolean(
+        isMode
+        && entity.state === "economic"
+        && decisionReason
+        && economicChargeReasons.has(decisionReason.state),
+      )
+        ? `<small class="economic-mode-status">${this._escape(this._t("decision_reason"))}: ${this._escape(this._t(decisionReason.state))}</small>`
+        : "";
+      return `<article class="control-card"><label for="control-${this._escape(entity.entity_id)}">${this._escape(this._controlLabel(entity))}</label><select id="control-${this._escape(entity.entity_id)}" data-control-select="${this._escape(entity.entity_id)}">${(entity.attributes.options || []).map((option) => `<option value="${this._escape(option)}" ${option === entity.state ? "selected" : ""}>${this._escape(labels[option] || option)}</option>`).join("")}</select><button class="apply" data-apply-select="${this._escape(entity.entity_id)}">${this._escape(this._t("apply"))}</button>${isMode && entity.state === "manual" ? `<small>${this._escape(this._t("manual_action_hint"))}</small>` : ""}${economicReasonNote}</article>`;
     }).join("");
     const groupFor = (entity) => {
       const name = `${entity.entity_id} ${this._label(entity)}`.toLowerCase();
@@ -1522,7 +1538,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
 
   _controlOptionLabels(entity) {
     const translations = {
-      automatic: this._t("automatic"), summer: this._t("self_sufficient"), manual: this._t("manual"),
+      automatic: this._t("automatic"), summer: this._t("self_sufficient"), economic: this._t("economic"), manual: this._t("manual"),
       standby: this._t("standby"), charge: this._t("charge"), pv_surplus: this._t("pv_surplus"), discharge: this._t("discharge"), constant_discharge: this._t("constant_discharge"),
     };
     return translations;
@@ -1539,7 +1555,10 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const max = Number(entity.attributes.max);
     const step = Number(entity.attributes.step);
     if (!Number.isFinite(value) || !Number.isFinite(min) || !Number.isFinite(max)) return "";
-    return `<article class="control-card"><label for="control-${this._escape(entity.entity_id)}">${this._escape(this._controlLabel(entity))}</label><div class="number-control"><input id="control-${this._escape(entity.entity_id)}" type="number" data-control-number="${this._escape(entity.entity_id)}" value="${value}" min="${min}" max="${max}" step="${Number.isFinite(step) && step > 0 ? step : 1}"><span>${this._escape(entity.attributes.unit_of_measurement || "")}</span></div><small>${this._escape(this._t("allowed_range"))}: ${min}–${max}${entity.attributes.unit_of_measurement ? ` ${this._escape(entity.attributes.unit_of_measurement)}` : ""}</small><button class="apply" data-apply-number="${this._escape(entity.entity_id)}">${this._escape(this._t("apply"))}</button></article>`;
+    const profitMarginHelp = /profit_margin_pct/.test(entity.entity_id)
+      ? `<small>${this._escape(this._t("profit_margin_help"))}</small>`
+      : "";
+    return `<article class="control-card"><label for="control-${this._escape(entity.entity_id)}">${this._escape(this._controlLabel(entity))}</label><div class="number-control"><input id="control-${this._escape(entity.entity_id)}" type="number" data-control-number="${this._escape(entity.entity_id)}" value="${value}" min="${min}" max="${max}" step="${Number.isFinite(step) && step > 0 ? step : 1}"><span>${this._escape(entity.attributes.unit_of_measurement || "")}</span></div><small>${this._escape(this._t("allowed_range"))}: ${min}–${max}${entity.attributes.unit_of_measurement ? ` ${this._escape(entity.attributes.unit_of_measurement)}` : ""}</small>${profitMarginHelp}<button class="apply" data-apply-number="${this._escape(entity.entity_id)}">${this._escape(this._t("apply"))}</button></article>`;
   }
 
   _applyControl(service, entityId, data) {

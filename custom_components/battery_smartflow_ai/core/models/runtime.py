@@ -20,7 +20,7 @@ from .states import (
 )
 
 
-AiMode = Literal["automatic", "summer", "manual"]
+AiMode = Literal["automatic", "summer", "economic", "manual"]
 
 
 @dataclass
