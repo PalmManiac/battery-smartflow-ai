@@ -127,27 +127,43 @@ not enable native control alongside active Z-HA regulation.
 
 ## Battery groups
 
-Open **Systems & Groups → Create group** in the portal. Have the names of your configured systems, their circuit assignments and your meter entity IDs to hand. **Edit group** opens the same wizard with the saved values.
+Open **Systems & Groups → Create group** in the portal. Configure each battery system in BSFAI first. A group can contain one or more systems. If a system is already assigned to another group, selecting it here moves it to the new group when you save.
 
-![Portal navigation with the Systems & Groups tab](images/v6-group-navigation.png)
+![Group overview with Create, Edit, and Remove actions](images/v6-group-wizard-overview.png)
 
-![Choose an existing group to edit](images/v6-group-edit.png)
+**Edit group** opens the same wizard with the saved values prefilled. **Remove group** removes the group assignment; the configured battery systems stay in Home Assistant and BSFAI and become ungrouped.
 
-1. **Select systems.** Name the group and select its members. Use the last four serial digits to distinguish identical models.
-   ![Group name and member selection with serial suffix](images/v6-group-members.png)
+![Select an existing group to edit](images/v6-group-edit.png)
 
-2. **Choose how the systems work together.** Select the group objective, such as self-consumption near 0 W, and the balancing strategy. Leave staged group regulation off to preview the allocation. Enable it when the systems are configured for control and you want the group to apply its targets.
-   ![Configure group regulation, balancing and objective](images/v6-group-strategy.png)
+1. **Select systems.** Name the group and choose one or more members. Use the last four serial digits to distinguish identical models.
+   ![Group wizard step 1: name the group and select systems](images/v6-group-wizard-systems.png)
 
-3. **Electrical topology.** Add circuits with their phases and known limits. Map each device output to its circuit and load domain, distinguishing grid and off-grid outputs.
+2. **Choose how the systems work together.** Select the group objective and balancing strategy. Leave **Enable staged group regulation** off for preview: BSFAI calculates the allocation but does not apply the distributed group targets. Enable it only after the battery systems have been configured individually for control and you want the group to apply its targets.
+   ![Group wizard step 2: group control, balancing, and objective](images/v6-group-wizard-strategy.png)
+
+   The group objectives and their setting-specific fields are explained in **Choosing a group objective**. The balancing strategies and switch threshold are covered in **How the systems share the load**. If a member is offline, not configured, protected, or blocked by HEMS, the group pauses instead of blindly shifting its power to the remaining systems.
+
+3. **Electrical topology.** Add circuits for the device outputs. Set the phase and known power limit for each circuit. Add load domains as needed, then assign every device output to a circuit and load domain. A grid output belongs to the house grid; an island/off-grid output belongs to the load domain it supplies.
+   ![Group wizard step 3: manage electrical circuits](images/v6-group-wizard-circuits.png)
+
+   Assign the individual outputs in the next topology screen:
    ![Assign a device output to its circuit and load domain](images/v6-group-output.png)
 
-4. **Assign sensors.** Match the measurement type to your meter. For signed power, positive means grid import and negative means export. For split measurement, select separate import and export sensors. Search by friendly name or entity ID.
-5. **Review and save.** Check the members, objective, topology and sensor assignments before saving.
+4. **Assign sensors.** The wizard creates a sensor assignment for the group. Choose **No grid sensors**, **Signed**, or **Split**. Power sensors must report live power in watts, not accumulated energy in kWh.
 
-The group overview shows its target, proposed power allocation and electrical connections. **Preview only** identifies the calculated distribution while group regulation is disabled.
+   - **No grid sensors:** No external grid-power reading is used. Objectives that need grid or load measurements cannot be fully calculated.
+   - **Signed:** Select one or more total-power sensors: positive is grid import and negative is export. Alternatively, select signed sensors for each phase; positive phase readings count as import and negative readings as export. If both total and per-phase sensors are selected, the total sensor takes precedence.
+   - **Split:** Select grid-import and grid-export sensors. Both directions are required; multiple sensors in each direction are summed. Do not mix these with signed sensors.
 
-![Group overview in German showing one SolarFlow with three battery packs](images/v6-group-overview.png)
+   **Import price sensor** and **Export price sensor** are optional. A group-specific import-price sensor overrides the global current price for that group; the export-price sensor provides a dynamic feed-in price. Without a group-specific sensor, BSFAI uses the global configuration. The price forecast is still configured in the general price settings. Search sensor lists by friendly name or entity ID.
+
+   ![Group wizard step 4: select grid measurement and power and price sensors](images/v6-group-wizard-sensors.png)
+
+   After selecting **Next**, the wizard offers an optional **PV sources and forecasts** menu. Add each separate PV installation by name. Choose **One aggregate sensor** for a single sensor covering the installation, or **Components** to sum multiple power sensors. Installed capacity in Wp is optional. Select only forecast providers that describe that PV installation. If a forecast should apply to one battery system only, assign that system; without a device assignment, the forecast is shared with the group. A PV power sensor cannot also be assigned as a grid sensor.
+
+5. **Review and save.** Check the group name and members, objective, topology, grid and price sensors, and any PV sources and forecasts. Save only after the assignments are correct.
+
+The group overview shows the target and proposed power allocation. **Preview only** means the allocation is calculated but group regulation is not enabled.
 
 ### Choosing a group objective
 
@@ -159,6 +175,8 @@ The objective sets the total power the group should charge or discharge. The bal
 | Peak shaving | **Maximum grid import** sets the desired import limit at the meter. With 3,800 W import and a 3,000 W limit, the group requests 800 W of discharge. At or below the limit it suppresses discharge. Scheduled charging can still proceed. |
 | PV surplus storage | Suppresses a discharge target. If the strategy requests 1,000 W of charging and the meter reports 600 W of export, the charge target is 600 W. With zero measured export, an existing charge plan can still apply. |
 | UPS price arbitrage | At or below the cheap price threshold, the group charges from the grid up to the **UPS charge target SoC**. Between thresholds the target is 0 W. At or above the expensive threshold, discharge follows the measured load on the assigned off-grid outputs. The **UPS reserve SoC** protects the remaining charge. |
+
+The wizard shows objective-specific fields: **Maximum grid import** for Peak shaving, and **UPS charge target** and **UPS reserve** for UPS price arbitrage. Price decisions require a valid import price.
 
 ### How the systems share the load
 

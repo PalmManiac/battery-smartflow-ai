@@ -147,27 +147,43 @@ parallel zu einer aktiven Z-HA-Regelung ein.
 
 ## Batteriegruppen
 
-Öffne **Systeme & Gruppen → Gruppe anlegen** im Portal. Halte die Namen deiner eingerichteten Systeme, ihre Stromkreiszuordnung und die Entitäten deiner Stromzähler bereit. Mit **Gruppe bearbeiten** öffnest du denselben Assistenten mit den gespeicherten Werten.
+Öffne im Portal **Systeme & Gruppen → Gruppe anlegen**. Die Systeme müssen zuvor in BSFAI eingerichtet sein. Eine Gruppe kann ein oder mehrere Systeme enthalten. Wird beim Speichern ein System ausgewählt, das bisher einer anderen Gruppe angehört, wechselt es in die neue Gruppe.
 
-![Portalnavigation mit dem Reiter Systeme & Gruppen](images/v6-group-navigation.png)
+![Gruppenübersicht mit den Aktionen Anlegen, Bearbeiten und Entfernen](images/v6-group-wizard-overview.png)
 
-![Gruppe zum Bearbeiten auswählen](images/v6-group-edit.png)
+Mit **Gruppe bearbeiten** wählst du eine bestehende Gruppe aus. Der gleiche Assistent öffnet sich mit den gespeicherten Werten. **Gruppe entfernen** entfernt die Gruppenzuordnung; die eingerichteten Batteriesysteme bleiben in Home Assistant und BSFAI erhalten und sind danach keiner Gruppe zugeordnet.
 
-1. **Systeme auswählen.** Gib der Gruppe einen Namen und wähle ihre Mitglieder. Bei gleichen Modellen helfen die letzten vier Stellen der Seriennummer.
-   ![Gruppenname und zugeordnete Systeme mit Seriennummer](images/v6-group-members.png)
+![Bestehende Gruppe zum Bearbeiten auswählen](images/v6-group-edit.png)
 
-2. **Zusammenarbeit festlegen.** Wähle das Gruppenziel, etwa **Eigenverbrauch / nahe 0 W**, und die Balancing-Strategie. Lasse die gestufte Gruppenregelung für eine erste Vorschau ausgeschaltet. Aktiviere sie, wenn die Gruppe die Leistung tatsächlich verteilen soll und die Systeme zur Steuerung eingerichtet sind.
-   ![Gruppenregelung, Balancing und Gruppenziel einstellen](images/v6-group-strategy.png)
+1. **Systeme auswählen.** Vergib einen Gruppennamen und wähle ein oder mehrere Mitglieder aus. Bei gleichen Modellen helfen die letzten vier Stellen der Seriennummer.
+   ![Gruppenassistent, Schritt 1: Namen und Systeme auswählen](images/v6-group-wizard-systems.png)
 
-3. **Elektrische Topologie.** Lege Stromkreise mit Phase und bekannten Grenzen an. Ordne jedem Geräteausgang seinen Stromkreis und Lastbereich zu. Unterscheide Hausnetz und Insel-Ausgang.
-   ![Geräteausgang mit Stromkreis und Lastbereich verbinden](images/v6-group-output.png)
+2. **Zusammenarbeit festlegen.** Wähle ein Gruppenziel und die Balancing-Strategie. **Gestufte Gruppenregelung** bleibt zunächst aus: Die Gruppe zeigt dann eine Vorschau und sendet keine verteilten Gruppensollwerte. Aktiviere sie erst, wenn die Batteriesysteme einzeln für die Steuerung eingerichtet sind und die Gruppe die Sollwerte anwenden soll.
+   ![Gruppenassistent, Schritt 2: Gruppenregelung, Balancing und Gruppenziel](images/v6-group-wizard-strategy.png)
 
-4. **Sensoren zuordnen.** Wähle die Messart passend zum Zähler. Bei vorzeichenbehafteter Leistung bedeutet ein positiver Wert Netzbezug und ein negativer Wert Einspeisung. Bei getrennter Messung ordnest du je einen Sensor für Bezug und Einspeisung zu. Über die Suche findest du Sensoren nach Namen oder Entitäts-ID.
-5. **Prüfen und einrichten.** Kontrolliere Mitglieder, Ziel, Topologie und Sensoren in der Vorschau und speichere die Gruppe.
+   Die Gruppenziele und ihre einstellungsabhängigen Felder sind im Abschnitt **Welches Gruppenziel passt zur Anlage?** erklärt. Die Balancing-Strategien und der Wechselabstand werden unter **Welches System übernimmt die Last?** beschrieben. Wenn ein Gruppenmitglied offline, nicht eingerichtet, geschützt oder durch HEMS blockiert ist, pausiert die Gruppe, statt die fehlende Leistung blind auf die übrigen Systeme umzulegen.
 
-Zurück in **Systeme & Gruppen** siehst du das Gruppenziel, die vorgeschlagene Leistungsverteilung und die elektrischen Verbindungen. **Nur Vorschau** kennzeichnet die berechnete Verteilung bei ausgeschalteter Gruppenregelung.
+3. **Elektrische Topologie.** Lege die Stromkreise an, auf denen die Geräteausgänge angeschlossen sind. Hinterlege, soweit bekannt, Phase und Leistungsgrenze. Lege bei Bedarf passende Lastbereiche an. Ordne danach jeden Geräteausgang einem Stromkreis und einem Lastbereich zu. Ein Netz-Ausgang gehört zum Hausnetz; ein Insel- beziehungsweise Off-Grid-Ausgang gehört zum versorgten Insel-Lastbereich.
+   ![Gruppenassistent, Schritt 3: Stromkreise verwalten](images/v6-group-wizard-circuits.png)
 
-![Portalübersicht einer Gruppe mit einem SolarFlow und drei Akku-Packs](images/v6-group-overview.png)
+   Im nächsten Teil der Topologie ordnest du die einzelnen Ausgänge zu:
+   ![Geräteausgang einem Stromkreis und Lastbereich zuordnen](images/v6-group-output.png)
+
+4. **Sensoren zuordnen.** Der Assistent legt eine Sensorzuordnung für die Gruppe an. Wähle als Netzmessart **Keine Netzsensoren**, **Vorzeichenbehaftet** oder **Getrennt**. Die Messwerte müssen aktuelle Leistung in Watt liefern, nicht aufsummierte Energie in kWh.
+
+   - **Keine Netzsensoren:** Es wird kein externer Netzleistungswert verwendet. Gruppenziele, die eine Netz- oder Lastmessung benötigen, können damit nicht vollständig berechnet werden.
+   - **Vorzeichenbehaftet:** Wähle einen oder mehrere Gesamtleistungssensoren: Bezug ist positiv, Einspeisung negativ. Alternativ kannst du Sensoren je Phase auswählen; positive Phasenwerte werden als Bezug und negative als Einspeisung verrechnet. Sind Gesamt- und Phasensensoren ausgewählt, hat der Gesamtsensor Vorrang.
+   - **Getrennt:** Wähle Netzbezugs- und Netzeinspeisungssensoren. Beide Richtungen müssen vorhanden sein; mehrere Sensoren je Richtung werden addiert. Mische diese Auswahl nicht mit vorzeichenbehafteten Sensoren.
+
+   **Bezugspreis-Sensor** und **Einspeisepreis-Sensor** sind optional. Ein zugeordneter Bezugspreis ersetzt für diese Gruppe den globalen aktuellen Bezugspreis; der Einspeisepreis-Sensor liefert einen dynamischen Einspeisepreis. Ohne gruppenspezifischen Sensor verwendet BSFAI die globale Konfiguration. Die Preisprognose wird weiterhin in den allgemeinen Preiseinstellungen eingerichtet. Suche in den Auswahllisten am besten nach Namen oder Entitäts-ID.
+
+   ![Gruppenassistent, Schritt 4: Netzmessart sowie Leistungs- und Preissensoren zuordnen](images/v6-group-wizard-sensors.png)
+
+   Nach **Weiter** kannst du im Menü **PV-Anlagen und Prognosen** optionale PV-Quellen ergänzen. Lege für jede getrennte PV-Anlage einen Namen an und wähle **Ein Gesamtsensor** für einen Sensor der gesamten Anlage oder **Komponenten** für mehrere Leistungssensoren, deren Werte zusammengefasst werden. Die installierte Leistung in Wp ist optional. Wähle nur Prognoseanbieter, deren Prognose zu dieser PV-Anlage gehört. Wenn eine Prognose nur ein bestimmtes Batteriesystem steuern soll, ordne ihr dieses System zu; ohne Systemzuordnung gilt die Prognose für die Gruppe. Eine PV-Leistungsentität darf nicht zugleich als Netzsensor verwendet werden.
+
+5. **Prüfen und einrichten.** Prüfe Name und Mitglieder, Gruppenziel, Topologie, Netz- und Preissensoren sowie die hinzugefügten PV-Anlagen und Prognosen. Speichere die Gruppe erst, wenn die Zuordnungen stimmen.
+
+Zurück in **Systeme & Gruppen** siehst du Gruppenziel und vorgeschlagene Leistungsverteilung. **Nur Vorschau** bedeutet, dass die Verteilung berechnet, die Gruppenregelung aber nicht aktiviert ist.
 
 ### Welches Gruppenziel passt zur Anlage?
 
@@ -179,6 +195,8 @@ Das Gruppenziel bestimmt, wie viele Watt die Gruppe insgesamt laden oder entlade
 | Lastspitzen kappen | **Maximaler Netzbezug** ist die gewünschte Bezugsgrenze am Zähler. Bei 3.800 W Bezug und 3.000 W Grenze fordert die Gruppe 800 W Entladung an. Unterhalb oder auf der Grenze entfällt die Entladeanforderung. Eine geplante Ladung bleibt möglich. |
 | PV-Überschuss speichern | Unterdrückt ein Entladeziel. Fordert die Strategie 1.000 W Ladung an und misst der Zähler 600 W Einspeisung, beträgt das Ladeziel 600 W. Ohne gemessene Einspeisung kann eine bereits geplante Ladung bestehen bleiben. |
 | USV-Preis-Arbitrage | Bei oder unter der günstigen Preisschwelle lädt die Gruppe aus dem Netz bis zum **USV-Ladeziel**. Zwischen den Schwellen beträgt das Ziel 0 W. Ab der teuren Schwelle richtet sich die Entladung nach der gemessenen Last an den zugeordneten Insel-Ausgängen. Die **USV-Reserve** schützt den verbleibenden Ladezustand. |
+
+Je nach Gruppenziel zeigt der Assistent passende Zusatzfelder: **Maximaler Netzbezug** für Lastspitzen kappen sowie **USV-Ladeziel** und **USV-Reserve** für USV-Preis-Arbitrage. Für Preisentscheidungen muss ein gültiger Bezugspreis verfügbar sein.
 
 ### Welches System übernimmt die Last?
 
