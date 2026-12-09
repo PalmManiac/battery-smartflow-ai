@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any, List, Literal, Optional
 
 from .automatic_strategy import (
     MIXED_PEAK_RESERVE_WEIGHT_EXIT,
     PEAK_RESERVE_WEIGHT_EXIT,
 )
-from .const import MANUAL_CONST_DISCHARGE, MANUAL_PV_SURPLUS
-from .core.models.runtime import AiMode, DecisionContext, RuntimeSnapshot
+from .const import AI_MODE_ECONOMIC, MANUAL_CONST_DISCHARGE, MANUAL_PV_SURPLUS
+from .core.models.runtime import DecisionContext, RuntimeSnapshot
 from .market_price import (
     MarketPrice,
     MarketPriceDirection,
@@ -28,9 +28,22 @@ ActionType = Literal["idle", "charge", "discharge", "emergency", "passthrough"]
 # few percentage points below the configured maximum SoC.
 PLANNING_NEAR_MAX_SOC_MARGIN_PCT = 3.0
 
+# The economic-mode price gate estimates the complete AC-to-battery-to-AC
+# round trip from the same conservative 90% conversion assumption used by
+# learned charge planning. A measured per-device round-trip value can replace
+# this estimate in a later refinement.
+ECONOMIC_MODE_ROUNDTRIP_EFFICIENCY = 0.90 * 0.90
+ECONOMIC_MODE_CHARGE_EFFICIENCY = 0.90
+
 NON_FORCED_LEARNED_CHARGE_REASONS = {
     "learned_charge_window_active",
 }
+
+
+def _is_price_based_mode(ai_mode: str) -> bool:
+    """Return whether the mode uses Automatic's price-based strategy rules."""
+
+    return str(ai_mode) in {"automatic", AI_MODE_ECONOMIC}
 
 
 def compute_pv_attributable_export_w(
@@ -255,7 +268,7 @@ class PeakRule(BaseRule):
 
         if (
             ctx.soc > ctx.soc_min
-            and ctx.ai_mode == "automatic"
+            and _is_price_based_mode(ctx.ai_mode)
             and engine._automatic_discharge_context_allows(ctx)
             and engine._relative_discharge_price_reached(ctx)
         ):
@@ -313,7 +326,7 @@ class ArbitrageRule(BaseRule):
         if (
             engine._current_import_price(ctx) is not None
             and ctx.soc > ctx.soc_min
-            and ctx.ai_mode == "automatic"
+            and _is_price_based_mode(ctx.ai_mode)
             and engine._automatic_discharge_context_allows(ctx)
             and engine._relative_discharge_price_reached(ctx)
             and engine._is_market_discharge_window(ctx)
@@ -481,7 +494,7 @@ class PlanningRule(BaseRule):
 
 class VeryCheapRule(BaseRule):
     def evaluate(self, engine, ctx):
-        if ctx.ai_mode != "automatic":
+        if not _is_price_based_mode(ctx.ai_mode):
             return None
 
         price_now = engine._current_import_price(ctx)
@@ -707,7 +720,7 @@ class PvHouseLoadPassthroughRule(BaseRule):
         # the regular regulation loop and all discharge protections in force.
         price_now = engine._current_import_price(ctx)
         price_weighted_native_pv = bool(
-            ctx.ai_mode == "automatic"
+            _is_price_based_mode(ctx.ai_mode)
             and price_now is not None
             and float(price_now) >= float(ctx.very_expensive_threshold)
             and float(ctx.grid_import_w or 0.0) >= 60.0
@@ -1336,6 +1349,12 @@ class DecisionEngine:
             ):
                 return "additional_battery_discharging_block"
 
+        economic_charge_rejection = (
+            self._economic_mode_grid_charge_rejection_reason(ctx, result)
+        )
+        if economic_charge_rejection is not None:
+            return economic_charge_rejection
+
         if (
             self._learned_planning_waits_for_window(ctx)
             and str(result.reason or "") != "very_cheap_force_charge"
@@ -1385,7 +1404,7 @@ class DecisionEngine:
         """
 
         return bool(
-            ctx.ai_mode == "automatic"
+            _is_price_based_mode(ctx.ai_mode)
             and ctx.automatic_strategy_active
             and ctx.automatic_valley_charge_allowed
         )
@@ -1400,8 +1419,8 @@ class DecisionEngine:
         forecast, deadline, energy-need, SoC or protection checks.
         """
 
-        # Strategic grid-charge planning belongs exclusively to Automatic.
-        if ctx.ai_mode != "automatic":
+        # Strategic grid-charge planning belongs to Automatic and Economic.
+        if not _is_price_based_mode(ctx.ai_mode):
             return False
 
         return bool(
@@ -1420,7 +1439,7 @@ class DecisionEngine:
         Automatic discharge decision.
         """
 
-        if ctx.ai_mode != "automatic":
+        if not _is_price_based_mode(ctx.ai_mode):
             return True
 
         return bool(
@@ -1498,6 +1517,103 @@ class DecisionEngine:
             return None
         return float(market_price.current_price)
 
+    def _economic_mode_grid_charge_rejection_reason(
+        self,
+        ctx: DecisionContext,
+        result: DecisionResult,
+    ) -> str | None:
+        """Require optional AC charging to clear the configured price margin.
+
+        Manual and emergency charging remain available. Real PV surplus is
+        evaluated separately and never needs a future grid-price advantage.
+        The future comparison starts only after the energy in this charge
+        target could reasonably be stored, then values that energy after a
+        conservative round-trip loss estimate.
+        """
+
+        if (
+            ctx.ai_mode != AI_MODE_ECONOMIC
+            or str(result.action or "") != "charge"
+            or str(result.ac_mode or "") != "input"
+            or str(result.reason or "")
+            in {
+                "manual_charge",
+                "emergency_latched_charge",
+                "cell_voltage_emergency_charge",
+                "pv_surplus_charge",
+            }
+        ):
+            return None
+
+        current_price = self._current_import_price(ctx)
+        if current_price is None or not math.isfinite(float(current_price)):
+            return "economic_charge_future_price_unavailable"
+
+        try:
+            capacity_kwh = max(
+                0.0,
+                float(ctx.battery_capacity_kwh or 0.0),
+            )
+            current_soc = float(ctx.soc)
+            maximum_soc = float(ctx.soc_max)
+        except (TypeError, ValueError):
+            return "economic_charge_future_price_unavailable"
+        if capacity_kwh <= 0.0:
+            return "economic_charge_future_price_unavailable"
+
+        try:
+            target_soc = (
+                float(result.target_soc)
+                if result.target_soc is not None
+                else float(ctx.soc_max)
+            )
+        except (TypeError, ValueError):
+            target_soc = float(ctx.soc_max)
+        target_soc = min(maximum_soc, max(current_soc, target_soc))
+        required_stored_kwh = capacity_kwh * (target_soc - current_soc) / 100.0
+        if required_stored_kwh <= 0.0:
+            return None
+
+        try:
+            charge_power_w = float(result.charge_w or ctx.max_charge_w or 0.0)
+            margin_pct = max(0.0, float(ctx.profit_margin_pct or 0.0))
+        except (TypeError, ValueError):
+            return "economic_charge_future_price_unavailable"
+        if charge_power_w <= 0.0 or not math.isfinite(charge_power_w):
+            return "economic_charge_future_price_unavailable"
+
+        charge_duration_hours = required_stored_kwh / (
+            charge_power_w / 1000.0 * ECONOMIC_MODE_CHARGE_EFFICIENCY
+        )
+        charge_complete_at = ctx.now + timedelta(hours=charge_duration_hours)
+
+        future_prices = [
+            float(point.price)
+            for point in self._import_price_points(ctx)
+            if point.start >= charge_complete_at
+            and math.isfinite(float(point.price))
+        ]
+        if not future_prices:
+            return "economic_charge_future_price_unavailable"
+
+        future_peak_price = max(future_prices)
+        future_energy_value = (
+            future_peak_price * ECONOMIC_MODE_ROUNDTRIP_EFFICIENCY
+        )
+        export_price = self._current_export_price(ctx)
+        reference_price = max(
+            0.0,
+            float(current_price),
+            float(export_price) if export_price is not None else 0.0,
+        )
+        required_future_value = reference_price * (
+            1.0 + margin_pct / 100.0
+        )
+        if future_energy_value + 1e-9 < required_future_value:
+            return "economic_charge_advantage_too_small"
+
+        return None
+
     def _market_grid_charge_should_wait_for_pv(
         self,
         ctx: DecisionContext,
@@ -1535,7 +1651,7 @@ class DecisionEngine:
         # required energy, PV forecast and deadline. The coarse Automatic gate
         # must not delay an already active learned window.
         if not bool(
-            ctx.ai_mode == "automatic"
+            _is_price_based_mode(ctx.ai_mode)
             and ctx.automatic_strategy_active
         ):
             return False
@@ -1962,7 +2078,7 @@ class DecisionEngine:
     ) -> bool:
         """Return whether Automatic may evaluate strategic reserve charging."""
         return bool(
-            ctx.ai_mode == "automatic"
+            _is_price_based_mode(ctx.ai_mode)
             and ctx.automatic_strategy_active
             and ctx.automatic_peak_reserve_allowed
             and self._current_import_price(ctx) is not None
@@ -2845,6 +2961,8 @@ class DecisionEngine:
             in {
                 "additional_battery_charging_block",
                 "additional_battery_discharging_block",
+                "economic_charge_advantage_too_small",
+                "economic_charge_future_price_unavailable",
                 "grid_sensor_invalid",
             }
         ]

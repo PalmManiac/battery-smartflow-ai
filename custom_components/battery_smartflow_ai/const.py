@@ -39,7 +39,7 @@ def virtual_device_model(language: str | None) -> str:
 
 INTEGRATION_MANUFACTURER = "PalmManiac"
 INTEGRATION_MODEL = "Home Assistant Integration"
-INTEGRATION_VERSION = "6.1.0-dev5"
+INTEGRATION_VERSION = "6.1.0-dev6"
 
 # V5 native Zendure discovery is observation-only in the first development
 # build. The App Token is account discovery material and must never be copied
@@ -239,12 +239,13 @@ GRID_MODE_SHELLY_PRO_3EM_OPTIONS = (
 AI_MODE_AUTOMATIC = "automatic"
 AI_MODE_SUMMER = "summer"      # stable internal key, UI label = Autarkie
 AI_MODE_WINTER = "winter"      # migration-only legacy key
+AI_MODE_ECONOMIC = "economic"
 AI_MODE_MANUAL = "manual"
 
 # Active selectable modes.
 # Do not include winter anymore. Stored/legacy winter values are normalized
 # to automatic in the coordinator.
-AI_MODES = [AI_MODE_AUTOMATIC, AI_MODE_SUMMER, AI_MODE_MANUAL]
+AI_MODES = [AI_MODE_AUTOMATIC, AI_MODE_ECONOMIC, AI_MODE_SUMMER, AI_MODE_MANUAL]
 
 
 def normalize_ai_mode(mode: str | None) -> str:

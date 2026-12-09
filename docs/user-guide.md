@@ -1409,7 +1409,32 @@ Typical decisions:
 * Respect protection conditions
 
 Strategic grid charging based on planning, learned planning, valley prices,
-very-cheap prices or reserve requirements is permitted only in Automatic mode.
+very-cheap prices or reserve requirements is permitted in Automatic and
+Economic mode.
+
+---
+
+## 🔹 Economic mode
+
+Economic mode uses PV surplus, but discharges the battery only when the current
+price reaches the effective economic discharge threshold. At a low price, grid
+import alone does not trigger battery discharge.
+
+Planned grid charging starts only when a still-usable future price window clears
+the configured minimum advantage. The calculation considers the requested
+charge target, estimated charging time, charge and discharge losses, and the
+feed-in price as a foregone alternative. Planning currently assumes 90%
+efficiency in each direction. The existing **Profit margin** setting defines
+the additional minimum advantage.
+
+Example: with a current charge price of 41.4 ct/kWh, a later price peak of
+48.8 ct/kWh and a 40% profit margin, the later price is not sufficient. The
+estimated losses leave no required economic advantage.
+
+If no usable future price window is available, optional grid charging remains
+blocked. PV-surplus charging, manual actions, emergency charging and protection
+logic are not blocked by this price gate. In a group, the same price decision is
+made first; the approved power is then distributed within group limits.
 
 ---
 
@@ -2102,8 +2127,8 @@ Briefly shows which soft weighting context currently applies:
 > [!NOTE]
 > The control context is neither a selectable operating mode nor a detected
 > season. **Price** can therefore appear during summer when current PV
-> conditions are weak. The selectable modes remain Automatic, Autarky and
-> Manual.
+> conditions are weak. The selectable modes are Automatic, Economic,
+> Self-sufficiency and Manual.
 
 ---
 
@@ -2399,6 +2424,7 @@ path.
 Choose between:
 
 * Automatic
+* Economic
 * Self-sufficiency
 * Manually
 
@@ -2406,7 +2432,10 @@ Choose between:
 
 ## Profit margin
 
-Determines the minimum price difference between the charging price and the discharging price.
+Determines the minimum percentage advantage required for later use compared
+with the current charging price. In Economic mode, the advantage must remain
+after the estimated charging and discharging losses. The existing economic
+discharge threshold also uses this value.
 
 ---
 
@@ -2685,7 +2714,7 @@ The context contains all current input data:
 
 ## AutomaticStrategy context
 
-This block is active only in Automatic mode. It evaluates the current relevance
+This block is active in Automatic and Economic mode. It evaluates the current relevance
 of:
 
 * PV and household load
@@ -2864,8 +2893,8 @@ It takes into account:
 * deadline
 
 The goal is not always to charge immediately, but to select a sensible time.
-Strategic grid charging can occur only in Automatic mode. Self-sufficiency and
-Manual mode do not start ordinary price- or plan-based grid charging.
+Strategic grid charging can occur in Automatic and Economic mode.
+Self-sufficiency and Manual mode do not start ordinary price- or plan-based grid charging.
 
 When planned, learned, very-cheap, valley or reserve charging is selected, the
 controller creates a persistent AC charge commitment. It survives short state

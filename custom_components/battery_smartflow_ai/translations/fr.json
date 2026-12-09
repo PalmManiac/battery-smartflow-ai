@@ -491,6 +491,7 @@
         "state": {
           "automatic": "Automatique",
           "summer": "Autarcie",
+          "economic": "Économique",
           "manual": "Manuel"
         }
       },
@@ -1014,6 +1015,8 @@
           "charge_commit_active": "Engagement de charge CA actif",
           "charge_commit_waiting_price": "Engagement de charge CA en attente de la fenêtre tarifaire",
           "strategic_ac_charge_blocked_price_conflict": "Charge réseau bloquée en raison d’un conflit de prix",
+          "economic_charge_advantage_too_small": "Charge réseau planifiée bloquée : avantage insuffisant après les pertes",
+          "economic_charge_future_price_unavailable": "Charge réseau planifiée bloquée : aucune plage tarifaire future exploitable",
           "learned_charge_window_latest_start_reached": "Planification apprise : dernier démarrage atteint",
           "learned_charge_window_no_charge_needed": "Planification apprise : aucune recharge nécessaire",
           "valley_opportunity_charge": "Creux de prix utilisé car le PV réel est à peine disponible",

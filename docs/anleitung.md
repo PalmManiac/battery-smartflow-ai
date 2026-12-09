@@ -1453,7 +1453,31 @@ Typische Entscheidungen:
 * Schutzbedingungen respektieren
 
 Strategische Netzladung durch Planung, Lernplanung, Talpreise, sehr günstige
-Preise oder Reservebedarf ist ausschließlich in der Automatik erlaubt.
+Preise oder Reservebedarf ist in Automatik und Wirtschaftlich erlaubt.
+
+---
+
+## 🔹 Wirtschaftlich
+
+Der Modus **Wirtschaftlich** nutzt PV-Überschuss, entlädt den Akku aber nur,
+wenn der aktuelle Preis die wirtschaftliche Entladeschwelle erreicht. Bei
+niedrigem Preis wird der Akku nicht allein zur Hauslastdeckung entladen.
+
+Geplante Netzladung wird nur gestartet, wenn ein noch erreichbares späteres
+Preisfenster den eingestellten Mindestvorteil bietet. BSFAI berücksichtigt dafür
+den Ladebedarf bis zum geplanten Ziel-SoC, die voraussichtliche Ladezeit,
+Lade- und Entladeverluste sowie den Einspeisepreis als entgangene Alternative.
+Für die Verlustrechnung verwendet die Planung zunächst 90 % je Lade- und
+Entladerichtung. Die **Gewinnmarge** legt den zusätzlichen Mindestabstand fest.
+
+Beispiel: Bei 41,4 ct/kWh aktuellem Ladepreis, einem späteren Preismaximum von
+48,8 ct/kWh und 40 % Gewinnmarge reicht der spätere Preis nicht aus. Nach den
+angenommenen Verlusten bleibt kein erforderlicher wirtschaftlicher Vorteil.
+
+Fehlt ein nutzbares zukünftiges Preisfenster, bleibt eine optionale Netzladung
+gesperrt. PV-Überschussladung, manuelle Eingriffe, Notladung und Schutzfunktionen
+bleiben davon unberührt. Für Gruppen gilt dieselbe Preisentscheidung; die
+freigegebene Leistung wird anschließend innerhalb der Gruppenlimits verteilt.
 
 ---
 
@@ -2148,7 +2172,8 @@ Zeigt kurz, welcher weiche Gewichtungskontext gerade gilt:
 > [!NOTE]
 > Der Regelungskontext ist kein auswählbarer Betriebsmodus und keine erkannte
 > Jahreszeit. Auch im Sommer kann bei schwacher PV-Lage **Preis** erscheinen.
-> Die auswählbaren Betriebsmodi bleiben Automatik, Autarkie und Manuell.
+> Die auswählbaren Betriebsmodi sind Automatik, Wirtschaftlich, Autarkie und
+> Manuell.
 
 ---
 
@@ -2443,6 +2468,7 @@ Konfigurationswerte weiterhin relevant sein.
 Auswahl zwischen:
 
 * Automatik
+* Wirtschaftlich
 * Autarkie
 * Manuell
 
@@ -2450,7 +2476,10 @@ Auswahl zwischen:
 
 ## Gewinnmarge
 
-Bestimmt, wie groß der Preisabstand zwischen Ladepreis und Entladepreis mindestens sein soll.
+Bestimmt den erforderlichen prozentualen Mindestvorteil einer späteren Nutzung
+gegenüber dem aktuellen Ladepreis. Im wirtschaftlichen Modus muss der Vorteil
+auch nach den angesetzten Lade- und Entladeverlusten bestehen. Der eingestellte
+Wert wird außerdem von der bestehenden wirtschaftlichen Entladeschwelle genutzt.
 
 ---
 
@@ -2743,7 +2772,7 @@ Der Kontext enthält alle aktuellen Eingangsdaten:
 
 ## AutomaticStrategy-Kontext
 
-Dieser Baustein ist ausschließlich in der Automatik aktiv. Er bewertet die
+Dieser Baustein ist in Automatik und Wirtschaftlich aktiv. Er bewertet die
 aktuelle Relevanz von:
 
 * PV und Hauslast
@@ -2922,8 +2951,8 @@ Es berücksichtigt:
 * Deadline
 
 Ziel ist nicht immer sofortiges Laden, sondern ein sinnvoller Zeitpunkt. Eine
-strategische Netzladung darf nur in der Automatik entstehen. Autarkie und
-Manuell starten keine normale Preis- oder Planladung.
+strategische Netzladung darf in Automatik und Wirtschaftlich entstehen.
+Autarkie und Manuell starten keine normale Preis- oder Planladung.
 
 Wird eine geplante, gelernte, sehr günstige, Tal- oder Reserve-Ladung
 ausgewählt, erzeugt die Steuerung eine persistente AC-Ladebindung. Diese

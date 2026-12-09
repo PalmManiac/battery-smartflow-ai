@@ -594,6 +594,12 @@ Combines price, PV, forecast, learned planning and load data.
 
 Focus on autonomy and covering household load.
 
+## Economic
+
+Uses PV surplus, discharges only at economically suitable prices and allows
+planned grid charging only when a usable future price window clears the
+configured margin after estimated conversion losses.
+
 ## Manual
 
 No AI interventions. Charging, discharging, constant discharge and standby can be selected manually.
@@ -1195,6 +1201,12 @@ Kombiniert Preis, PV, Prognose, Lernplanung und Lastdaten.
 ## Autarkie
 
 Autarkie-Fokus und Hauslastdeckung.
+
+## Wirtschaftlich
+
+Nutzt PV-Überschuss, entlädt nur zu wirtschaftlich passenden Preisen und erlaubt
+geplante Netzladung nur bei ausreichendem Vorteil eines noch nutzbaren späteren
+Preisfensters nach geschätzten Umwandlungsverlusten.
 
 ## Manuell
 
