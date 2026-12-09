@@ -1027,6 +1027,67 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             total_limit_w += max(0.0, member_limit_w)
         return total_limit_w
 
+    def _native_group_effectiveness_power(
+        self,
+        runtime: Any,
+    ) -> tuple[bool, tuple[float, float] | None]:
+        """Return complete measured charge/discharge power for the active group.
+
+        Command effectiveness must observe the same group that receives the
+        command. Falling back to the selected device alone would report a
+        false zero when another controlled member is already supplying power.
+        """
+
+        selected_id = getattr(runtime, "selected_device_id", None)
+        if (
+            not bool(getattr(runtime, "control_enabled", False))
+            or not isinstance(selected_id, str)
+            or not selected_id
+        ):
+            return False, None
+
+        from .battery_groups import reconcile_group_config
+        from .const import CONF_BATTERY_GROUPS
+
+        try:
+            groups = reconcile_group_config(
+                self.entry.options.get(CONF_BATTERY_GROUPS)
+            )["groups"]
+        except (TypeError, ValueError):
+            return False, None
+
+        selected_group = next(
+            (
+                group
+                for group in groups.values()
+                if selected_id in group.get("members", ())
+                and group.get("control_enabled") is True
+            ),
+            None,
+        )
+        if not isinstance(selected_group, Mapping):
+            return False, None
+
+        raw_members = selected_group.get("members", ())
+        if not isinstance(raw_members, Sequence) or isinstance(
+            raw_members, (str, bytes)
+        ):
+            return True, None
+        members = tuple(
+            dict.fromkeys(
+                member for member in raw_members if isinstance(member, str)
+            )
+        )
+        if len(members) < 2:
+            return False, None
+
+        states_by_id = runtime.fresh_device_state_map()
+        member_states = [states_by_id.get(device_id) for device_id in members]
+        if any(state is None for state in member_states):
+            return True, None
+
+        return True, _native_battery_power_totals(member_states)
+
     def _native_group_max_input_w(
         self,
         runtime: Any,
@@ -1309,23 +1370,6 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if charge_w and discharge_w:
             return ("group_command_direction_invalid", None)
         target_w = charge_w if charge_w > 0 else -discharge_w
-        requested_power = getattr(strategy_intent, "requested_power_w", None)
-        requested_mode = str(
-            getattr(strategy_intent, "requested_mode", "") or ""
-        ).lower()
-        requested_power_value = _to_float(requested_power, None)
-        if (
-            target_w > 0
-            and requested_mode == "input"
-            and requested_power_value is not None
-        ):
-            target_w = abs(requested_power_value)
-        elif (
-            target_w < 0
-            and requested_mode == "output"
-            and requested_power_value is not None
-        ):
-            target_w = -abs(requested_power_value)
         if objective == GROUP_OBJECTIVE_UPS_PRICE_ARBITRAGE:
             if not scope.get("price_entity"):
                 return ("group_ups_price_unavailable", None)
@@ -9977,16 +10021,37 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 else 0.0
             )
 
+            native_runtime = getattr(self, "native_zendure", None)
+            effectiveness_battery_charge_w = float(battery_charge_w)
+            effectiveness_battery_discharge_w = float(battery_discharge_w)
+            effectiveness_battery_sensor_valid = bool(
+                battery_ac_power_sensor_valid
+            )
+            if native_runtime is not None:
+                group_power_active, group_power_totals = (
+                    self._native_group_effectiveness_power(native_runtime)
+                )
+                if group_power_active:
+                    if group_power_totals is None:
+                        # Do not retry a group command using only one member's
+                        # telemetry when the complete group measurement is
+                        # unavailable.
+                        effectiveness_battery_sensor_valid = False
+                    else:
+                        (
+                            effectiveness_battery_charge_w,
+                            effectiveness_battery_discharge_w,
+                        ) = group_power_totals
+                        effectiveness_battery_sensor_valid = True
+
             command_effectiveness_result = evaluate_command_effectiveness(
                 now=dt_util.as_utc(now),
                 requested_mode=str(ac_mode),
                 input_target_w=float(in_w),
                 output_target_w=float(out_w),
-                battery_charge_w=float(battery_charge_w),
-                battery_discharge_w=float(battery_discharge_w),
-                battery_sensor_valid=bool(
-                    battery_ac_power_sensor_valid
-                ),
+                battery_charge_w=effectiveness_battery_charge_w,
+                battery_discharge_w=effectiveness_battery_discharge_w,
+                battery_sensor_valid=effectiveness_battery_sensor_valid,
                 grid_import_w=float(grid_import or 0.0),
                 current_ac_mode=current_ac_mode,
                 # The command builder flags refer to a write that will happen
@@ -10004,7 +10069,6 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._store_command_effectiveness_result(
                 command_effectiveness_result
             )
-            native_runtime = getattr(self, "native_zendure", None)
             if (
                 native_runtime is not None
                 and native_runtime.control_enabled
