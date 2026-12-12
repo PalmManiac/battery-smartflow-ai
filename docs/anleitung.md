@@ -2688,6 +2688,11 @@ Nach der gewählten Laufzeit stoppt die Aufzeichnung automatisch. Anschließend
 wird ein JSON-Debug-Paket exportiert und der Pfad über **Letztes Debug-Paket**
 angezeigt.
 
+Große Pakete werden automatisch als `.json.gz` gespeichert. Sie können wie
+andere Pakete über **Diagnosedaten herunterladen** abgerufen und direkt als
+Anhang weitergegeben werden. Schlägt das Speichern vorübergehend fehl, bleibt
+das fertige Paket erhalten und BSFAI versucht den Export erneut.
+
 Die Dateien liegen unter:
 
 ```text

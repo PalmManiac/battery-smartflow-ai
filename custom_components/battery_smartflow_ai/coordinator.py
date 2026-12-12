@@ -1826,6 +1826,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._training_active_key: dict[str, Any] | None = None
         self._debug_last_package: str | None = None
         self._debug_last_error: str | None = None
+        self._debug_pending_package: Any | None = None
+        self._debug_export_retry_after_monotonic = 0.0
+        self._debug_export_in_progress = False
         self._automatic_strategy = AutomaticStrategy()
         self._charge_source_allocator = ChargeSourceAllocator()
         self._full_charge_maintenance = FullChargeMaintenanceRuntime()
@@ -3926,8 +3929,22 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
     async def _async_export_debug_package(self, package) -> None:
-        """Write a completed package outside the event loop and retain its path."""
+        """Write a completed package and retain it in memory if export fails."""
 
+        if self._debug_pending_package is None:
+            self._debug_pending_package = package
+        elif self._debug_pending_package is not package:
+            self._debug_last_error = (
+                "A previous debug package is still waiting for a successful export."
+            )
+            _LOGGER.error(
+                "Refusing to replace an unexported debug package for config entry %s",
+                self.entry.entry_id,
+            )
+            return
+        if self._debug_export_in_progress:
+            return
+        self._debug_export_in_progress = True
         try:
             result = await self.hass.async_add_executor_job(
                 partial(
@@ -3936,19 +3953,47 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     config_directory=self.hass.config.config_dir,
                 )
             )
-        except DebugExportError as err:
+        except Exception as err:  # noqa: BLE001 - diagnostics must not break control
             self._debug_last_error = str(err)
-            _LOGGER.warning("Debug package export failed: %s", err)
+            self._debug_export_retry_after_monotonic = (
+                self._clock.monotonic() + 60.0
+            )
+            if isinstance(err, DebugExportError):
+                _LOGGER.warning("Debug package export failed: %s", err)
+            else:
+                _LOGGER.exception("Unexpected debug package export failure")
             return
+        finally:
+            self._debug_export_in_progress = False
         self._debug_last_package = str(result.path)
         self._debug_last_error = None
+        self._debug_pending_package = None
+        self._debug_export_retry_after_monotonic = 0.0
+
+    async def _async_retry_pending_debug_export(self) -> None:
+        """Retry a failed export without discarding its completed package."""
+
+        package = self._debug_pending_package
+        if package is None:
+            return
+        if self._clock.monotonic() < self._debug_export_retry_after_monotonic:
+            return
+        await self._async_export_debug_package(package)
 
     async def async_start_debug_recording(self, *, duration_minutes: int) -> None:
         """Start a user-requested bounded debug recording."""
 
+        if self._debug_pending_package is not None:
+            await self._async_export_debug_package(self._debug_pending_package)
+            if self._debug_pending_package is not None:
+                raise DebugExportError(
+                    "The previous debug package could not be saved yet; "
+                    "it is being retained for another export attempt."
+                )
         self._debug_recorder.start(
             duration_minutes=duration_minutes,
             now=self._clock.utc_now(),
+            now_monotonic=self._clock.monotonic(),
             device_profile=self.device_profile_key,
             ai_mode=str(self.runtime_mode.get("ai_mode") or AI_MODE_AUTOMATIC),
             season_mode=str(self._persist.get("season_mode", "winter")),
@@ -4003,6 +4048,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 native_state=self._debug_native_state_snapshot(),
             ),
             now=now,
+            now_monotonic=self._clock.monotonic(),
         )
         if package is not None:
             await self._async_export_debug_package(package)
@@ -6527,7 +6573,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._debug_recorder.update_native_zendure(
             self._debug_native_zendure_snapshot()
         )
-        package = self._debug_recorder.tick(now=self._clock.utc_now())
+        package = self._debug_recorder.tick(
+            now=self._clock.utc_now(),
+            now_monotonic=self._clock.monotonic(),
+        )
         if package is not None:
             await self._async_export_debug_package(package)
 
@@ -7278,6 +7327,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         # Include periodic cycles in the same throttle so grid events cannot
         # cause a second control evaluation immediately after one just ran.
+        await self._async_retry_pending_debug_export()
         self._grid_last_refresh_monotonic = self._clock.monotonic()
         timing_enabled = self._debug_recorder.is_active
         cycle_started_monotonic = (

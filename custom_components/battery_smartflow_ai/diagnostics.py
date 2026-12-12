@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 from functools import partial
 from pathlib import Path
@@ -172,7 +173,11 @@ def _load_latest_package(path: str, *, config_directory: str) -> dict[str, Any]:
             "message": "No downloadable Battery SmartFlow AI debug package is available.",
         }
 
-    with package_path.open("r", encoding="utf-8") as handle:
+    if package_path.name.endswith(".json.gz"):
+        package_file = gzip.open(package_path, "rt", encoding="utf-8")
+    else:
+        package_file = package_path.open("r", encoding="utf-8")
+    with package_file as handle:
         package = json.load(handle)
     return redact_secrets(package)
 

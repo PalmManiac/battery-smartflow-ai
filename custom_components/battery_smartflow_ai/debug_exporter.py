@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import gzip
 import json
 import os
 from pathlib import Path
@@ -15,9 +16,9 @@ from .core.clock import SystemClock
 
 
 DEBUG_DIRECTORY = Path("bsfai") / "debug"
-DEFAULT_MAX_EXPORT_BYTES = 16 * 1024 * 1024
+DEFAULT_COMPRESSION_THRESHOLD_BYTES = 16 * 1024 * 1024
 DEFAULT_MAX_RETAINED_PACKAGES = 10
-_DEBUG_FILE_GLOB = "bsfai_debug_*.json"
+_DEBUG_FILE_GLOBS = ("bsfai_debug_*.json", "bsfai_debug_*.json.gz")
 _ENTITY_ID_PATTERN = re.compile(r"^([a-z_][a-z0-9_]*)\.([a-z0-9_]+)$")
 _ENTITY_DOMAINS = {
     "binary_sensor",
@@ -70,9 +71,10 @@ def _available_destination(directory: Path, filename: str) -> Path:
     candidate = directory / filename
     if not candidate.exists():
         return candidate
-    stem = candidate.stem
-    for suffix in range(1, 10_000):
-        candidate = directory / f"{stem}_{suffix}.json"
+    file_suffix = ".json.gz" if filename.endswith(".json.gz") else ".json"
+    stem = filename[: -len(file_suffix)]
+    for index in range(1, 10_000):
+        candidate = directory / f"{stem}_{index}{file_suffix}"
         if not candidate.exists():
             return candidate
     raise DebugExportError("Unable to allocate a unique debug package filename")
@@ -142,11 +144,19 @@ def _anonymize_entity_ids(value):
 def _prune_old_packages(directory: Path, *, retain: int) -> int:
     """Delete only old files matching BSFAI's own debug filename pattern."""
 
-    packages = sorted(
-        (path for path in directory.glob(_DEBUG_FILE_GLOB) if path.is_file()),
-        key=lambda path: (path.stat().st_mtime_ns, path.name),
-        reverse=True,
-    )
+    package_timestamps: list[tuple[int, str, Path]] = []
+    for pattern in _DEBUG_FILE_GLOBS:
+        for path in directory.glob(pattern):
+            try:
+                if path.is_file():
+                    package_timestamps.append(
+                        (path.stat().st_mtime_ns, path.name, path)
+                    )
+            except OSError:
+                # One inaccessible old package must not invalidate a newly
+                # written diagnostic package.
+                continue
+    packages = [item[2] for item in sorted(package_timestamps, reverse=True)]
     removed = 0
     for path in packages[retain:]:
         try:
@@ -163,12 +173,17 @@ def export_debug_package(
     package: DebugPackage,
     *,
     config_directory: str | Path,
-    max_export_bytes: int = DEFAULT_MAX_EXPORT_BYTES,
+    max_export_bytes: int | None = None,
     max_retained_packages: int = DEFAULT_MAX_RETAINED_PACKAGES,
 ) -> DebugExportResult:
-    """Atomically export one package below the Home Assistant config path."""
+    """Atomically export one package, compressing oversized JSON automatically.
 
-    if max_export_bytes < 1:
+    ``max_export_bytes`` is an optional strict cap for callers that explicitly
+    request one. The normal integration path has no size cap: large recordings
+    are gzip-compressed rather than discarded.
+    """
+
+    if max_export_bytes is not None and max_export_bytes < 1:
         raise ValueError("max_export_bytes must be at least 1")
     if max_retained_packages < 1:
         raise ValueError("max_retained_packages must be at least 1")
@@ -177,7 +192,14 @@ def export_debug_package(
         payload = _serialize(package)
     except (TypeError, ValueError) as err:
         raise DebugExportError(f"Debug package serialization failed: {err}") from err
-    if len(payload) > max_export_bytes:
+    filename = _filename(package.created_at or SystemClock().utc_now())
+    if len(payload) > DEFAULT_COMPRESSION_THRESHOLD_BYTES:
+        compressed_payload = gzip.compress(payload, mtime=0)
+        if len(compressed_payload) < len(payload):
+            payload = compressed_payload
+            filename = f"{filename}.gz"
+
+    if max_export_bytes is not None and len(payload) > max_export_bytes:
         raise DebugExportError(
             f"Debug package exceeds the {max_export_bytes}-byte export limit"
         )
@@ -188,7 +210,7 @@ def export_debug_package(
         directory.mkdir(parents=True, exist_ok=True)
         destination = _available_destination(
             directory,
-            _filename(package.created_at or SystemClock().utc_now()),
+            filename,
         )
         descriptor, temporary_name = tempfile.mkstemp(
             prefix=".bsfai_debug_",

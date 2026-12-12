@@ -2634,6 +2634,11 @@ the Home Assistant database as large sensor attributes.
 After the selected duration, recording stops automatically. A JSON debug package
 is then exported, and its path is shown by **Last Debug Package**.
 
+Large packages are automatically stored as `.json.gz`. They can still be
+retrieved through **Download diagnostics** and shared directly as attachments.
+If saving temporarily fails, BSFAI retains the completed package and retries
+the export.
+
 The files are located at:
 
 ```text
