@@ -52,6 +52,50 @@ class CalibrationCapability:
 
 
 @dataclass(frozen=True, slots=True)
+class ZenSDKHemsDefaults:
+    """HEMS defaults compiled into one ZenSDK firmware build."""
+
+    min_soc_pct: float
+    max_soc_pct: float
+    charge_limit_w: float
+    discharge_limit_w: float
+
+
+@dataclass(frozen=True, slots=True)
+class ZenSDKComponentVersion:
+    """Firmware version reported for one component in a ZenSDK snapshot."""
+
+    component: str
+    version: str
+
+
+@dataclass(frozen=True, slots=True)
+class ZenSDKConfigSnapshot:
+    """Normalized, versioned hardware/config facts from ``zen_sdkconfig``.
+
+    Port counts reflect the firmware profile's ``*_PORT_COUNT`` values, not
+    live PV activity or a count of connected battery packs. HEMS defaults are
+    kept alongside, but separate from, immutable hardware limits.
+    """
+
+    firmware_version: str
+    product_model: str
+    chip: str
+    component_versions: tuple[ZenSDKComponentVersion, ...]
+    pv_port_count: int
+    pv_port_max: int
+    offgrid_port_count: int
+    offgrid_port_max: int
+    max_ac_charge_w: float
+    max_discharge_w: float
+    min_output_w: float
+    rs485_present: bool
+    rs485_protocol: str | None
+    ethernet_present: bool
+    hems_defaults: ZenSDKHemsDefaults
+
+
+@dataclass(frozen=True, slots=True)
 class ZendureDeviceMatrixEntry:
     """One exact native-model mapping without duplicating profile limits."""
 
@@ -73,6 +117,7 @@ class ZendureDeviceMatrixEntry:
     cloud_command_protocol: CloudCommandProtocol = CloudCommandProtocol.PROPERTIES
     native_control_approved: bool = False
     smart_mode_standby_value: int = 1
+    zensdk_config_snapshots: tuple[ZenSDKConfigSnapshot, ...] = ()
 
     def __post_init__(self) -> None:
         if self.profile_key not in DEVICE_PROFILE_MODELS:
@@ -94,6 +139,11 @@ class ZendureDeviceMatrixEntry:
                     for transport, properties in self.writable_main_properties_by_transport.items()
                 }
             ),
+        )
+        object.__setattr__(
+            self,
+            "zensdk_config_snapshots",
+            tuple(self.zensdk_config_snapshots),
         )
 
     @property
@@ -295,6 +345,7 @@ def _entry(
     local_mqtt_verified: bool = False,
     local_mqtt_input_verified: bool = True,
     smart_mode_standby_value: int = 1,
+    zensdk_config_snapshots: tuple[ZenSDKConfigSnapshot, ...] = (),
 ) -> ZendureDeviceMatrixEntry:
     transports = dict(_transport_matrix())
     writes = dict(_REFERENCE_WRITES)
@@ -382,7 +433,59 @@ def _entry(
         cloud_command_protocol=cloud_command_protocol,
         native_control_approved=True,
         smart_mode_standby_value=smart_mode_standby_value,
+        zensdk_config_snapshots=zensdk_config_snapshots,
     )
+
+
+_HEMS_DEFAULTS_FW_3_0_25 = ZenSDKHemsDefaults(
+    min_soc_pct=5.0,
+    max_soc_pct=100.0,
+    charge_limit_w=800.0,
+    discharge_limit_w=800.0,
+)
+
+_SF2400AC_ZENSDK_SNAPSHOT = ZenSDKConfigSnapshot(
+    firmware_version="3.0.25",
+    product_model="solarFlow2400AC",
+    chip="esp32c3",
+    component_versions=(),
+    pv_port_count=0,
+    pv_port_max=4,
+    offgrid_port_count=1,
+    offgrid_port_max=2,
+    max_ac_charge_w=2400.0,
+    max_discharge_w=2400.0,
+    min_output_w=50.0,
+    rs485_present=False,
+    rs485_protocol=None,
+    ethernet_present=False,
+    hems_defaults=_HEMS_DEFAULTS_FW_3_0_25,
+)
+
+_SF2400PRO_ZENSDK_SNAPSHOT = ZenSDKConfigSnapshot(
+    firmware_version="3.0.25",
+    product_model="solarFlow2400Pro",
+    chip="esp32c3",
+    component_versions=(
+        ZenSDKComponentVersion("MASTER", "1.0.45"),
+        ZenSDKComponentVersion("AC", "1.0.35"),
+        ZenSDKComponentVersion("BMS_AB2000", "1.1.2"),
+        ZenSDKComponentVersion("MPPT", "1.1.5"),
+        ZenSDKComponentVersion("BMS_AB2400Pro", "1.1.3"),
+        ZenSDKComponentVersion("BMS_AB3000L", "1.1.3"),
+    ),
+    pv_port_count=4,
+    pv_port_max=4,
+    offgrid_port_count=1,
+    offgrid_port_max=2,
+    max_ac_charge_w=2400.0,
+    max_discharge_w=2400.0,
+    min_output_w=50.0,
+    rs485_present=True,
+    rs485_protocol="TLV",
+    ethernet_present=False,
+    hems_defaults=_HEMS_DEFAULTS_FW_3_0_25,
+)
 
 
 ZENDURE_DEVICE_MATRIX: Mapping[str, ZendureDeviceMatrixEntry] = MappingProxyType(
@@ -399,6 +502,7 @@ ZENDURE_DEVICE_MATRIX: Mapping[str, ZendureDeviceMatrixEntry] = MappingProxyType
                 # Field reports describe residual output on this model unless
                 # the persistent-storage stop mode is used.
                 smart_mode_standby_value=0,
+                zensdk_config_snapshots=(_SF2400AC_ZENSDK_SNAPSHOT,),
             ),
             _entry(
                 "SF4000MixPro",
@@ -414,6 +518,7 @@ ZENDURE_DEVICE_MATRIX: Mapping[str, ZendureDeviceMatrixEntry] = MappingProxyType
                 "solarFlow2400Pro",
                 "SF2400Pro",
                 zensdk_verified=True,
+                zensdk_config_snapshots=(_SF2400PRO_ZENSDK_SNAPSHOT,),
             ),
             _entry(
                 "SF2400AC+",
