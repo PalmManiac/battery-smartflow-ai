@@ -46,6 +46,7 @@ _SF2400ACPRO_IMAGE_URL = "/battery_smartflow_ai/images/sf2400acpro.png"
 _SF1600AC_PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf1600ac-plus.png"
 _HYPER2000_IMAGE_URL = "/battery_smartflow_ai/images/hyper2000.png"
 _HUB2000_IMAGE_URL = "/battery_smartflow_ai/images/hub2000.png"
+_ACE1500_IMAGE_URL = "/battery_smartflow_ai/images/ace1500.png"
 _SF800_IMAGE_URL = "/battery_smartflow_ai/images/sf800.png"
 _SF800PRO_IMAGE_URL = "/battery_smartflow_ai/images/sf800pro.png"
 _SF800PRO2_IMAGE_URL = "/battery_smartflow_ai/images/sf800pro2.png"
@@ -519,6 +520,11 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     StaticPathConfig(
                         _HUB2000_IMAGE_URL,
                         str(frontend_dir / "images" / "hub2000.png"),
+                        cache_headers=True,
+                    ),
+                    StaticPathConfig(
+                        _ACE1500_IMAGE_URL,
+                        str(frontend_dir / "images" / "ace1500.png"),
                         cache_headers=True,
                     ),
                     StaticPathConfig(

@@ -1219,6 +1219,9 @@ class BatterySmartFlowDashboard extends HTMLElement {
     if (["hub 2000", "hub2000", "zendure hub 2000", "solarflow hub 2000"].includes(model)) {
       return "/battery_smartflow_ai/images/hub2000.png?v=1";
     }
+    if (["ace 1500", "ace1500", "zendure ace 1500"].includes(model)) {
+      return "/battery_smartflow_ai/images/ace1500.png?v=1";
+    }
     if (["hyper 2000", "solarflow hyper 2000"].includes(model)) {
       return "/battery_smartflow_ai/images/hyper2000.png?v=1";
     }

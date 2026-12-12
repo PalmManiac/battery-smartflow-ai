@@ -29,6 +29,16 @@ from .core.models import (
     ValueValidity,
     ZendureTransport,
 )
+from .hardware.zendure.ace1500 import (
+    ACE1500_DEFAULT_MODE,
+    ACE1500_INPUT_WRITE_INTERVAL_SECONDS,
+    ACE1500_MODE_HUB_PAIRED,
+    ACE1500_MODE_KEY,
+    ACE1500_MODE_METADATA_KEY,
+    ACE1500_MODE_STANDALONE,
+    ACE1500_PROFILE_KEY,
+    ace1500_input_limit_w,
+)
 from .hardware.zendure.cloud import ZendureCloudClient, ZendureCloudError
 from .hardware.zendure.cloud_mqtt import ConnectionState, ZendureCloudMqttTransport
 from .hardware.zendure.cloud_mqtt_commands import CloudCommandStatus
@@ -68,7 +78,6 @@ from .hardware.zendure.zensdk_commands import (
     ZenSdkCommandStatus,
 )
 from .native_capacity import native_capacity
-from .native_offline_bootstrap import cached_zensdk_bootstrap
 from .native_command_verification import (
     EffectStatus,
     NativeCommandVerificationManager,
@@ -84,6 +93,7 @@ from .native_device_overview import (
     build_native_device_overview,
     with_control_state,
 )
+from .native_offline_bootstrap import cached_zensdk_bootstrap
 from .native_source_fusion import NativeSourceFusion
 from .native_statistics import NativeEnergyAccumulator
 from .native_transport_metrics import NativeTransportMetrics
@@ -164,6 +174,8 @@ class NativeZendureRuntime:
             else {}
         )
         self._device_setups = dict(raw_setups) if isinstance(raw_setups, Mapping) else {}
+        self._ace1500_last_input_write: dict[str, tuple[int, float]] = {}
+        self._ace1500_applied_modes: dict[str, str] = {}
         groups = battery_groups.get("groups", {}) if isinstance(battery_groups, Mapping) else {}
         self._controlled_group_members = frozenset(
             member
@@ -450,6 +462,34 @@ class NativeZendureRuntime:
         if matrix is None or not matrix.native_control_approved:
             return 0.0
         return max(0.0, float(matrix.profile.capabilities.max_input_w))
+
+    def ace1500_mode_for(self, device_id: str) -> str:
+        """Return the persisted ACE hardware mode, defaulting to Hub-paired."""
+
+        record = self._device_setups.get(device_id)
+        mode = record.get(ACE1500_MODE_KEY) if isinstance(record, Mapping) else None
+        return mode if mode in {
+            ACE1500_MODE_HUB_PAIRED,
+            ACE1500_MODE_STANDALONE,
+        } else ACE1500_DEFAULT_MODE
+
+    def maximum_discharge_power_for(self, device_id: str) -> float | None:
+        """Return one configured device's usable household output ceiling."""
+
+        device = self._inventory.devices.get(device_id)
+        if device is None:
+            return None
+        transport = self._selected_control_transport(device).transport
+        identity = _identity_for_transport(device, transport) if transport else None
+        matrix = resolve_zendure_device(identity) if identity is not None else None
+        if matrix is None or not matrix.native_control_approved:
+            return None
+        if (
+            matrix.profile_key == ACE1500_PROFILE_KEY
+            and self.ace1500_mode_for(device_id) == ACE1500_MODE_STANDALONE
+        ):
+            return 0.0
+        return max(0.0, float(matrix.profile.capabilities.max_output_w))
 
     def full_charge_maintenance_input(
         self,
@@ -1049,7 +1089,7 @@ class NativeZendureRuntime:
                         else 0.0
                     ),
                     "max_discharge_w": (
-                        float(capabilities.max_output_w)
+                        float(self.maximum_discharge_power_for(system_id) or 0.0)
                         if capabilities is not None
                         and capabilities.supports_discharge
                         else 0.0
@@ -1567,13 +1607,60 @@ class NativeZendureRuntime:
                 available_transports=frozenset({control_transport}),
                 native_identities=(control_identity,),
             )
-            final_command = _skip_matching_writes(
-                command,
-                state,
-                local_hyper=(
-                    control_transport is ZendureTransport.LOCAL_MQTT
-                    and active_device.profile_key == "Hyper 2000"
-                ),
+            ace1500_standalone = bool(
+                active_device.profile_key == ACE1500_PROFILE_KEY
+                and self.ace1500_mode_for(target_device_id)
+                == ACE1500_MODE_STANDALONE
+            )
+            ace1500_mode = (
+                self.ace1500_mode_for(target_device_id)
+                if active_device.profile_key == ACE1500_PROFILE_KEY
+                else None
+            )
+            ace1500_directional_command = any((
+                command.should_write_mode,
+                command.should_write_input,
+                command.should_write_output,
+            ))
+            ace1500_mode_needs_apply = bool(
+                ace1500_mode is not None
+                and ace1500_directional_command
+                and self._ace1500_applied_modes.get(target_device_id)
+                != ace1500_mode
+            )
+            command_for_device = command
+            if ace1500_mode is not None:
+                command_for_device = replace(
+                    command,
+                    input_limit_w=(
+                        float(ace1500_input_limit_w(command.input_limit_w))
+                        if ace1500_standalone
+                        and command.ac_mode == "input"
+                        else (
+                            0.0
+                            if ace1500_standalone
+                            else command.input_limit_w
+                        )
+                    ),
+                    output_limit_w=(
+                        0.0 if ace1500_standalone else command.output_limit_w
+                    ),
+                    metadata={
+                        **command.metadata,
+                        ACE1500_MODE_METADATA_KEY: ace1500_mode,
+                    },
+                )
+            final_command = (
+                command_for_device
+                if ace1500_mode_needs_apply
+                else _skip_matching_writes(
+                    command_for_device,
+                    state,
+                    local_hyper=(
+                        control_transport is ZendureTransport.LOCAL_MQTT
+                        and active_device.profile_key == "Hyper 2000"
+                    ),
+                )
             )
             final_command = replace(
                 final_command,
@@ -1609,6 +1696,33 @@ class NativeZendureRuntime:
             if not _has_writes(final_command):
                 return self._remember_command_result(_command_result(
                     CommandExecutionStatus.SKIPPED, "native_setpoints_unchanged"
+                ))
+            if ace1500_standalone and final_command.should_write_input:
+                last_input_write = self._ace1500_last_input_write.get(
+                    target_device_id
+                )
+                requested_input = int(final_command.input_limit_w)
+                input_unchanged = bool(
+                    last_input_write is not None
+                    and last_input_write[0] == requested_input
+                )
+                input_write_cooling_down = bool(
+                    last_input_write is not None
+                    and time.monotonic() - last_input_write[1]
+                    < ACE1500_INPUT_WRITE_INTERVAL_SECONDS
+                )
+                if input_unchanged or input_write_cooling_down:
+                    final_command = replace(
+                        final_command,
+                        should_write_input=False,
+                    )
+            ace1500_direct_input_write = bool(
+                ace1500_standalone and final_command.should_write_input
+            )
+            if not _has_writes(final_command):
+                return self._remember_command_result(_command_result(
+                    CommandExecutionStatus.SKIPPED,
+                    "ace1500_input_flash_write_cooldown",
                 ))
             request = NativeCommandRequest(
                 target_device_id, control_transport, final_command
@@ -1673,6 +1787,13 @@ class NativeZendureRuntime:
                 return self._remember_command_result(_command_result(
                     CommandExecutionStatus.FAILED, transport.reason
                 ))
+            if ace1500_direct_input_write:
+                self._ace1500_last_input_write[target_device_id] = (
+                    int(final_command.input_limit_w),
+                    time.monotonic(),
+                )
+            if ace1500_mode_needs_apply:
+                self._ace1500_applied_modes[target_device_id] = ace1500_mode
             if (
                 not standby_confirmation
                 and self._should_delay_smart_mode_standby(

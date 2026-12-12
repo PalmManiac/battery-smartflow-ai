@@ -478,6 +478,13 @@ ZENDURE_DEVICE_MATRIX: Mapping[str, ZendureDeviceMatrixEntry] = MappingProxyType
                 local_mqtt_verified=True,
                 local_mqtt_input_verified=False,
             ),
+            _entry(
+                "ACE 1500",
+                "Zendure ACE 1500",
+                "ACE1500",
+                cloud_command_protocol=CloudCommandProtocol.DEVICE_AUTOMATION_OBJECT,
+                local_mqtt_verified=True,
+            ),
         )
     }
 )

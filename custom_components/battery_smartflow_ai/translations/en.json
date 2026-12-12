@@ -39,7 +39,8 @@
       "legacy_provision_failed": "The Legacy device could not be configured. Check Bluetooth, Wi-Fi and broker settings.",
       "invalid_zensdk_ip": "Enter a private IPv4 address for the Zendure device.",
       "zensdk_ip_unsupported": "This Zendure model does not support direct ZenSDK readings.",
-      "zensdk_ip_clear_conflict": "Enter an address or select automatic discovery, not both."
+      "zensdk_ip_clear_conflict": "Enter an address or select automatic discovery, not both.",
+      "invalid_ace1500_mode": "Select a valid ACE 1500 operating mode."
     },
     "step": {
       "reconfigure": {
@@ -173,7 +174,8 @@
           "native_zendure_local_mqtt_port": "Local MQTT port",
           "native_zendure_local_mqtt_username": "Local MQTT username",
           "native_zendure_local_mqtt_password": "Local MQTT password",
-          "native_zendure_zensdk_ip": "Fixed ZenSDK IP address (optional)"
+          "native_zendure_zensdk_ip": "Fixed ZenSDK IP address (optional)",
+          "ace1500_mode": "ACE 1500 operating mode"
         },
         "data_description": {
           "native_zendure_selected_device": "This identifies the supported main system being configured now. The active control system is chosen separately after device setup is complete.",
@@ -183,7 +185,8 @@
           "native_zendure_local_mqtt_port": "Usually 1883 for a local unencrypted broker.",
           "native_zendure_local_mqtt_username": "Broker account used by BSFAI; it is kept private.",
           "native_zendure_local_mqtt_password": "Keep the dot mask unchanged to reuse the stored password. It is never exposed by sensors or diagnostics.",
-          "native_zendure_zensdk_ip": "Optional private IPv4 address for this Zendure system. Reserve it in your router. When set, ZenSDK requests use only this address and bypass mDNS for this device."
+          "native_zendure_zensdk_ip": "Optional private IPv4 address for this Zendure system. Reserve it in your router. When set, ZenSDK requests use only this address and bypass mDNS for this device.",
+          "ace1500_mode": "Choose the mode that matches the hardware setup. Paired with a Hub: charging and discharging as part of the system. Standalone: AC charging only; the ACE cannot provide controlled household discharge. Configure the charge and discharge strategy in BSFAI as for other systems."
         }
       },
       "native_external": {
@@ -307,7 +310,8 @@
       "duplicate_pv_source_name": "This PV name is already used for this device. Select another device or give the source a distinct name.",
       "duplicate_pv_forecast": "This forecast source is already assigned to another PV system. Choose a separate forecast source.",
       "invalid_pv_source": "Enter a valid PV source name and try again.",
-      "invalid_electrical_topology": "The topology is inconsistent. Check the phase, circuit and load domain."
+      "invalid_electrical_topology": "The topology is inconsistent. Check the phase, circuit and load domain.",
+      "invalid_ace1500_mode": "Select a valid ACE 1500 operating mode."
     },
     "step": {
       "init": {
@@ -397,7 +401,8 @@
           "native_zendure_legacy_wifi_password": "Legacy device Wi-Fi password",
           "native_zendure_legacy_provision": "Configure the selected Legacy device now",
           "native_zendure_zensdk_ip": "Fixed ZenSDK IP address (optional)",
-          "native_zendure_zensdk_ip_clear": "Clear the fixed address and use automatic discovery"
+          "native_zendure_zensdk_ip_clear": "Clear the fixed address and use automatic discovery",
+          "ace1500_mode": "ACE 1500 operating mode"
         },
         "data_description": {
           "native_zendure_selected_device": "This identifies the supported main system being configured now. The active control system is chosen separately after device setup is complete.",
@@ -411,7 +416,8 @@
           "native_zendure_legacy_wifi_password": "Required only for Bluetooth provisioning; the stored value remains masked.",
           "native_zendure_legacy_provision": "Sends the broker address and Wi-Fi settings over Bluetooth. The device will restart.",
           "native_zendure_zensdk_ip": "Optional private IPv4 address for this Zendure system. Reserve it in your router. When set, ZenSDK requests use only this address and bypass mDNS for this device.",
-          "native_zendure_zensdk_ip_clear": "Clears the fixed address for the selected system and returns it to automatic IP and hostname discovery."
+          "native_zendure_zensdk_ip_clear": "Clears the fixed address for the selected system and returns it to automatic IP and hostname discovery.",
+          "ace1500_mode": "Choose the mode that matches the hardware setup. Paired with a Hub: charging and discharging as part of the system. Standalone: AC charging only; the ACE cannot provide controlled household discharge. Configure the charge and discharge strategy in BSFAI as for other systems."
         }
       },
       "native_zendure_controller": {
@@ -594,7 +600,8 @@
         "aggregate": "One aggregate sensor",
         "components": "Separate component sensors"
       }
-    }
+    },
+    "ace1500_mode": {"options": {"hub_paired": "Paired with a Hub", "standalone": "Standalone (charge only)"}}
   },
   "entity": {
     "select": {

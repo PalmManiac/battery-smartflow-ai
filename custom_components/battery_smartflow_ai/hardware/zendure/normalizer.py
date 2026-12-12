@@ -18,6 +18,7 @@ from ...core.models import (
     ValueValidity,
     ZendureTransport,
 )
+from .ace1500 import ACE1500_PROFILE_KEY
 from .cloud import ZendureCloudBootstrap
 from .cloud_mqtt import (
     CLOUD_STATE_METADATA_KEYS,
@@ -99,6 +100,12 @@ def _signed_16_tenths(value: Any) -> float:
     if number > 32767:
         number -= 65536
     return number / 10.0
+
+
+def _ace1500_input_limit_magnitude(value: Any) -> float:
+    """Normalize the ACE's negative standalone input setpoint as watts."""
+
+    return abs(float(value))
 
 
 def _mapping(
@@ -318,6 +325,27 @@ class ZendureCloudNormalizer:
             item.candidate.candidate_id: item.candidate.identity.product_model
             for item in bootstrap.devices
         }
+        self._main_property_mappings = {
+            candidate_id: MAIN_PROPERTY_MAPPINGS
+            for candidate_id in self._models
+        }
+        for item in bootstrap.devices:
+            matrix = resolve_zendure_device(item.candidate.identity)
+            if matrix is None or matrix.profile_key != ACE1500_PROFILE_KEY:
+                continue
+            ace_mappings = dict(MAIN_PROPERTY_MAPPINGS)
+            ace_mappings["inputLimit"] = _mapping(
+                "inputLimit",
+                "input_limit_w",
+                MappingScope.MAIN,
+                (int, float),
+                "W",
+                "W",
+                converter=_ace1500_input_limit_magnitude,
+            )
+            self._main_property_mappings[item.candidate.candidate_id] = (
+                ace_mappings
+            )
         self._online = {
             item.candidate.candidate_id: item.online
             for item in bootstrap.devices
@@ -410,7 +438,7 @@ class ZendureCloudNormalizer:
                 self._apply_properties(
                     self._device_values[system_id],
                     properties,
-                    MAIN_PROPERTY_MAPPINGS,
+                    self._main_property_mappings[system_id],
                     self._unknown_main[system_id],
                     observed_at,
                 )
@@ -432,7 +460,7 @@ class ZendureCloudNormalizer:
                 self._apply_properties(
                     self._device_values[system_id],
                     state_properties,
-                    MAIN_PROPERTY_MAPPINGS,
+                    self._main_property_mappings[system_id],
                     self._unknown_main[system_id],
                     observed_at,
                 )
