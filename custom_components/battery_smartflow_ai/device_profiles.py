@@ -895,6 +895,9 @@ DEVICE_PROFILES = {
 # generations share 1,000 W AC input / 1,440 W battery charging, increasing to
 # 2,000 W with expansion batteries. The 2400 models have a 2,400 W combined
 # battery charging ceiling; for 2400 Pro, native DC PV consumes part of it.
+# ZenSDK firmware 3.0.25 reports 800 W HEMS defaults for both SF2400AC and
+# SF2400Pro. Those defaults are not hardware caps or live user settings: keep
+# the model's 2,400 W hardware limits separate from the HEMS operating values.
 for _profile_key in ("SF800Pro", "SF800Pro2"):
     DEVICE_PROFILES[_profile_key] = {
         **DEVICE_PROFILES[_profile_key],
