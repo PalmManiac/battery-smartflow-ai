@@ -70,6 +70,7 @@ class DebugRecorder:
         self._active = False
         self._recording_start: datetime | None = None
         self._recording_end: datetime | None = None
+        self._recording_end_monotonic: float | None = None
         self._samples: deque[DebugSample] = deque(maxlen=max_samples)
         self._captured_sample_count = 0
         self._dropped_sample_count = 0
@@ -103,6 +104,7 @@ class DebugRecorder:
         *,
         duration_minutes: int,
         now: datetime,
+        now_monotonic: float | None = None,
         device_profile: str | None = None,
         ai_mode: str | None = None,
         season_mode: str | None = None,
@@ -122,6 +124,11 @@ class DebugRecorder:
         self._active = True
         self._recording_start = now
         self._recording_end = now + timedelta(minutes=duration_minutes)
+        self._recording_end_monotonic = (
+            now_monotonic + duration_minutes * 60
+            if now_monotonic is not None
+            else None
+        )
         self._samples.clear()
         self._captured_sample_count = 0
         self._dropped_sample_count = 0
@@ -140,12 +147,18 @@ class DebugRecorder:
             return
         self._native_zendure = redact_secrets(diagnostics)
 
-    def record(self, sample: DebugSample, *, now: datetime) -> DebugPackage | None:
+    def record(
+        self,
+        sample: DebugSample,
+        *,
+        now: datetime,
+        now_monotonic: float | None = None,
+    ) -> DebugPackage | None:
         """Capture a sample or auto-stop when the configured end is reached."""
 
         if not self._active:
             return None
-        completed = self.tick(now=now)
+        completed = self.tick(now=now, now_monotonic=now_monotonic)
         if completed is not None:
             return completed
 
@@ -155,16 +168,30 @@ class DebugRecorder:
         self._captured_sample_count += 1
         return None
 
-    def tick(self, *, now: datetime) -> DebugPackage | None:
+    def tick(
+        self,
+        *,
+        now: datetime,
+        now_monotonic: float | None = None,
+    ) -> DebugPackage | None:
         """Auto-stop an elapsed recording without requiring a new sample."""
 
         if not self._active:
             return None
         _require_aware(now)
         assert self._recording_end is not None
-        if now < self._recording_end:
+        if self._recording_end_monotonic is not None:
+            if now_monotonic is None:
+                return None
+            remaining_seconds = self._recording_end_monotonic - now_monotonic
+            self._recording_end = now + timedelta(
+                seconds=max(0.0, remaining_seconds)
+            )
+            if remaining_seconds > 0:
+                return None
+        elif now < self._recording_end:
             return None
-        return self._finish(now=self._recording_end, stop_reason="duration_elapsed")
+        return self._finish(now=now, stop_reason="duration_elapsed")
 
     def stop(self, *, now: datetime) -> DebugPackage | None:
         """Stop an active recording manually; return ``None`` when inactive."""
@@ -179,6 +206,8 @@ class DebugRecorder:
 
     def _finish(self, *, now: datetime, stop_reason: str) -> DebugPackage:
         assert self._recording_start is not None
+        if now < self._recording_start:
+            now = self._recording_start
         warnings: list[dict[str, Any]] = []
         if self._dropped_sample_count:
             warnings.append(
@@ -211,6 +240,7 @@ class DebugRecorder:
         self._active = False
         self._recording_start = None
         self._recording_end = None
+        self._recording_end_monotonic = None
         self._samples.clear()
         self._captured_sample_count = 0
         self._dropped_sample_count = 0
