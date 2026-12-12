@@ -8,8 +8,9 @@ from uuid import uuid4
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
-from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .battery_groups import (
     DEFAULT_GROUP_OBJECTIVE,
@@ -43,8 +44,8 @@ from .const import (
     CONF_INPUT_LIMIT_ENTITY,
     CONF_INSTALLED_PV_WP,
     CONF_NATIVE_PV_ENTITY,
-    CONF_NATIVE_ZENDURE_ALWAYS_SMART_MODE_1,
     CONF_NATIVE_ZENDURE_ACTIVE_DEVICE,
+    CONF_NATIVE_ZENDURE_ALWAYS_SMART_MODE_1,
     CONF_NATIVE_ZENDURE_APP_TOKEN,
     CONF_NATIVE_ZENDURE_CONTROL_ENABLED,
     CONF_NATIVE_ZENDURE_CONTROL_TRANSPORT,
@@ -104,9 +105,9 @@ from .const import (
     SETTING_CELL_VOLTAGE_CUTOFF,
     SETTING_CELL_VOLTAGE_RESUME,
     SETTING_CELL_VOLTAGE_WARNING,
-    SETTING_FULL_CHARGE_MAINTENANCE_ENABLED,
-    SETTING_COLD_PROTECTION_WAKEUP_ENABLED,
     SETTING_COLD_PROTECTION_WAKEUP_50W,
+    SETTING_COLD_PROTECTION_WAKEUP_ENABLED,
+    SETTING_FULL_CHARGE_MAINTENANCE_ENABLED,
     SETTING_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS,
     SETTING_LEARNED_PLANNING_ENABLED,
 )
@@ -134,6 +135,13 @@ from .energy_scopes import (
 )
 from .forecast import async_energy_forecast_sources
 from .hardware.shelly_pro_3em import validate_shelly_host
+from .hardware.zendure.ace1500 import (
+    ACE1500_DEFAULT_MODE,
+    ACE1500_MODE_HUB_PAIRED,
+    ACE1500_MODE_KEY,
+    ACE1500_MODE_STANDALONE,
+    ACE1500_PROFILE_KEY,
+)
 from .hardware.zendure.cloud import ZendureCloudClient, ZendureCloudError
 from .hardware.zendure.device_matrix import (
     VerificationLevel,
@@ -523,6 +531,16 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     )).strip()
                 ):
                     errors["base"] = "local_mqtt_required"
+                elif (
+                    profile.profile_key == ACE1500_PROFILE_KEY
+                    and user_input.get(
+                        ACE1500_MODE_KEY, ACE1500_DEFAULT_MODE
+                    ) not in {
+                        ACE1500_MODE_HUB_PAIRED,
+                        ACE1500_MODE_STANDALONE,
+                    }
+                ):
+                    errors["base"] = "invalid_ace1500_mode"
                 else:
                     if (
                         chosen_transport is ZendureTransport.LOCAL_MQTT
@@ -601,6 +619,14 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         selected.candidate.candidate_id,
                         chosen_transport.value,
                     )
+                    if profile.profile_key == ACE1500_PROFILE_KEY:
+                        self._native_setup_map["devices"][
+                            selected.candidate.candidate_id
+                        ][ACE1500_MODE_KEY] = str(
+                            user_input.get(
+                                ACE1500_MODE_KEY, ACE1500_DEFAULT_MODE
+                            )
+                        )
                     self._native_setup_map = _update_native_zensdk_ip(
                         self._native_setup_map,
                         selected.candidate.candidate_id,
@@ -3326,6 +3352,35 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             self._native_setup_map = save_device_setup(
                 self._native_setup_map, selected, chosen_transport.value
             )
+            if selected_device.candidate.identity.product_model and (
+                (selected_matrix := resolve_zendure_device(
+                    selected_device.candidate.identity
+                )) is not None
+                and selected_matrix.profile_key == ACE1500_PROFILE_KEY
+            ):
+                ace_mode = str(
+                    user_input.get(ACE1500_MODE_KEY, ACE1500_DEFAULT_MODE)
+                )
+                if ace_mode not in {
+                    ACE1500_MODE_HUB_PAIRED,
+                    ACE1500_MODE_STANDALONE,
+                }:
+                    return self.async_show_form(
+                        step_id="native_zendure_device",
+                        data_schema=self._native_device_schema(
+                            devices,
+                            bool(options.get(CONF_NATIVE_ZENDURE_CONTROL_ENABLED, False)),
+                            options,
+                            target_device_id=selected,
+                        ),
+                        errors={"base": "invalid_ace1500_mode"},
+                        description_placeholders={
+                            "device_summary": self._native_device_summary(devices)
+                        },
+                    )
+                self._native_setup_map["devices"][selected][ACE1500_MODE_KEY] = (
+                    ace_mode
+                )
             self._native_setup_map = _update_native_zensdk_ip(
                 self._native_setup_map,
                 selected,
@@ -3638,6 +3693,41 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     default=native_control_enabled,
                 ): selector.BooleanSelector(),
             }
+        target_item = next(
+            (
+                item for item in devices
+                if target_device_id is not None
+                and item.candidate.candidate_id == target_device_id
+            ),
+            None,
+        )
+        target_matrix = (
+            resolve_zendure_device(target_item.candidate.identity)
+            if target_item is not None
+            else None
+        )
+        if (
+            target_matrix is not None
+            and target_matrix.profile_key == ACE1500_PROFILE_KEY
+        ):
+            ace_mode = device_record.get(ACE1500_MODE_KEY, ACE1500_DEFAULT_MODE)
+            if ace_mode not in {
+                ACE1500_MODE_HUB_PAIRED,
+                ACE1500_MODE_STANDALONE,
+            }:
+                ace_mode = ACE1500_DEFAULT_MODE
+            schema[vol.Required(ACE1500_MODE_KEY, default=ace_mode)] = (
+                selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            ACE1500_MODE_HUB_PAIRED,
+                            ACE1500_MODE_STANDALONE,
+                        ],
+                        translation_key="ace1500_mode",
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
+            )
         if zensdk_devices:
             schema.update({
                 vol.Optional(

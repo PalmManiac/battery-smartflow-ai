@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import StrEnum
-import math
 from typing import Any, TypeVar
 from uuid import uuid4
 
@@ -23,6 +23,11 @@ from .core.models import (
     NeutralDeviceState,
     ValueValidity,
     ZendureTransport,
+)
+from .hardware.zendure.ace1500 import (
+    ACE1500_MODE_METADATA_KEY,
+    ACE1500_MODE_STANDALONE,
+    ACE1500_PROFILE_KEY,
 )
 from .hardware.zendure.device_matrix import (
     VerificationLevel,
@@ -429,6 +434,12 @@ def _clamp_command(
     clamp_reasons = []
     input_max = matrix.profile.capabilities.max_input_w
     output_max = matrix.profile.capabilities.max_output_w
+    if (
+        matrix.profile_key == ACE1500_PROFILE_KEY
+        and command.metadata.get(ACE1500_MODE_METADATA_KEY)
+        == ACE1500_MODE_STANDALONE
+    ):
+        output_max = 0.0
     for name, measured in (
         ("runtime_input_limit", limits.input_limit_w),
         ("dynamic_input_limit", limits.dynamic_input_limit_w),

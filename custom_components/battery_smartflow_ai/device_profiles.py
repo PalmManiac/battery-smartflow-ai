@@ -862,6 +862,17 @@ HUB2000_PROFILE = {
 }
 
 
+ACE1500_PROFILE = {
+    **HYPER2000_PROFILE,
+    "label": "Zendure ACE 1500",
+    # The ACE has a 900 W maximum AC charge input. Its household discharge
+    # capability is available only when paired with a Hub; standalone mode
+    # applies a per-device zero-output limit in the native runtime.
+    "MAX_INPUT_W": 900.0,
+    "MAX_OUTPUT_W": 800.0,
+}
+
+
 DEVICE_PROFILES = {
     "SF800": SF800_PROFILE,
     "SF800Plus": SF800PLUS_PROFILE,
@@ -876,6 +887,7 @@ DEVICE_PROFILES = {
     "SF1600AC": SF1600AC_PROFILE,
     "Hyper 2000": HYPER2000_PROFILE,
     "HUB 2000": HUB2000_PROFILE,
+    "ACE 1500": ACE1500_PROFILE,
 }
 
 # Keep the AC input rating separate from battery-side charging caps where PV

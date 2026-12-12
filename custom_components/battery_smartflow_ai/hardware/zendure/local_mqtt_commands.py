@@ -14,6 +14,14 @@ from ...native_command_verification import (
     ReadbackPolicy,
 )
 from ...native_device_command_gate import AuthorizedNativeCommand
+from .ace1500 import (
+    ACE1500_MODE_HUB_PAIRED,
+    ACE1500_MODE_METADATA_KEY,
+    ACE1500_MODE_STANDALONE,
+    ACE1500_PROFILE_KEY,
+    ace1500_input_limit_w,
+    ace1500_none_invocation,
+)
 from .cloud import ZendureCloudBootstrap
 from .cloud_mqtt_commands import CloudPropertyWrite
 from .device_matrix import VerificationLevel, resolve_zendure_device
@@ -36,6 +44,7 @@ class LocalMqttInvocation:
 class LocalMqttPropertiesWrite:
     properties: Mapping[str, int]
     expected_properties: Mapping[str, float]
+    before_invocation: LocalMqttInvocation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +117,71 @@ def map_local_mqtt_command(
     input_w = _whole_watts(command.input_limit_w)
     output_w = _whole_watts(command.output_limit_w)
     model = matrix.profile_key
+
+    if model == ACE1500_PROFILE_KEY:
+        ace_mode = command.metadata.get(ACE1500_MODE_METADATA_KEY)
+        if ace_mode == ACE1500_MODE_STANDALONE:
+            ace_input = (
+                ace1500_input_limit_w(input_w)
+                if command.ac_mode == "input"
+                else 0
+            )
+            properties = (
+                {"inputLimit": -ace_input}
+                if command.should_write_input
+                else {}
+            )
+            expected = {
+                # The normalizer exposes ACE inputLimit as a positive
+                # magnitude even when the standalone wire value is negative.
+                "inputLimit": float(ace_input)
+            } if properties else {}
+            invocation = LocalMqttInvocation(
+                "deviceAutomation",
+                (ace1500_none_invocation(),),
+                {},
+            )
+            return LocalMqttPropertiesWrite(
+                properties,
+                expected,
+                before_invocation=invocation,
+            )
+        if ace_mode not in {None, ACE1500_MODE_HUB_PAIRED}:
+            raise ValueError("unsupported_ace1500_mode")
+        if input_w > 0:
+            auto_value = {
+                "chargingType": 1,
+                "chargingPower": -input_w,
+                "freq": 0,
+                "outPower": 0,
+            }
+        elif output_w > 0:
+            auto_value = {
+                "chargingType": 0,
+                "chargingPower": 0,
+                "freq": 0,
+                "outPower": output_w,
+            }
+        else:
+            auto_value = {
+                "chargingType": 0,
+                "chargingPower": 0,
+                "freq": 0,
+                "outPower": 0,
+            }
+        active = input_w > 0 or output_w > 0
+        return LocalMqttInvocation(
+            "deviceAutomation",
+            (
+                {
+                    "autoModelProgram": 2 if active else 0,
+                    "autoModelValue": auto_value,
+                    "msgType": 1,
+                    "autoModel": 8 if active else 0,
+                },
+            ),
+            {"inputLimit": float(input_w), "outputLimit": float(output_w)},
+        )
 
     if (
         model == "Hyper 2000"
@@ -228,19 +302,49 @@ class ZendureLocalMqttCommandAdapter:
         except ValueError as error:
             return LocalMqttCommandResult(LocalMqttCommandStatus.REJECTED, str(error))
 
-        prepared: list[str] = []
-        hyper_automation = (
+        profile_key = _device_profile_key(self._bootstrap, authorized.device_id)
+        legacy_automation = (
             isinstance(mapped_command, LocalMqttInvocation)
             and mapped_command.function == "deviceAutomation"
-            and _device_profile_key(self._bootstrap, authorized.device_id)
-            == "Hyper 2000"
+            and profile_key in {"Hyper 2000", ACE1500_PROFILE_KEY}
         )
+        product_id = _product_id(self._bootstrap, authorized.device_id)
+        device_id = _device_id(self._bootstrap, authorized.device_id)
+        message_id = self._message_id + 1
+        publishes_sent = 0
+
+        if (
+            isinstance(mapped_command, LocalMqttPropertiesWrite)
+            and mapped_command.before_invocation is not None
+        ):
+            try:
+                invoked = self._publisher.invoke_function(
+                    product_id,
+                    device_id,
+                    mapped_command.before_invocation,
+                    message_id,
+                    int(now.timestamp()),
+                )
+            except Exception:  # noqa: BLE001 - contain local publisher errors
+                invoked = False
+            if not invoked:
+                self._message_id = message_id
+                return LocalMqttCommandResult(
+                    LocalMqttCommandStatus.TRANSPORT_ERROR,
+                    "invoke_failed",
+                    publishes_sent=0,
+                )
+            publishes_sent += 1
+            self._message_id = message_id
+            message_id += 1
+
+        prepared: list[str] = []
         for property_name, value in mapped_command.expected_properties.items():
-            if hyper_automation and value <= 0:
+            if legacy_automation and value <= 0:
                 # The automation invocation does not write these inactive
                 # limits as properties; there is no exact echo to verify.
                 continue
-            effect_only = hyper_automation and value > 0
+            effect_only = legacy_automation and value > 0
             verification = self._verification.prepare(
                 device_id=authorized.device_id,
                 command_type=(
@@ -260,33 +364,37 @@ class ZendureLocalMqttCommandAdapter:
             self._verification.sent(verification.command_id, at=now)
             prepared.append(verification.command_id)
 
-        self._message_id += 1
-        product_id = _product_id(self._bootstrap, authorized.device_id)
-        device_id = _device_id(self._bootstrap, authorized.device_id)
         try:
             if isinstance(mapped_command, LocalMqttPropertiesWrite):
-                writes = tuple(
-                    CloudPropertyWrite(
-                        property_name,
-                        value,
-                        self._message_id,
-                        int(now.timestamp()),
+                if mapped_command.properties:
+                    writes = tuple(
+                        CloudPropertyWrite(
+                            property_name,
+                            value,
+                            message_id,
+                            int(now.timestamp()),
+                        )
+                        for property_name, value in mapped_command.properties.items()
                     )
-                    for property_name, value in mapped_command.properties.items()
-                )
-                sent = self._publisher.write_properties(
-                    product_id,
-                    device_id,
-                    writes,
-                )
+                    sent = self._publisher.write_properties(
+                        product_id,
+                        device_id,
+                        writes,
+                    )
+                    publishes_sent += 1
+                    self._message_id = message_id
+                else:
+                    sent = publishes_sent > 0
             else:
                 sent = self._publisher.invoke_function(
                     product_id,
                     device_id,
                     mapped_command,
-                    self._message_id,
+                    message_id,
                     int(now.timestamp()),
                 )
+                publishes_sent += 1
+                self._message_id = message_id
         except Exception:  # noqa: BLE001 - keep local publisher failures contained
             sent = False
         for command_id in prepared:
@@ -302,7 +410,7 @@ class ZendureLocalMqttCommandAdapter:
             else LocalMqttCommandStatus.TRANSPORT_ERROR,
             "awaiting_readback" if sent else "publish_failed",
             tuple(prepared),
-            1 if sent else 0,
+            publishes_sent if sent else max(0, publishes_sent - 1),
         )
 
     def observe_properties(

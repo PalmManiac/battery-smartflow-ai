@@ -15,6 +15,14 @@ from ...native_command_verification import (
     ReadbackPolicy,
 )
 from ...native_device_command_gate import AuthorizedNativeCommand
+from .ace1500 import (
+    ACE1500_MODE_HUB_PAIRED,
+    ACE1500_MODE_METADATA_KEY,
+    ACE1500_MODE_STANDALONE,
+    ACE1500_PROFILE_KEY,
+    ace1500_input_limit_w,
+    ace1500_none_invocation,
+)
 from .cloud import ZendureCloudBootstrap
 from .device_matrix import (
     CloudCommandProtocol,
@@ -69,6 +77,7 @@ class CloudCommandPlan:
     property_writes: tuple[CloudPropertyWrite, ...]
     invocation: CloudFunctionInvocation | None
     protocol: CloudCommandProtocol
+    invocation_before_properties: bool = False
 
 
 class CloudPropertyPublisher(Protocol):
@@ -156,6 +165,90 @@ def plan_cloud_command(
             else 0
         )
         active_limit = input_limit if command.ac_mode == "input" else output_limit
+        if matrix.profile_key == ACE1500_PROFILE_KEY:
+            ace_mode = command.metadata.get(ACE1500_MODE_METADATA_KEY)
+            if ace_mode == ACE1500_MODE_STANDALONE:
+                # The standalone ACE has no controlled AC home output. Keep
+                # its ordinary charge target on the input side and return it
+                # to direct-control mode before changing its flash-backed
+                # inputLimit property.
+                ace_input = (
+                    ace1500_input_limit_w(input_limit)
+                    if command.ac_mode == "input"
+                    else 0
+                )
+                if command.should_write_input:
+                    requested.append(("inputLimit", -ace_input))
+                requested.extend(_soc_property_writes(command))
+                writes = _property_writes(
+                    requested,
+                    matrix,
+                    # The standalone-mode invocation always uses the first ID.
+                    first_message_id + 1,
+                    timestamp,
+                )
+                return CloudCommandPlan(
+                    identity.product_id,
+                    identity.device_id,
+                    writes,
+                    CloudFunctionInvocation(
+                        "deviceAutomation",
+                        (ace1500_none_invocation(),),
+                        {},
+                        include_device_key=True,
+                    ),
+                    matrix.cloud_command_protocol,
+                    invocation_before_properties=True,
+                )
+            if ace_mode not in {None, ACE1500_MODE_HUB_PAIRED}:
+                raise ValueError("unsupported_ace1500_mode")
+            if input_limit > 0:
+                auto_value: Any = {
+                    "chargingType": 1,
+                    "chargingPower": -input_limit,
+                    "freq": 0,
+                    "outPower": 0,
+                }
+            elif output_limit > 0:
+                auto_value = {
+                    "chargingType": 0,
+                    "chargingPower": 0,
+                    "freq": 0,
+                    "outPower": output_limit,
+                }
+            else:
+                auto_value = {
+                    "chargingType": 0,
+                    "chargingPower": 0,
+                    "freq": 0,
+                    "outPower": 0,
+                }
+            requested.extend(_soc_property_writes(command))
+            return CloudCommandPlan(
+                identity.product_id,
+                identity.device_id,
+                _property_writes(
+                    requested, matrix, first_message_id, timestamp
+                ),
+                CloudFunctionInvocation(
+                    "deviceAutomation",
+                    ({
+                        "autoModelProgram": 2 if active_limit > 0 else 0,
+                        "autoModelValue": auto_value,
+                        "msgType": 1,
+                        "autoModel": 8 if active_limit > 0 else 0,
+                    },),
+                    {
+                        # The normalizer exposes ACE inputLimit as a positive
+                        # magnitude even when the standalone wire value is
+                        # negative.
+                        "inputLimit": float(input_limit),
+                        "outputLimit": float(output_limit),
+                    },
+                    include_device_key=True,
+                ),
+                matrix.cloud_command_protocol,
+            )
         if matrix.cloud_command_protocol is CloudCommandProtocol.DEVICE_AUTOMATION_OBJECT:
             if input_limit > 0 and matrix.profile_key != "Hyper 2000":
                 raise ValueError("legacy_charge_not_supported")
@@ -307,8 +400,66 @@ class ZendureCloudCommandAdapter:
         except ValueError as error:
             return CloudCommandResult(CloudCommandStatus.REJECTED, str(error))
         property_writes = list(plan.property_writes)
+        first_message_id = self._message_id + 1
         self._message_id += len(property_writes) + (1 if plan.invocation else 0)
         verification_ids: list[str] = []
+        sent = 0
+
+        def publish_invocation() -> tuple[bool, list[str]]:
+            if plan.invocation is None:
+                return True, []
+            invocation_verifications: list[tuple[str, str]] = []
+            for property_name, value in plan.invocation.expected_properties.items():
+                verification = self._verification.prepare(
+                    device_id=authorized.device_id,
+                    command_type=plan.invocation.function,
+                    target_key=property_name,
+                    transport=ZendureTransport.CLOUD_MQTT,
+                    requested_value=value,
+                    final_value=value,
+                    readback=ReadbackPolicy(property_name, value, 1.0),
+                    prepared_at=now,
+                    max_attempts=1,
+                )
+                self._verification.gate(verification.command_id, accepted=True, at=now)
+                self._verification.sent(verification.command_id, at=now)
+                invocation_verifications.append((property_name, verification.command_id))
+            invocation_message_id = (
+                first_message_id
+                if plan.invocation_before_properties
+                else self._message_id
+            )
+            try:
+                invoked = self._publisher.invoke_function(
+                    plan.product_id,
+                    plan.device_id,
+                    plan.invocation,
+                    invocation_message_id,
+                    int(now.timestamp()),
+                )
+            except Exception:  # noqa: BLE001 - isolate publisher/backend failures
+                invoked = False
+            for _property_name, command_id in invocation_verifications:
+                self._verification.transport_result(
+                    command_id,
+                    ok=invoked,
+                    status="mqtt_invoke_accepted" if invoked else "mqtt_invoke_failed",
+                    at=self._clock(),
+                )
+            return invoked, [item[1] for item in invocation_verifications]
+
+        if plan.invocation_before_properties and plan.invocation is not None:
+            invoked, invocation_ids = publish_invocation()
+            verification_ids.extend(invocation_ids)
+            if not invoked:
+                return CloudCommandResult(
+                    CloudCommandStatus.TRANSPORT_ERROR,
+                    "invoke_failed",
+                    tuple(verification_ids),
+                    sent,
+                )
+            sent += 1
+
         prepared: list[tuple[CloudPropertyWrite, str]] = []
         for write in property_writes:
             verification = self._verification.prepare(
@@ -343,52 +494,20 @@ class ZendureCloudCommandAdapter:
                 CloudCommandStatus.TRANSPORT_ERROR,
                 "publish_failed",
                 tuple(verification_ids),
-                0,
+                sent,
             )
-        sent = len(property_writes)
-        if plan.invocation is not None:
-            invocation_verifications: list[tuple[str, str]] = []
-            for property_name, value in plan.invocation.expected_properties.items():
-                verification = self._verification.prepare(
-                    device_id=authorized.device_id,
-                    command_type=plan.invocation.function,
-                    target_key=property_name,
-                    transport=ZendureTransport.CLOUD_MQTT,
-                    requested_value=value,
-                    final_value=value,
-                    readback=ReadbackPolicy(property_name, value, 1.0),
-                    prepared_at=now,
-                    max_attempts=1,
-                )
-                self._verification.gate(verification.command_id, accepted=True, at=now)
-                self._verification.sent(verification.command_id, at=now)
-                invocation_verifications.append((property_name, verification.command_id))
-            try:
-                invoked = self._publisher.invoke_function(
-                    plan.product_id,
-                    plan.device_id,
-                    plan.invocation,
-                    self._message_id,
-                    int(now.timestamp()),
-                )
-            except Exception:  # noqa: BLE001 - isolate publisher/backend failures
-                invoked = False
-            for _property_name, command_id in invocation_verifications:
-                self._verification.transport_result(
-                    command_id,
-                    ok=invoked,
-                    status="mqtt_invoke_accepted" if invoked else "mqtt_invoke_failed",
-                    at=self._clock(),
-                )
+        sent += len(property_writes)
+        if plan.invocation is not None and not plan.invocation_before_properties:
+            invoked, invocation_ids = publish_invocation()
             if not invoked:
                 return CloudCommandResult(
                     CloudCommandStatus.TRANSPORT_ERROR,
                     "invoke_failed",
-                    tuple(verification_ids + [item[1] for item in invocation_verifications]),
+                    tuple(verification_ids + invocation_ids),
                     sent,
                 )
             sent += 1
-            verification_ids.extend(item[1] for item in invocation_verifications)
+            verification_ids.extend(invocation_ids)
         return CloudCommandResult(
             CloudCommandStatus.SENT,
             "awaiting_readback",
