@@ -243,7 +243,7 @@ Netzverbrauch und wird innerhalb desselben Zeitraums mit der Batterieentladung
 verrechnet. Der Tageswert beginnt um Mitternacht neu. Die Anzeigen dienen der
 Auswertung und beeinflussen die Regelung nicht.
 
-![BSFAI-Portal Energieübersicht, Systemzustand und Hardware-Topologie](images/v510_portal_overview.png)
+![BSFAI-Portal mit Energiefluss, Autarkieanzeigen, Systemzustand und Hardware-Topologie](images/portal_overview_autonomy.png)
 
 ### Energie und Prognose
 
@@ -1477,9 +1477,18 @@ Preise oder Reservebedarf ist in Automatik und Wirtschaftlich erlaubt.
 
 ## 🔹 Wirtschaftlich
 
-Der Modus **Wirtschaftlich** nutzt PV-Überschuss, entlädt den Akku aber nur,
-wenn der aktuelle Preis die wirtschaftliche Entladeschwelle erreicht. Bei
-niedrigem Preis wird der Akku nicht allein zur Hauslastdeckung entladen.
+Der Modus **Wirtschaftlich** nutzt PV-Überschuss, bewertet Netzladung und
+Entladung aber strenger nach dem Strompreis als die Automatik. Eine vorhandene
+Hauslast oder Netzbezug allein löst bei niedrigem Preis keine Entladung aus.
+
+### Entladen
+
+BSFAI gibt eine preisbasierte Entladung erst frei, wenn der aktuelle Preis die
+konfigurierte wirtschaftliche Entladeschwelle erreicht. Dadurch wird der Akku
+bei günstigen Preisen geschont und steht für ein späteres, wirtschaftlich
+passenderes Zeitfenster zur Verfügung.
+
+### Geplante Netzladung
 
 Geplante Netzladung wird nur gestartet, wenn ein noch erreichbares späteres
 Preisfenster den eingestellten Mindestvorteil bietet. BSFAI berücksichtigt dafür
@@ -1492,10 +1501,11 @@ Beispiel: Bei 41,4 ct/kWh aktuellem Ladepreis, einem späteren Preismaximum von
 48,8 ct/kWh und 40 % Gewinnmarge reicht der spätere Preis nicht aus. Nach den
 angenommenen Verlusten bleibt kein erforderlicher wirtschaftlicher Vorteil.
 
-Fehlt ein nutzbares zukünftiges Preisfenster, bleibt eine optionale Netzladung
-gesperrt. PV-Überschussladung, manuelle Eingriffe, Notladung und Schutzfunktionen
-bleiben davon unberührt. Für Gruppen gilt dieselbe Preisentscheidung; die
-freigegebene Leistung wird anschließend innerhalb der Gruppenlimits verteilt.
+Fehlt ein nutzbares zukünftiges Preisfenster oder ist der erwartete Vorteil zu
+klein, bleibt die optionale Netzladung gesperrt. PV-Überschussladung, manuelle
+Eingriffe, Notladung und Schutzfunktionen bleiben davon unberührt. Für Gruppen
+gilt dieselbe Preisentscheidung; die freigegebene Leistung wird anschließend
+innerhalb der Gruppenlimits auf die Systeme verteilt.
 
 ---
 

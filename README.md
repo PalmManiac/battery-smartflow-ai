@@ -33,11 +33,11 @@ V6 can coordinate multiple configured Zendure systems in a battery group. Use **
 
 # Battery SmartFlow AI becomes independent
 
-With V5, supported Zendure systems can be connected **directly**: BSFAI
-discovers the main device and battery packs, creates their Home Assistant
-entities and controls the selected system without requiring Z-HA. The existing
-HA-entity path remains available for users who prefer it or need it for their
-hardware. One main system is currently controlled at a time.
+Supported Zendure systems can be connected **directly**: BSFAI discovers the
+main device and battery packs, creates their Home Assistant entities and
+controls the selected system without requiring Z-HA. The existing HA-entity
+path remains available for users who prefer it or need it for their hardware.
+One main system is currently controlled at a time.
 
 On a SolarFlow 2400 AC, a controlled first-device ZenSDK write/readback test
 measured a **1.528 s median response**, compared with **2.994 s through
@@ -47,20 +47,19 @@ network or normal control cycle. Local MQTT and Cloud MQTT require their own
 device-specific validation.
 See the [measurement method and limitations](docs/architecture/native-transport-metrics-v5.0.0.md#controlled-sf2400ac-baseline).
 
-V5 is now the **current stable release**. Start with the illustrated
-[quick start](docs/user-guide.md#quick-start-connect-zendure-directly)
-or the [German guide](docs/anleitung.md#schnellstart-zendure-direkt-verbinden).
+For setup, start with the illustrated
+[quick start](docs/user-guide.md#quick-start-connect-zendure-directly) or the
+[German guide](docs/anleitung.md#schnellstart-zendure-direkt-verbinden).
 
 ## The BSFAI HEMS Portal
 
-V5.1.0 introduces an optional, purpose-built dashboard for energy flows,
-forecasts, economics, controls, and Zendure hardware topology. It includes
-interactive history charts and a left-to-right battery SoC view. Enable it from
-the integration's settings to add **BSFAI Portal** to the Home Assistant
-sidebar. The portal uses existing Home Assistant entities and services; it is
-not a second hardware controller.
+The **BSFAI Portal** brings the live energy flow, autonomy gauges for the current
+moment and day, week, month, quarter and year, system health, and Zendure
+hardware topology together in one dashboard. Other sections cover forecasts,
+economics, controls and interactive history charts. The portal uses existing
+Home Assistant entities and services; it is not a second hardware controller.
 
-![Battery SmartFlow AI Portal V5.1.0 overview](docs/images/v510_portal_overview.png)
+![BSFAI Portal showing energy flow, six autonomy gauges, system health, and hardware topology](docs/images/portal_overview_autonomy.png)
 
 See the [English portal guide](docs/user-guide.md#the-bsfai-portal) or the
 [German portal guide](docs/anleitung.md#das-bsfai-portal).
@@ -599,13 +598,18 @@ Combines price, PV, forecast, learned planning and load data.
 
 ## Autarky
 
-Focus on autonomy and covering household load.
+Shows how much household consumption is covered without grid import. Direct PV
+and battery discharge count as grid-independent supply; grid charging is counted
+as grid consumption and offset against discharge in the same period. See the
+[portal guide](docs/user-guide.md) for calculation details.
 
 ## Economic
 
-Uses PV surplus, discharges only at economically suitable prices and allows
-planned grid charging only when a usable future price window clears the
-configured margin after estimated conversion losses.
+Uses PV surplus and discharges only when the configured economic price threshold
+is reached; household load or grid import alone does not trigger discharge at a
+low price. Optional planned grid charging requires a usable future price window
+with enough advantage after estimated conversion losses and the configured
+margin. See the [detailed explanation](docs/user-guide.md).
 
 ## Manual
 
@@ -647,11 +651,10 @@ Mit V6 können mehrere eingerichtete Zendure-Systeme gemeinsam regeln. Im Portal
 
 # Battery SmartFlow AI wird unabhängig
 
-Mit V5 lassen sich unterstützte Zendure-Systeme **direkt** verbinden: BSFAI
-erkennt Hauptgerät und Akku-Packs, legt ihre Home-Assistant-Entitäten an und
-steuert das ausgewählte System ohne Z-HA. Der Weg über vorhandene HA-Entitäten
-bleibt als Alternative bestehen. Aktuell wird jeweils ein Hauptsystem
-gesteuert.
+Unterstützte Zendure-Systeme lassen sich **direkt** verbinden: BSFAI erkennt
+Hauptgerät und Akku-Packs, legt ihre Home-Assistant-Entitäten an und steuert das
+ausgewählte System ohne Z-HA. Der Weg über vorhandene HA-Entitäten bleibt als
+Alternative bestehen. Aktuell wird jeweils ein Hauptsystem gesteuert.
 
 Bei einem kontrollierten ZenSDK-Schreib-/Rücklesetest mit einem SolarFlow 2400
 AC lag die gemessene Reaktionszeit im Median bei **1,528 s statt 2,994 s über
@@ -662,21 +665,20 @@ Lokales MQTT und Cloud MQTT müssen je Gerät gesondert bewertet werden.
 Messaufbau und Grenzen stehen in der
 [technischen Messnotiz](docs/architecture/native-transport-metrics-v5.0.0.md#controlled-sf2400ac-baseline).
 
-V5 ist jetzt die **aktuelle stabile Version**. Der bebilderte
-[Schnellstart](docs/anleitung.md#schnellstart-zendure-direkt-verbinden)
-und der [englische User Guide](docs/user-guide.md#quick-start-connect-zendure-directly)
-führen durch die neue Ersteinrichtung.
+Zur Einrichtung führen der bebilderte
+[Schnellstart](docs/anleitung.md#schnellstart-zendure-direkt-verbinden) und der
+[englische User Guide](docs/user-guide.md#quick-start-connect-zendure-directly).
 
 ## Das BSFAI-HEMS-Portal
 
-V5.1.0 ergänzt ein optionales, eigens gestaltetes Dashboard für Energieflüsse,
-Prognosen, Wirtschaftlichkeit, Steuerung und Zendure-Hardware-Topologie. Es
-bietet Verlaufsdiagramme und eine SoC-Füllstandsanzeige für Akkus. Aktiviere
-es in den Integrationseinstellungen, damit **BSFAI Portal** in der
-Home-Assistant-Seitenleiste erscheint. Das Portal verwendet vorhandene
-Home-Assistant-Entitäten und -Dienste und ist kein zweiter Hardware-Regler.
+Das **BSFAI Portal** vereint den aktuellen Energiefluss, Autarkieanzeigen für
+den Moment sowie Tag, Woche, Monat, Quartal und Jahr, den Systemzustand und die
+Zendure-Hardware-Topologie in einem Dashboard. Weitere Bereiche zeigen
+Prognosen, Wirtschaftlichkeit, Steuerung und interaktive Verlaufsdiagramme. Das
+Portal nutzt vorhandene Home-Assistant-Entitäten und -Dienste und ist kein
+zweiter Hardware-Regler.
 
-![Übersicht des Battery SmartFlow AI Portals V5.1.0](docs/images/v510_portal_overview.png)
+![BSFAI-Portal mit Energiefluss, sechs Autarkieanzeigen, Systemzustand und Hardware-Topologie](docs/images/portal_overview_autonomy.png)
 
 Mehr dazu in der [deutschen Portal-Anleitung](docs/anleitung.md#das-bsfai-portal)
 oder im [englischen User Guide](docs/user-guide.md#the-bsfai-portal).
@@ -1207,13 +1209,20 @@ Kombiniert Preis, PV, Prognose, Lernplanung und Lastdaten.
 
 ## Autarkie
 
-Autarkie-Fokus und Hauslastdeckung.
+Zeigt, welcher Anteil des Haushaltsverbrauchs ohne Netzbezug gedeckt wird.
+Direkt genutzter PV-Strom und Batterieentladung zählen als netzunabhängige
+Versorgung. Netzladung zählt als Netzverbrauch und wird innerhalb desselben
+Zeitraums mit der Entladung verrechnet. Die [Portal-Anleitung](docs/anleitung.md)
+erläutert die Berechnung.
 
 ## Wirtschaftlich
 
-Nutzt PV-Überschuss, entlädt nur zu wirtschaftlich passenden Preisen und erlaubt
-geplante Netzladung nur bei ausreichendem Vorteil eines noch nutzbaren späteren
-Preisfensters nach geschätzten Umwandlungsverlusten.
+Nutzt PV-Überschuss und entlädt erst, wenn die konfigurierte wirtschaftliche
+Preisschwelle erreicht ist. Hauslast oder Netzbezug allein lösen bei niedrigem
+Preis keine Entladung aus. Eine geplante Netzladung ist nur erlaubt, wenn ein
+nutzbares späteres Preisfenster nach geschätzten Umwandlungsverlusten und der
+eingestellten Gewinnmarge ausreichend Vorteil bietet. Mehr dazu in der
+[ausführlichen Erklärung](docs/anleitung.md).
 
 ## Manuell
 

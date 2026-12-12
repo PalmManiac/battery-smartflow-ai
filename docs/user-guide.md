@@ -223,7 +223,7 @@ and is offset against battery discharge within the same period. The daily value
 starts over at midnight. These gauges report energy use and do not affect
 regulation.
 
-![BSFAI Portal: energy overview, system health, and hardware topology](images/v510_portal_overview.png)
+![BSFAI Portal overview with energy flow, autonomy gauges, system health, and hardware topology; labels are in German](images/portal_overview_autonomy.png)
 
 ### Energy and forecast
 
@@ -1434,9 +1434,18 @@ Economic mode.
 
 ## 🔹 Economic mode
 
-Economic mode uses PV surplus, but discharges the battery only when the current
-price reaches the effective economic discharge threshold. At a low price, grid
-import alone does not trigger battery discharge.
+Economic mode uses PV surplus but applies a stricter price gate to grid charging
+and discharging than Automatic mode. Household load or grid import alone does
+not trigger discharge when prices are low.
+
+### Discharging
+
+BSFAI enables price-based discharge only when the current price reaches the
+configured economic discharge threshold. This preserves battery energy during
+low-price periods for a later period when using it is economically more
+appropriate.
+
+### Planned grid charging
 
 Planned grid charging starts only when a still-usable future price window clears
 the configured minimum advantage. The calculation considers the requested
@@ -1449,10 +1458,11 @@ Example: with a current charge price of 41.4 ct/kWh, a later price peak of
 48.8 ct/kWh and a 40% profit margin, the later price is not sufficient. The
 estimated losses leave no required economic advantage.
 
-If no usable future price window is available, optional grid charging remains
-blocked. PV-surplus charging, manual actions, emergency charging and protection
-logic are not blocked by this price gate. In a group, the same price decision is
-made first; the approved power is then distributed within group limits.
+If no usable future price window is available, or its expected advantage is too
+small, optional grid charging remains blocked. PV-surplus charging, manual
+actions, emergency charging and protection logic are not blocked by this price
+gate. In a group, the same price decision is made first; the approved power is
+then distributed across the systems within group limits.
 
 ---
 
