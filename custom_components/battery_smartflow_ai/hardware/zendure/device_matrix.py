@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
 
@@ -63,7 +63,11 @@ class ZenSDKHemsDefaults:
 
 @dataclass(frozen=True, slots=True)
 class ZenSDKComponentVersion:
-    """Firmware version reported for one component in a ZenSDK snapshot."""
+    """Component firmware/version entry reported with a ZenSDK snapshot.
+
+    This records the supplied version list and does not assert that a matching
+    battery pack is physically connected or installed.
+    """
 
     component: str
     version: str
@@ -81,7 +85,7 @@ class ZenSDKConfigSnapshot:
     firmware_version: str
     product_model: str
     chip: str
-    component_versions: tuple[ZenSDKComponentVersion, ...]
+    reported_component_versions: tuple[ZenSDKComponentVersion, ...]
     pv_port_count: int
     pv_port_max: int
     offgrid_port_count: int
@@ -448,7 +452,7 @@ _SF2400AC_ZENSDK_SNAPSHOT = ZenSDKConfigSnapshot(
     firmware_version="3.0.25",
     product_model="solarFlow2400AC",
     chip="esp32c3",
-    component_versions=(),
+    reported_component_versions=(),
     pv_port_count=0,
     pv_port_max=4,
     offgrid_port_count=1,
@@ -466,13 +470,14 @@ _SF2400PRO_ZENSDK_SNAPSHOT = ZenSDKConfigSnapshot(
     firmware_version="3.0.25",
     product_model="solarFlow2400Pro",
     chip="esp32c3",
-    component_versions=(
+    reported_component_versions=(
         ZenSDKComponentVersion("MASTER", "1.0.45"),
         ZenSDKComponentVersion("AC", "1.0.35"),
         ZenSDKComponentVersion("BMS_AB2000", "1.1.2"),
         ZenSDKComponentVersion("MPPT", "1.1.5"),
         ZenSDKComponentVersion("BMS_AB2400Pro", "1.1.3"),
         ZenSDKComponentVersion("BMS_AB3000L", "1.1.3"),
+        ZenSDKComponentVersion("ESP32", "3.0.25"),
     ),
     pv_port_count=4,
     pv_port_max=4,
@@ -483,6 +488,66 @@ _SF2400PRO_ZENSDK_SNAPSHOT = ZenSDKConfigSnapshot(
     min_output_w=50.0,
     rs485_present=True,
     rs485_protocol="TLV",
+    ethernet_present=False,
+    hems_defaults=_HEMS_DEFAULTS_FW_3_0_25,
+)
+
+_SF2400PRO_ZENSDK_SNAPSHOT_2 = replace(
+    _SF2400PRO_ZENSDK_SNAPSHOT,
+    reported_component_versions=(
+        ZenSDKComponentVersion("MASTER", "1.0.45"),
+        ZenSDKComponentVersion("AC", "1.0.35"),
+        ZenSDKComponentVersion("BMS_AB2000", "1.1.2"),
+        ZenSDKComponentVersion("MPPT", "1.1.5"),
+        ZenSDKComponentVersion("BMS_AB2400Pro", "1.1.3"),
+        ZenSDKComponentVersion("ESP32", "3.0.25"),
+    ),
+)
+
+_SF2400ACPLUS_ZENSDK_SNAPSHOT = ZenSDKConfigSnapshot(
+    firmware_version="3.0.25",
+    product_model="solarFlow2400AC+",
+    chip="esp32c3",
+    reported_component_versions=(
+        ZenSDKComponentVersion("MASTER", "1.0.45"),
+        ZenSDKComponentVersion("AC", "1.0.35"),
+        ZenSDKComponentVersion("BMS_AB2400Pro", "1.1.3"),
+        ZenSDKComponentVersion("BMS_AB3000L", "1.1.3"),
+        ZenSDKComponentVersion("ESP32", "3.0.25"),
+    ),
+    pv_port_count=0,
+    pv_port_max=4,
+    offgrid_port_count=1,
+    offgrid_port_max=2,
+    max_ac_charge_w=2400.0,
+    max_discharge_w=2400.0,
+    min_output_w=50.0,
+    rs485_present=True,
+    rs485_protocol="TLV",
+    ethernet_present=False,
+    hems_defaults=_HEMS_DEFAULTS_FW_3_0_25,
+)
+
+_SF800PRO_ZENSDK_SNAPSHOT = ZenSDKConfigSnapshot(
+    firmware_version="3.0.25",
+    product_model="solarFlow800Pro",
+    chip="esp32c3",
+    reported_component_versions=(
+        ZenSDKComponentVersion("MASTER", "2.0.21"),
+        ZenSDKComponentVersion("AC", "1.1.39"),
+        ZenSDKComponentVersion("BMS_AB2000", "1.1.2"),
+        ZenSDKComponentVersion("MPPT", "1.1.12"),
+        ZenSDKComponentVersion("ESP32", "3.0.25"),
+    ),
+    pv_port_count=4,
+    pv_port_max=4,
+    offgrid_port_count=1,
+    offgrid_port_max=2,
+    max_ac_charge_w=1000.0,
+    max_discharge_w=800.0,
+    min_output_w=30.0,
+    rs485_present=False,
+    rs485_protocol=None,
     ethernet_present=False,
     hems_defaults=_HEMS_DEFAULTS_FW_3_0_25,
 )
@@ -518,7 +583,10 @@ ZENDURE_DEVICE_MATRIX: Mapping[str, ZendureDeviceMatrixEntry] = MappingProxyType
                 "solarFlow2400Pro",
                 "SF2400Pro",
                 zensdk_verified=True,
-                zensdk_config_snapshots=(_SF2400PRO_ZENSDK_SNAPSHOT,),
+                zensdk_config_snapshots=(
+                    _SF2400PRO_ZENSDK_SNAPSHOT,
+                    _SF2400PRO_ZENSDK_SNAPSHOT_2,
+                ),
             ),
             _entry(
                 "SF2400AC+",
@@ -526,6 +594,7 @@ ZENDURE_DEVICE_MATRIX: Mapping[str, ZendureDeviceMatrixEntry] = MappingProxyType
                 "solarFlow2400AC+",
                 "SF2400AC+",
                 zensdk_verified=True,
+                zensdk_config_snapshots=(_SF2400ACPLUS_ZENSDK_SNAPSHOT,),
             ),
             _entry(
                 "SF1600AC",
@@ -557,6 +626,7 @@ ZENDURE_DEVICE_MATRIX: Mapping[str, ZendureDeviceMatrixEntry] = MappingProxyType
                 "SF800Pro",
                 product_ids=("R3mn8U",),
                 zensdk_verified=True,
+                zensdk_config_snapshots=(_SF800PRO_ZENSDK_SNAPSHOT,),
             ),
             _entry(
                 "SF800Pro2",
