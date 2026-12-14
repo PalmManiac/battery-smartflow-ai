@@ -448,6 +448,13 @@ _HEMS_DEFAULTS_FW_3_0_25 = ZenSDKHemsDefaults(
     discharge_limit_w=800.0,
 )
 
+_HEMS_DEFAULTS_FW_3_0_21 = ZenSDKHemsDefaults(
+    min_soc_pct=5.0,
+    max_soc_pct=100.0,
+    charge_limit_w=800.0,
+    discharge_limit_w=800.0,
+)
+
 _SF2400AC_ZENSDK_SNAPSHOT = ZenSDKConfigSnapshot(
     firmware_version="3.0.25",
     product_model="solarFlow2400AC",
@@ -552,6 +559,24 @@ _SF800PRO_ZENSDK_SNAPSHOT = ZenSDKConfigSnapshot(
     hems_defaults=_HEMS_DEFAULTS_FW_3_0_25,
 )
 
+_SF800PLUS_ZENSDK_SNAPSHOT = ZenSDKConfigSnapshot(
+    firmware_version="3.0.21",
+    product_model="solarFlow800Plus",
+    chip="esp32c3",
+    reported_component_versions=(),
+    pv_port_count=2,
+    pv_port_max=4,
+    offgrid_port_count=0,
+    offgrid_port_max=2,
+    max_ac_charge_w=1000.0,
+    max_discharge_w=800.0,
+    min_output_w=30.0,
+    rs485_present=False,
+    rs485_protocol=None,
+    ethernet_present=False,
+    hems_defaults=_HEMS_DEFAULTS_FW_3_0_21,
+)
+
 
 ZENDURE_DEVICE_MATRIX: Mapping[str, ZendureDeviceMatrixEntry] = MappingProxyType(
     {
@@ -618,6 +643,7 @@ ZENDURE_DEVICE_MATRIX: Mapping[str, ZendureDeviceMatrixEntry] = MappingProxyType
                 "solarFlow800Plus",
                 "SF800Plus",
                 zensdk_verified=True,
+                zensdk_config_snapshots=(_SF800PLUS_ZENSDK_SNAPSHOT,),
             ),
             _entry(
                 "SF800Pro",
