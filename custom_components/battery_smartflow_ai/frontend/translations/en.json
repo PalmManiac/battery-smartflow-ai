@@ -286,6 +286,7 @@
   "name": "Group name",
   "members": "Systems in group",
   "energy_scopes": "Sensor assignments",
+  "manage_energy_scopes": "Manage sensor assignments",
   "energy_scope_create": "Create sensor assignment",
   "energy_scope_edit_select": "Edit sensor assignment",
   "energy_scope_remove_select": "Remove sensor assignment",

@@ -211,6 +211,12 @@ class BatterySmartFlowDashboard extends HTMLElement {
         this._openOptionsFlow(groupAction.dataset.entryId, groupAction.dataset.groupAction);
         return;
       }
+      const manageEnergyScopes = nodeFor("[data-energy-scope-manage]");
+      if (manageEnergyScopes) {
+        this._optionsReturnFocus = manageEnergyScopes;
+        this._openOptionsFlow(manageEnergyScopes.dataset.entryId, "energy_scopes");
+        return;
+      }
       const optionsNext = nodeFor("[data-options-next]");
       if (optionsNext) {
         this._submitOptionsFlow(optionsNext.dataset.optionsNext);
@@ -627,6 +633,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       economics_efficiency_help: { de: "Wirtschaftliche Rückgewinnung seit Beginn der Erfassung: abgegebener Energiewert geteilt durch bewertete Ladeenergie. 100 % bedeutet ausgeglichene Werte; über 100 % bedeutet einen höheren erfassten Abgabewert. Das ist kein physikalischer Wirkungsgrad.", en: "Economic recovery since tracking began: value delivered divided by valued charging energy. 100% means equal recorded values; above 100% means higher recorded output value. This is not physical efficiency.", fr: "Récupération économique depuis le début du suivi : valeur fournie divisée par la valeur de l’énergie chargée. 100 % indique des valeurs égales ; au-delà, la valeur fournie est supérieure. Ce n’est pas le rendement physique.", nl: "Economisch herstel sinds het begin van de registratie: geleverde waarde gedeeld door de gewaardeerde laadenergie. 100% betekent gelijke geregistreerde waarden; boven 100% is de geleverde waarde hoger. Dit is geen fysiek rendement." },
       economics_planning: { de: "Ladeplanung", en: "Charge planning", fr: "Planification de charge", nl: "Laadplanning" },
       energy_scopes: { de: "Sensorzuordnungen", en: "Sensor assignments", fr: "Affectations de capteurs", nl: "Sensortoewijzingen" },
+      manage_energy_scopes: { de: "Sensorzuordnungen verwalten", en: "Manage sensor assignments", fr: "Gérer les affectations de capteurs", nl: "Sensortoewijzingen beheren" },
       electrical_topology: { de: "Elektrische Topologie", en: "Electrical topology", fr: "Topologie électrique", nl: "Elektrische topologie" },
       topology_circuits: { de: "1. Stromkreise", en: "1. Circuits", fr: "1. Circuits", nl: "1. Circuits" },
       topology_circuits_help: { de: "Lege die Stromkreise deiner Anlage an und ordne jedem die richtige Phase zu. Trage nur Grenzen ein, die du sicher kennst. Das ist noch keine Gerätesteuerung.", en: "Add the circuits in your installation and assign each one to its phase. Enter only limits you know. This does not control devices.", fr: "Ajoutez les circuits de votre installation et attribuez une phase à chacun. Ne saisissez que les limites connues. Cela ne commande pas les appareils.", nl: "Voeg de circuits van je installatie toe en wijs aan elk circuit een fase toe. Vul alleen bekende limieten in. Dit stuurt nog geen apparaten aan." },
@@ -1347,7 +1354,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const topologyDiagram = this._topologyDiagram(topology);
       const shadowAllocation = this._shadowAllocationCard(entry);
       const groupActions = `<div class="group-wizard-actions" role="group" aria-label="${this._escape(this._t("systems_groups"))}"><button class="apply" type="button" data-group-action="group_create" data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("group_create"))}</button><button class="apply" type="button" data-group-action="group_edit_select" data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("group_edit_select"))}</button><button class="apply" type="button" data-group-action="group_remove" data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("group_remove"))}</button></div>`;
-      return `<div class="group-summary-entry">${entry.system ? `<small>${this._escape(entry.system)}</small>` : ""}<div class="group-summary-grid">${groups}${ungrouped}${empty}</div>${shadowAllocation}${groupActions}<p class="muted group-config-hint">${this._escape(this._t("group_config_hint"))}</p><h3>${this._escape(this._t("energy_scopes"))}</h3><div class="group-summary-grid">${scopes}${scopeEmpty}</div><h3>${this._escape(this._t("electrical_topology"))}</h3>${topologyDiagram}</div>`;
+      return `<div class="group-summary-entry">${entry.system ? `<small>${this._escape(entry.system)}</small>` : ""}<div class="group-summary-grid">${groups}${ungrouped}${empty}</div>${shadowAllocation}${groupActions}<p class="muted group-config-hint">${this._escape(this._t("group_config_hint"))}</p><div class="section-head"><h3>${this._escape(this._t("energy_scopes"))}</h3><button class="apply" type="button" data-energy-scope-manage data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("manage_energy_scopes"))}</button></div><div class="group-summary-grid">${scopes}${scopeEmpty}</div><h3>${this._escape(this._t("electrical_topology"))}</h3>${topologyDiagram}</div>`;
     }).join("");
     return `<section class="section"><div class="section-head"><h2>${this._escape(this._t("battery_groups"))}</h2></div>${content}</section>`;
   }
