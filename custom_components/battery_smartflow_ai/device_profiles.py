@@ -599,7 +599,10 @@ SF2400ACPLUS_PROFILE = {
     "SUPPORTS_OFFGRID_SOCKET": True,
     "SUPPORTS_OFFGRID_INPUT": True,
     "OFFGRID_MAX_INTERNAL_SUPPLY_W": 2400.0,
-    "OFFGRID_LOAD_ACTIVE_W": 50.0,
+    # Field logs show that a ~32 W Off-Grid load can already suppress AC
+    # charging in the device firmware. Detect it below that observed level so
+    # diagnostics can report the active socket load accurately.
+    "OFFGRID_LOAD_ACTIVE_W": 25.0,
     "OFFGRID_LOAD_BLOCKS_AC_CHARGE": False,
     "OFFGRID_INPUT_AFFECTS_ENERGY_BALANCE": False,
 }
