@@ -286,6 +286,7 @@
   "name": "Nom du groupe",
   "members": "Systèmes du groupe",
   "energy_scopes": "Affectations de capteurs",
+  "manage_energy_scopes": "Gérer les affectations de capteurs",
   "energy_scope_create": "Créer une affectation de capteurs",
   "energy_scope_edit_select": "Modifier l’affectation de capteurs",
   "energy_scope_remove_select": "Supprimer l’affectation de capteurs",

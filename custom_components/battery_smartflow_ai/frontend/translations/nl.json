@@ -286,6 +286,7 @@
   "name": "Group name",
   "members": "Systems in group",
   "energy_scopes": "Sensortoewijzingen",
+  "manage_energy_scopes": "Sensortoewijzingen beheren",
   "energy_scope_create": "Sensortoewijzing maken",
   "energy_scope_edit_select": "Sensortoewijzing bewerken",
   "energy_scope_remove_select": "Sensortoewijzing verwijderen",

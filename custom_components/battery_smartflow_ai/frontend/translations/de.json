@@ -286,6 +286,7 @@
   "name": "Gruppenname",
   "members": "Systeme in der Gruppe",
   "energy_scopes": "Sensorzuordnungen",
+  "manage_energy_scopes": "Sensorzuordnungen verwalten",
   "energy_scope_create": "Sensorzuordnung anlegen",
   "energy_scope_edit_select": "Sensorzuordnung bearbeiten",
   "energy_scope_remove_select": "Sensorzuordnung entfernen",
