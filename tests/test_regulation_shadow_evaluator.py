@@ -47,7 +47,7 @@ class RegulationShadowEvaluatorTests(unittest.TestCase):
             if unchanged_commands:
                 sample["command_skip_reason"] = "unchanged_within_tolerance"
             if override_at_reversal and index == 5:
-                sample["manual_action"] = "discharge"
+                sample["strategy_force"] = True
             samples.append(sample)
         return samples
 
@@ -240,7 +240,7 @@ class RegulationShadowEvaluatorTests(unittest.TestCase):
             result["eligibility_exclusion_counts"]["discharge_protection"], 1
         )
 
-    def test_manual_reversal_is_counted_as_override_not_delayed(self) -> None:
+    def test_forced_reversal_is_counted_as_override_not_delayed(self) -> None:
         result = evaluate_training_session(
             {"samples": self._reversal_samples(override_at_reversal=True)}
         )["reversal_hysteresis"]
@@ -248,7 +248,31 @@ class RegulationShadowEvaluatorTests(unittest.TestCase):
         self.assertEqual(result["override_reversal_count"], 1)
         self.assertEqual(result["eligible_reversal_count"], 0)
         self.assertEqual(result["held_reversal_count"], 0)
-        self.assertEqual(result["eligibility_exclusion_counts"]["manual_action"], 1)
+        self.assertEqual(result["eligibility_exclusion_counts"]["forced_or_unknown_strategy"], 1)
+
+    def test_saved_manual_action_does_not_exclude_automatic_observations(self) -> None:
+        for mode in ("automatic", "summer"):
+            for action in (None, "charge", "discharge", "pv_surplus"):
+                with self.subTest(mode=mode, action=action):
+                    samples = self._samples()
+                    for sample in samples:
+                        sample.update(ai_mode=mode, manual_action=action)
+                    result = evaluate_training_session({"samples": samples})
+                    self.assertEqual(result["charge"]["sample_count"], 60)
+                    self.assertEqual(result["charge_context_counts"]["pv_regulation"], 60)
+                    reversals = self._reversal_samples(ai_mode=mode)
+                    for sample in reversals:
+                        sample["manual_action"] = action
+                    shadow = evaluate_training_session({"samples": reversals})["reversal_hysteresis"]
+                    self.assertEqual(shadow["eligible_reversal_count"], 1)
+
+    def test_actual_manual_charge_does_not_train_automatic_pv_control(self) -> None:
+        samples = self._samples()
+        for sample in samples:
+            sample.update(ai_mode="manual", manual_action="charge")
+        result = evaluate_training_session({"samples": samples})
+        self.assertEqual(result["charge"]["sample_count"], 0)
+        self.assertEqual(result["charge"]["rejected_context_count"], 60)
 
     def test_reversal_shadow_accepts_unchanged_active_commands(self) -> None:
         result = evaluate_training_session(

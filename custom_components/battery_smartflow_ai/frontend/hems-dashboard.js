@@ -598,6 +598,11 @@ class BatterySmartFlowDashboard extends HTMLElement {
       return language === "de" ? "Der Dialog konnte nicht geöffnet werden. Technische Meldung:" : "The dialog could not be opened. Technical message:";
     }
     const energyMappingLabels = {
+      training_exclusion_grid: { de: "Netzsensor", en: "Grid sensor", fr: "Capteur réseau", nl: "Netmetersensor" },
+      training_exclusion_error: { de: "Fehlender Regelabweichungswert", en: "Missing control error", fr: "Écart de régulation manquant", nl: "Ontbrekende regelafwijking" },
+      training_exclusion_command: { de: "Nicht auswertbarer Befehl", en: "Unusable command", fr: "Commande inexploitable", nl: "Onbruikbaar commando" },
+      training_exclusion_context: { de: "Regelungskontext", en: "Regulation context", fr: "Contexte de régulation", nl: "Regelcontext" },
+      training_exclusion_profile: { de: "Anderes Profil", en: "Different profile", fr: "Profil différent", nl: "Ander profiel" },
       control_enabled_status: { de: "Steuerung aktiviert", en: "Control enabled", fr: "Commande activée", nl: "Besturing ingeschakeld" },
       actively_controlled_status: { de: "Wird aktiv geregelt", en: "Actively controlled", fr: "Régulation active", nl: "Actief geregeld" },
       eligible_for_control_status: { de: "Steuerungsbereit", en: "Ready for control", fr: "Prêt pour la commande", nl: "Gereed voor besturing" },
@@ -2283,9 +2288,16 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const contextSummary = direction === "charge" && chargeContextCounts
       ? `<small>${this._escape(this._t("training_charge_context"))}: ${this._escape(formatCount(chargeContextCounts.pv_regulation || 0))} / ${this._escape(formatCount(chargeContextCounts.fixed_or_other || 0))}</small>`
       : "";
+    const exclusionSummary = [
+      ["training_exclusion_grid", result?.rejected_invalid_grid_count],
+      ["training_exclusion_error", result?.rejected_missing_error_count],
+      ["training_exclusion_command", result?.rejected_command_skip_count],
+      ["training_exclusion_context", result?.rejected_context_count],
+      ["training_exclusion_profile", result?.rejected_profile_mismatch_count],
+    ].map(([key, count]) => this._escape(this._t(key)) + ": " + this._escape(formatCount(count || 0))).join(" · ");
     const qualitySummary = validRatio === null
       ? ""
-      : `${contextSummary}<small>${this._escape(this._t("training_sample_coverage"))}: ${this._escape(formatCount(sampleCount))} / ${this._escape(formatCount(directionSampleCount))} (${this._escape(`${(validRatio * 100).toLocaleString(locale, { maximumFractionDigits: 1 })} %`)})</small><small>${this._escape(this._t("training_unchanged_commands"))}: ${this._escape(formatCount(result.unchanged_command_sample_count || 0))}</small><small>${this._escape(this._t("training_sample_exclusions"))}: ${this._escape(formatCount(result.rejected_invalid_grid_count || 0))} / ${this._escape(formatCount(result.rejected_missing_error_count || 0))} / ${this._escape(formatCount(result.rejected_command_skip_count || 0))} / ${this._escape(formatCount(result.rejected_context_count || 0))} / ${this._escape(formatCount(result.rejected_profile_mismatch_count || 0))}</small>${observedConfidence !== null && minimumConfidence !== null ? `<small>${this._escape(this._t("training_confidence_summary"))}: ${this._escape(`${(observedConfidence * 100).toLocaleString(locale, { maximumFractionDigits: 1 })} % / ${(minimumConfidence * 100).toLocaleString(locale, { maximumFractionDigits: 0 })} %`)}</small>` : ""}`;
+      : `${contextSummary}<small>${this._escape(this._t("training_sample_coverage"))}: ${this._escape(formatCount(sampleCount))} / ${this._escape(formatCount(directionSampleCount))} (${this._escape(`${(validRatio * 100).toLocaleString(locale, { maximumFractionDigits: 1 })} %`)})</small><small>${this._escape(this._t("training_unchanged_commands"))}: ${this._escape(formatCount(result.unchanged_command_sample_count || 0))}</small><small>${exclusionSummary}</small>${observedConfidence !== null && minimumConfidence !== null ? `<small>${this._escape(this._t("training_confidence_summary"))}: ${this._escape(`${(observedConfidence * 100).toLocaleString(locale, { maximumFractionDigits: 1 })} % / ${(minimumConfidence * 100).toLocaleString(locale, { maximumFractionDigits: 0 })} %`)}</small>` : ""}`;
     const responseLatency = Number.isFinite(Number(result?.command_to_effect_p95_seconds))
       ? `${Number(result.command_to_effect_p95_seconds).toLocaleString(locale, { maximumFractionDigits: 1 })} s`
       : "—";
