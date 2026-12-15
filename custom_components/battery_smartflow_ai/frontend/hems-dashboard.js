@@ -1652,7 +1652,12 @@ class BatterySmartFlowDashboard extends HTMLElement {
       }
       const flowUrl = `config/config_entries/options/flow/${flow.flow_id}`;
       let step;
-      if (["systems_groups", "group_create", "group_edit_select", "group_remove"].includes(stepId)) {
+      // These editors are intentionally absent from the Home Assistant options
+      // start menu. Open them through the dashboard form's portal dispatcher.
+      if ([
+        "systems_groups", "group_create", "group_edit_select", "group_remove",
+        "energy_scopes", "electrical_topology",
+      ].includes(stepId)) {
         await this._hass.callApi("POST", flowUrl, { next_step_id: "dashboard" });
         step = await this._hass.callApi("POST", flowUrl, { _portal_action: stepId });
       } else {

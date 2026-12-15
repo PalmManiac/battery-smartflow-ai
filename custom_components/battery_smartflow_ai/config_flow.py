@@ -3024,6 +3024,8 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     "group_create": self.async_step_group_create,
                     "group_edit_select": self.async_step_group_edit_select,
                     "group_remove": self.async_step_group_remove,
+                    "energy_scopes": self.async_step_energy_scopes,
+                    "electrical_topology": self.async_step_electrical_topology,
                 }
                 portal_step = user_input.get("_portal_action")
                 if portal_step not in portal_steps:
