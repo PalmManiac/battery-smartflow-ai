@@ -24,6 +24,7 @@ from .ai_status import map_ai_status
 from .surplus_loads import SurplusLoadPlanner, SurplusObservation, configured_surplus_loads, measured_rated_power
 from .cold_wakeup import cold_wakeup_50w_should_stop, cold_wakeup_evidence
 from .soc_plausibility import SocAccountingDecision, evaluate_soc_for_accounting
+from .phase_export_limit import apply_phase_export_limit
 from .const import (
     DOMAIN,
     UPDATE_INTERVAL,
@@ -68,6 +69,9 @@ from .const import (
     CONF_INSTALLED_PV_WP,
     CONF_EXPERT_MODE_ENABLED,
     CONF_FEED_IN_TARIFF,
+    CONF_PHASE_EXPORT_BUFFER_W,
+    CONF_PHASE_EXPORT_LIMIT_ENTITY,
+    CONF_PHASE_EXPORT_LIMIT_W,
     CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
     CONF_OFFGRID_POWER_ENTITY,
     CONF_OFFGRID_MODE_ENTITY,
@@ -119,6 +123,8 @@ from .const import (
     DEFAULT_INSTALLED_PV_WP,
     DEFAULT_EXPERT_MODE_ENABLED,
     DEFAULT_FEED_IN_TARIFF,
+    DEFAULT_PHASE_EXPORT_BUFFER_W,
+    DEFAULT_PHASE_EXPORT_LIMIT_W,
     DEFAULT_CELL_VOLTAGE_PROTECTION_ENABLED,
     DEFAULT_CELL_VOLTAGE_WARNING,
     DEFAULT_CELL_VOLTAGE_CUTOFF,
@@ -2069,7 +2075,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             entity_ids = (self.entities.grid_import, self.entities.grid_export)
         else:
             # Direct Shelly measurements are polled through their own timer.
-            return ()
+            entity_ids = ()
+        phase_limit_entity = self._phase_export_limit_entity()
+        if phase_limit_entity:
+            entity_ids = (*entity_ids, phase_limit_entity)
         return tuple(dict.fromkeys(str(entity_id) for entity_id in entity_ids if entity_id))
 
     def async_start_grid_event_refresh(self):
@@ -4859,7 +4868,40 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:
             return float(default)
 
+    def _phase_export_limit_entity(self) -> str | None:
+        entity_id = self.entry.options.get(
+            CONF_PHASE_EXPORT_LIMIT_ENTITY,
+            self.entry.data.get(CONF_PHASE_EXPORT_LIMIT_ENTITY),
+        )
+        return str(entity_id) if entity_id else None
+
+    def _phase_export_limit_value(self, key: str, default: float) -> float:
+        value = self.entry.options.get(key, self.entry.data.get(key, default))
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return float(default)
+
     def _get_grid(self) -> tuple[float | None, float | None]:
+        """Return (import_w, export_w), honouring the optional phase export limit."""
+
+        import_w, export_w = self._get_grid_unlimited()
+        entity_id = self._phase_export_limit_entity()
+        if not entity_id:
+            return import_w, export_w
+        return apply_phase_export_limit(
+            import_w,
+            export_w,
+            _to_float(self._state(entity_id), None),
+            self._phase_export_limit_value(
+                CONF_PHASE_EXPORT_LIMIT_W, DEFAULT_PHASE_EXPORT_LIMIT_W
+            ),
+            self._phase_export_limit_value(
+                CONF_PHASE_EXPORT_BUFFER_W, DEFAULT_PHASE_EXPORT_BUFFER_W
+            ),
+        )
+
+    def _get_grid_unlimited(self) -> tuple[float | None, float | None]:
         """
         Returns (import_w, export_w).
         import_w > 0 means importing from grid

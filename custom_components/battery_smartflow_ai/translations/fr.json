@@ -52,7 +52,10 @@
 		  "offgrid_power_entity": "Puissance hors réseau / prise îlot (optionnel)",
           "offgrid_mode_entity": "Mode hors réseau (optionnel)",
 		  "feed_in_tariff": "Rémunération de l’injection",
-          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)"
+          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit"
         },
         "data_description": {
           "device_profile": "Sélectionnez le profil adapté à votre système Zendure. Le profil contient des paramètres de régulation ajustés.",
@@ -81,7 +84,10 @@
 		  "offgrid_power_entity": "Capteur optionnel pour la puissance de la prise hors réseau / prise îlot Zendure. Les valeurs positives sont interprétées comme une charge active sur la prise îlot.",
           "offgrid_mode_entity": "Sélecteur Home Assistant facultatif pour le mode hors réseau Zendure. S’il est configuré, BSFAI ajoute une commande dédiée et transmet les choix manuels à ce sélecteur. Le mode n’est jamais modifié automatiquement.",
 		  "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
-          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe."
+          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
         }
       },
       "reconfigure_grid": {
@@ -186,7 +192,10 @@
           "grid_import_entity": "Import réseau (séparé)",
           "grid_export_entity": "Export réseau (séparé)",
           "feed_in_tariff": "Rémunération de l’injection",
-          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)"
+          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit"
         },
         "data_description": {
           "additional_battery_charge_entity": "Capteur de puissance optionnel en W. Une valeur positive bloque la décharge. Exemples : une seconde batterie en charge ou un chargeur de véhicule électrique qui ne doit pas être alimenté par la batterie domestique.",
@@ -203,7 +212,10 @@
           "grid_import_entity": "Capteur de puissance d’import réseau actuelle en watts.",
           "grid_export_entity": "Capteur de puissance d’export réseau actuelle en watts.",
           "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
-          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe."
+          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
         }
       },
       "legacy": {
@@ -236,7 +248,10 @@
 		  "offgrid_power_entity": "Puissance hors réseau / prise îlot (optionnel)",
           "offgrid_mode_entity": "Mode hors réseau (optionnel)",
 		  "feed_in_tariff": "Rémunération de l’injection",
-          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)"
+          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit"
         },
         "data_description": {
           "device_profile": "Sélectionnez le profil adapté à votre système Zendure. Les paramètres de régulation sont ajustés automatiquement.",
@@ -265,7 +280,10 @@
 		  "offgrid_power_entity": "Capteur optionnel pour la puissance de la prise hors réseau / prise îlot Zendure. Les valeurs positives sont interprétées comme une charge active sur la prise îlot.",
           "offgrid_mode_entity": "Sélecteur Home Assistant facultatif pour le mode hors réseau Zendure. S’il est configuré, BSFAI ajoute une commande dédiée et transmet les choix manuels à ce sélecteur. Le mode n’est jamais modifié automatiquement.",
 		  "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
-          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe."
+          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
         }
       }
     }

@@ -145,6 +145,11 @@ CONF_OFFGRID_MODE_ENTITY = "offgrid_mode_entity"
 
 CONF_FEED_IN_TARIFF = "feed_in_tariff"
 
+# Optional per-phase export limit (battery on a single phase)
+CONF_PHASE_EXPORT_LIMIT_ENTITY = "phase_export_limit_entity"
+CONF_PHASE_EXPORT_LIMIT_W = "phase_export_limit_w"
+CONF_PHASE_EXPORT_BUFFER_W = "phase_export_buffer_w"
+
 # --- Helper constants for dynamic GUI profile override entities ---
 PROFILE_OVERRIDE_PREFIX = "profile_override_"
 
@@ -197,6 +202,9 @@ DEFAULT_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS = 30
 DEFAULT_OFFGRID_LOAD_ACTIVE_W = 50.0
 
 DEFAULT_FEED_IN_TARIFF = 0.0
+
+DEFAULT_PHASE_EXPORT_LIMIT_W = 800.0
+DEFAULT_PHASE_EXPORT_BUFFER_W = 100.0
 
 # --------------------------------------------------
 # Device profiles (V1.5.x / V3.2.0 overrides)

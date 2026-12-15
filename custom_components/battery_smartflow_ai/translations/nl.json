@@ -52,7 +52,10 @@
 		  "offgrid_power_entity": "Off-grid vermogen / eilandstopcontact (optioneel)",
           "offgrid_mode_entity": "Off-grid modus (optioneel)",
 		  "feed_in_tariff": "Terugleververgoeding",
-          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)"
+          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit"
         },
         "data_description": {
           "device_profile": "Kies het passende apparaatprofiel voor je Zendure-systeem. Het profiel bevat afgestemde regelparameters.",
@@ -81,7 +84,10 @@
 		  "offgrid_power_entity": "Optionele sensor voor het vermogen van het Zendure off-grid / eilandstopcontact. Positieve waarden worden geïnterpreteerd als een actieve belasting op het eilandstopcontact.",
           "offgrid_mode_entity": "Optionele Home Assistant-select voor de Zendure off-gridmodus. Als deze is ingesteld, voegt BSFAI een aparte bediening toe en stuurt handmatige keuzes door naar deze select. De modus wordt nooit automatisch gewijzigd.",
 		  "feed_in_tariff": "Vergoeding per teruggeleverde kWh in dezelfde valuta-eenheid als de stroomprijzen. Deze dient als terugvalwaarde wanneer geen geldige dynamische terugleverprijs beschikbaar is.",
-          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding."
+          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
         }
       },
       "reconfigure_grid": {
@@ -186,7 +192,10 @@
           "grid_import_entity": "Netafname (split)",
           "grid_export_entity": "Netteruglevering (split)",
           "feed_in_tariff": "Terugleververgoeding",
-          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)"
+          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit"
         },
         "data_description": {
           "additional_battery_charge_entity": "Optionele vermogenssensor in W. Een positieve waarde blokkeert het ontladen door Battery SmartFlow AI. Voorbeelden: een ladende tweede batterij of een EV-lader die niet door de thuisbatterij gevoed mag worden.",
@@ -203,7 +212,10 @@
           "grid_import_entity": "Sensor met actuele netafname in watt.",
           "grid_export_entity": "Sensor met actuele netteruglevering in watt.",
           "feed_in_tariff": "Vergoeding per teruggeleverde kWh in dezelfde valuta-eenheid als de stroomprijzen. Deze dient als terugvalwaarde wanneer geen geldige dynamische terugleverprijs beschikbaar is.",
-          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding."
+          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
         }
       },
       "legacy": {
@@ -236,7 +248,10 @@
 		  "offgrid_power_entity": "Off-grid vermogen / eilandstopcontact (optioneel)",
           "offgrid_mode_entity": "Off-grid modus (optioneel)",
 		  "feed_in_tariff": "Terugleververgoeding",
-          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)"
+          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit"
         },
         "data_description": {
           "device_profile": "Kies het passende apparaatprofiel voor je Zendure-systeem. De regelparameters worden automatisch aangepast.",
@@ -265,7 +280,10 @@
 		  "offgrid_power_entity": "Optionele sensor voor het vermogen van het Zendure off-grid / eilandstopcontact. Positieve waarden worden geïnterpreteerd als een actieve belasting op het eilandstopcontact.",
           "offgrid_mode_entity": "Optionele Home Assistant-select voor de Zendure off-gridmodus. Als deze is ingesteld, voegt BSFAI een aparte bediening toe en stuurt handmatige keuzes door naar deze select. De modus wordt nooit automatisch gewijzigd.",
 		  "feed_in_tariff": "Vergoeding per teruggeleverde kWh in dezelfde valuta-eenheid als de stroomprijzen. Deze dient als terugvalwaarde wanneer geen geldige dynamische terugleverprijs beschikbaar is.",
-          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding."
+          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
         }
       }
     }

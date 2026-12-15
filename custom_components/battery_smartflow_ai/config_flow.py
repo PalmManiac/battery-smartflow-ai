@@ -36,6 +36,9 @@ from .const import (
     # V3.5.0
     CONF_EXPERT_MODE_ENABLED,
     CONF_FEED_IN_TARIFF,
+    CONF_PHASE_EXPORT_BUFFER_W,
+    CONF_PHASE_EXPORT_LIMIT_ENTITY,
+    CONF_PHASE_EXPORT_LIMIT_W,
     CONF_GRID_EXPORT_ENTITY,
     CONF_GRID_IMPORT_ENTITY,
     CONF_GRID_MODE,
@@ -86,6 +89,8 @@ from .const import (
     DEFAULT_DEVICE_PROFILE,
     DEFAULT_EXPERT_MODE_ENABLED,
     DEFAULT_FEED_IN_TARIFF,
+    DEFAULT_PHASE_EXPORT_BUFFER_W,
+    DEFAULT_PHASE_EXPORT_LIMIT_W,
     DEFAULT_FULL_CHARGE_MAINTENANCE_ENABLED,
     DEFAULT_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS,
     DEFAULT_INSTALLED_PV_WP,
@@ -211,11 +216,29 @@ def _requested_native_transport(user_input, identity) -> ZendureTransport:
         return ZendureTransport.CLOUD_MQTT
 
 
+def _normalize_phase_export_limit(data: dict[str, Any]) -> None:
+    """Normalize the optional per-phase export limit fields in place."""
+
+    data[CONF_PHASE_EXPORT_LIMIT_W] = max(
+        0.0,
+        _normalize_optional_float(
+            data.get(CONF_PHASE_EXPORT_LIMIT_W), DEFAULT_PHASE_EXPORT_LIMIT_W
+        ),
+    )
+    data[CONF_PHASE_EXPORT_BUFFER_W] = max(
+        0.0,
+        _normalize_optional_float(
+            data.get(CONF_PHASE_EXPORT_BUFFER_W), DEFAULT_PHASE_EXPORT_BUFFER_W
+        ),
+    )
+
+
 OPTIONAL_ENTITY_KEYS = (
     CONF_NATIVE_PV_ENTITY,
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_NOW_ENTITY,
     CONF_DYNAMIC_FEED_IN_PRICE_ENTITY,
+    CONF_PHASE_EXPORT_LIMIT_ENTITY,
     CONF_SOC_LIMIT_ENTITY,
     CONF_ADDITIONAL_BATTERY_CHARGE_ENTITY,
     CONF_ADDITIONAL_BATTERY_DISCHARGE_ENTITY,
@@ -838,6 +861,7 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._user_input.get(CONF_FEED_IN_TARIFF),
                 DEFAULT_FEED_IN_TARIFF,
             )
+            _normalize_phase_export_limit(self._user_input)
 
             if grid_mode != GRID_MODE_SINGLE:
                 self._user_input.pop(CONF_GRID_POWER_ENTITY, None)
@@ -984,6 +1008,7 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 cleaned.get(CONF_FEED_IN_TARIFF),
                 DEFAULT_FEED_IN_TARIFF,
             )
+            _normalize_phase_export_limit(cleaned)
 
             if not errors:
                 if getattr(self, "_native_reconfigure", False):
@@ -1163,6 +1188,32 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_DYNAMIC_FEED_IN_PRICE_ENTITY)
             ] = selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
+            )
+
+        phase_limit_val = _val(CONF_PHASE_EXPORT_LIMIT_ENTITY)
+        schema[
+            vol.Optional(CONF_PHASE_EXPORT_LIMIT_ENTITY, default=phase_limit_val)
+            if phase_limit_val
+            else vol.Optional(CONF_PHASE_EXPORT_LIMIT_ENTITY)
+        ] = selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="sensor")
+        )
+        for key, default in (
+            (CONF_PHASE_EXPORT_LIMIT_W, DEFAULT_PHASE_EXPORT_LIMIT_W),
+            (CONF_PHASE_EXPORT_BUFFER_W, DEFAULT_PHASE_EXPORT_BUFFER_W),
+        ):
+            schema[
+                vol.Optional(
+                    key, default=_normalize_optional_float(_val(key), default)
+                )
+            ] = selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=10000,
+                    step=10,
+                    mode=selector.NumberSelectorMode.BOX,
+                    unit_of_measurement="W",
+                )
             )
 
         selected_forecasts = _normalize_forecast_entries(
