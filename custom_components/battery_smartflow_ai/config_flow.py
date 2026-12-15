@@ -159,6 +159,7 @@ from .native_config_ui import (
     native_device_summary_line,
     resolve_app_token_input,
 )
+from .native_offline_bootstrap import cached_local_bootstrap
 from .native_device_setup import (
     SETUP_COMPLETE,
     reconcile_device_setups,
@@ -3078,9 +3079,24 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
 
                     return Response()
 
-                self._native_bootstrap = await ZendureCloudClient(
-                    post_json
-                ).async_discover(token)
+                try:
+                    self._native_bootstrap = await ZendureCloudClient(
+                        post_json
+                    ).async_discover(token)
+                except ZendureCloudError as error:
+                    if error.reason not in {"cannot_connect", "timeout"}:
+                        raise
+                    options = self.config_entry.options
+                    if token != options.get(CONF_NATIVE_ZENDURE_APP_TOKEN):
+                        raise
+                    setups = options.get(CONF_NATIVE_ZENDURE_DEVICE_SETUPS, {})
+                    records = setups.get("devices", {}) if isinstance(setups, Mapping) else {}
+                    self._native_bootstrap = cached_local_bootstrap(
+                        records, options.get(CONF_NATIVE_ZENDURE_SELECTED_DEVICE),
+                        frozenset(),
+                    )
+                    if self._native_bootstrap is None:
+                        raise
                 self._native_token = token
                 self._native_controller_candidate = None
                 self._native_setup_map = reconcile_device_setups(
