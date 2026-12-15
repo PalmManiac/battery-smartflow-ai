@@ -93,7 +93,7 @@ from .native_device_overview import (
     build_native_device_overview,
     with_control_state,
 )
-from .native_offline_bootstrap import cached_zensdk_bootstrap
+from .native_offline_bootstrap import cached_local_bootstrap
 from .native_source_fusion import NativeSourceFusion
 from .native_statistics import NativeEnergyAccumulator
 from .native_transport_metrics import NativeTransportMetrics
@@ -2075,15 +2075,23 @@ class NativeZendureRuntime:
         except ZendureCloudError as error:
             if error.reason not in {"cannot_connect", "timeout"}:
                 raise
-            bootstrap = cached_zensdk_bootstrap(
+            bootstrap = cached_local_bootstrap(
                 self._device_setups,
                 self._selected_device,
                 self._controlled_group_members,
             )
             if bootstrap is None:
                 raise
-            # Identity and LAN reachability must be proven before a cached
-            # account record may become an active control candidate.
+            # MQTT identities are verified by the local transport's fresh
+            # property and connection gates before any control is allowed.
+            if any(
+                record.get("setup_status") == "configured"
+                and record.get("transport") == ZendureTransport.LOCAL_MQTT.value
+                for record in self._device_setups.values()
+                if isinstance(record, Mapping)
+            ) and self._local_mqtt_credentials is None:
+                raise
+            # ZenSDK identities must be verified by a live LAN report.
             probe = await async_read_zensdk_reports(
                 bootstrap,
                 self._get_json,
@@ -2094,11 +2102,13 @@ class NativeZendureRuntime:
                 for message in probe.messages
                 if message.transport == "zensdk"
             }
-            required = self._controlled_group_members or frozenset(
-                {self._selected_device}
+            required = frozenset(
+                item.candidate.candidate_id for item in bootstrap.devices
+                if self._device_setups[item.candidate.candidate_id].get("transport")
+                == ZendureTransport.ZENSDK.value
             )
             if not required.issubset(confirmed):
-                raise error
+                raise
             return bootstrap, True
 
     async def _async_run(self) -> None:
@@ -2117,10 +2127,22 @@ class NativeZendureRuntime:
             device_transports = self._device_transport_preferences(
                 tuple(item.candidate.candidate_id for item in bootstrap.devices)
             )
-            use_cloud_mqtt = any(
+            # ACE devices configured for Local MQTT must not be proxied to
+            # Zendure Cloud while waiting for their first local report.
+            local_only = frozenset(
+                item.candidate.candidate_id for item in bootstrap.devices
+                if device_transports.get(item.candidate.candidate_id)
+                is ZendureTransport.LOCAL_MQTT
+                and (matrix := resolve_zendure_device(item.candidate.identity)) is not None
+                and matrix.profile_key == ACE1500_PROFILE_KEY
+            )
+            use_cloud_mqtt = not offline_bootstrap and any(
                 transport is not ZendureTransport.ZENSDK
-                for transport in device_transports.values()
-            ) or selected_transport is not ZendureTransport.ZENSDK
+                and device_id not in local_only
+                for device_id, transport in device_transports.items()
+            )
+            if not local_only and selected_transport is not ZendureTransport.ZENSDK:
+                use_cloud_mqtt = not offline_bootstrap
             self._normalizer = NativeSourceFusion(
                 bootstrap,
                 preferred_transport=selected_transport,
@@ -2154,7 +2176,13 @@ class NativeZendureRuntime:
                 and self._local_mqtt_credentials is not None
             ):
                 candidate = ZendureLocalMqttTransport(
-                    bootstrap, self._local_mqtt_credentials
+                    bootstrap, self._local_mqtt_credentials,
+                    enable_cloud_bridge=not offline_bootstrap,
+                    cloud_bridge_excluded_device_ids=frozenset(
+                        item.candidate.identity.device_id for item in bootstrap.devices
+                        if item.candidate.candidate_id in local_only
+                        and item.candidate.identity.device_id
+                    ),
                 )
                 if candidate.topics:
                     self._local_transport = candidate
