@@ -16,6 +16,15 @@ class PVMeasurement:
     source: str
     readings: tuple[dict[str, Any], ...]
 
+    @property
+    def partial_power_w(self) -> float | None:
+        """Return the known subtotal only when external measurements are incomplete."""
+        if self.source != "external_incomplete":
+            return None
+        values = [reading["power_w"] for reading in self.readings if reading["power_w"] is not None]
+        total = sum(values) if values else None
+        return total if total is not None and math.isfinite(total) else None
+
 
 def _finite_power(value: Any) -> float | None:
     try:
@@ -23,6 +32,17 @@ def _finite_power(value: Any) -> float | None:
     except (TypeError, ValueError, OverflowError):
         return None
     return power if math.isfinite(power) else None
+
+
+def normalize_pv_reading(raw: Any, unit: str | None) -> Any:
+    """Normalize power sensors to watts while preserving missing-state diagnostics."""
+    power = _finite_power(raw)
+    if power is None:
+        return raw
+    factors = {None: 1.0, "": 1.0, "W": 1.0, "kW": 1000.0, "MW": 1_000_000.0, "mW": 0.001}
+    if unit not in factors:
+        return "invalid_unit"
+    return power * factors[unit]
 
 
 def resolve_pv_measurement(

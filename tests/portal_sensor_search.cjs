@@ -35,6 +35,25 @@ dashboard._filterEntitySelect(select, "garage", picker);
 assert.deepEqual(values(), ["", "sensor.spot_price", "sensor.pv_garage"]);
 assert.equal(select.value, "sensor.spot_price");
 assert.equal(hint.hidden, true);
+
+dashboard._hass = {
+  locale: {language: "de"},
+  states: {
+    "sensor.roof": {state: "1.4", attributes: {unit_of_measurement: "kW"}},
+    "sensor.zero": {state: "0", attributes: {unit_of_measurement: "W"}},
+    "sensor.missing": {state: "unavailable", attributes: {}},
+  },
+};
+const partial = dashboard._pvScopeStatus([
+  {name: "Roof", power_entities: ["sensor.roof"]},
+  {name: "Parking <PV>", power_entities: ["sensor.missing"]},
+  {name: "Zero", power_entities: ["sensor.zero"]},
+]);
+assert.match(partial, /1\.400 W/);
+assert.match(partial, /Parking &lt;PV&gt;/);
+assert.match(partial, /teilweise verfügbar/);
+assert.equal(dashboard._pvScopeStatus([{name: "Zero", power_entities: ["sensor.zero"]}]), "");
+assert.match(dashboard._pvScopeStatus([{name: "Missing", power_entities: ["sensor.missing"]}]), /nicht verfügbar/);
 select.value = "sensor.pv_garage";
 dashboard._filterEntitySelect(select, "unbekannt", picker);
 assert.deepEqual(values(), ["", "sensor.pv_garage"]);
