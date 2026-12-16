@@ -40,6 +40,7 @@ from .const import (
     CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
     CONF_PHASE_EXPORT_LIMIT_ENTITY,
     CONF_PHASE_EXPORT_LIMIT_W,
+    CONF_PHASE_EXPORT_PV_ENTITIES,
     CONF_GRID_EXPORT_ENTITY,
     CONF_GRID_IMPORT_ENTITY,
     CONF_GRID_MODE,
@@ -240,6 +241,18 @@ def _normalize_phase_export_limit(data: dict[str, Any]) -> None:
             data.get(CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W),
             DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
         ),
+    )
+    raw_pv_entities = data.get(CONF_PHASE_EXPORT_PV_ENTITIES)
+    if isinstance(raw_pv_entities, str):
+        raw_pv_entities = [raw_pv_entities]
+    if not isinstance(raw_pv_entities, (list, tuple, set)):
+        raw_pv_entities = []
+    data[CONF_PHASE_EXPORT_PV_ENTITIES] = list(
+        dict.fromkeys(
+            str(entity_id).strip()
+            for entity_id in raw_pv_entities
+            if entity_id and str(entity_id).strip()
+        )
     )
 
 
@@ -1229,6 +1242,18 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     unit_of_measurement="W",
                 )
             )
+
+        phase_pv_val = _val(CONF_PHASE_EXPORT_PV_ENTITIES)
+        schema[
+            vol.Optional(
+                CONF_PHASE_EXPORT_PV_ENTITIES,
+                default=list(phase_pv_val)
+                if isinstance(phase_pv_val, (list, tuple))
+                else [],
+            )
+        ] = selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="sensor", multiple=True)
+        )
 
         selected_forecasts = _normalize_forecast_entries(
             _val(CONF_PV_FORECAST_CONFIG_ENTRIES)

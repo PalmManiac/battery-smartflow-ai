@@ -77,7 +77,8 @@
           "phase_export_limit_entity": "Battery phase power for export limit (optional)",
           "phase_export_limit_w": "Export limit on battery phase",
           "phase_export_buffer_w": "Safety buffer for phase export limit",
-          "phase_export_fallback_output_w": "Fallback output when phase sensor fails"
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails",
+          "phase_export_pv_entities": "Other PV power sensors on the battery phase (optional)"
         },
         "data_description": {
           "device_profile": "Select the matching device profile for your Zendure system. The profile contains tuned control parameters.",
@@ -110,7 +111,8 @@
           "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
           "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
-          "phase_export_fallback_output_w": "Fixed maximum output in W while the phase sensor has no valid value. No calculation is done in that case. Default 800 W."
+          "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid value. The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. Unavailable PV sensors count as 0 W."
         }
       },
       "reconfigure_grid": {
@@ -219,7 +221,8 @@
           "phase_export_limit_entity": "Battery phase power for export limit (optional)",
           "phase_export_limit_w": "Export limit on battery phase",
           "phase_export_buffer_w": "Safety buffer for phase export limit",
-          "phase_export_fallback_output_w": "Fallback output when phase sensor fails"
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails",
+          "phase_export_pv_entities": "Other PV power sensors on the battery phase (optional)"
         },
         "data_description": {
           "additional_battery_charge_entity": "Optional power sensor in W. When it reports positive power, Battery SmartFlow AI blocks discharging. Examples: a charging second battery or an EV charger that should not be supplied by the home battery.",
@@ -240,7 +243,8 @@
           "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
           "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
-          "phase_export_fallback_output_w": "Fixed maximum output in W while the phase sensor has no valid value. No calculation is done in that case. Default 800 W."
+          "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid value. The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. Unavailable PV sensors count as 0 W."
         }
       },
       "legacy": {
@@ -277,7 +281,8 @@
           "phase_export_limit_entity": "Battery phase power for export limit (optional)",
           "phase_export_limit_w": "Export limit on battery phase",
           "phase_export_buffer_w": "Safety buffer for phase export limit",
-          "phase_export_fallback_output_w": "Fallback output when phase sensor fails"
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails",
+          "phase_export_pv_entities": "Other PV power sensors on the battery phase (optional)"
         },
         "data_description": {
           "device_profile": "Select the matching device profile for your Zendure system. The control parameters are adjusted automatically.",
@@ -310,7 +315,8 @@
           "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
           "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
-          "phase_export_fallback_output_w": "Fixed maximum output in W while the phase sensor has no valid value. No calculation is done in that case. Default 800 W."
+          "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid value. The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. Unavailable PV sensors count as 0 W."
         }
       }
     }

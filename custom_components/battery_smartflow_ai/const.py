@@ -150,6 +150,7 @@ CONF_PHASE_EXPORT_LIMIT_ENTITY = "phase_export_limit_entity"
 CONF_PHASE_EXPORT_LIMIT_W = "phase_export_limit_w"
 CONF_PHASE_EXPORT_BUFFER_W = "phase_export_buffer_w"
 CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W = "phase_export_fallback_output_w"
+CONF_PHASE_EXPORT_PV_ENTITIES = "phase_export_pv_entities"
 
 # --- Helper constants for dynamic GUI profile override entities ---
 PROFILE_OVERRIDE_PREFIX = "profile_override_"

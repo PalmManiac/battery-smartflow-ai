@@ -72,6 +72,7 @@ from .const import (
     CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
     CONF_PHASE_EXPORT_LIMIT_ENTITY,
     CONF_PHASE_EXPORT_LIMIT_W,
+    CONF_PHASE_EXPORT_PV_ENTITIES,
     CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
     CONF_OFFGRID_POWER_ENTITY,
     CONF_OFFGRID_MODE_ENTITY,
@@ -265,7 +266,11 @@ from .regulation_power_controller import (
 )
 from .feedforward_shadow import evaluate_feedforward_shadow
 from .device_command import DeviceCommandBuilder
-from .phase_export_limit import compute_phase_export_cap_w
+from .phase_export_limit import (
+    PhaseExportCommandTracker,
+    build_phase_export_status,
+    compute_phase_export_cap_w,
+)
 from .command_execution_state import (
     confirmed_command_state_updates,
     confirmed_group_target_state_updates,
@@ -4924,26 +4929,80 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except (TypeError, ValueError):
             return float(default)
 
-    def _phase_export_cap_w(self) -> float | None:
-        """Return this cycle's output cap from the phase export limit, if set."""
+    def _phase_export_cap_w(
+        self,
+        measured_output_w: float | None = None,
+        requested_max_output_w: float | None = None,
+    ) -> float | None:
+        """Return this cycle's output cap from the phase export limit, if set.
+
+        Also records ``_last_phase_export_status`` for diagnostics.
+        """
 
         entity_id = self._phase_export_limit_entity()
         if not entity_id:
+            self._last_phase_export_status = build_phase_export_status(
+                entity_id=None,
+                phase_power_w=None,
+                limit_w=None,
+                buffer_w=None,
+                fallback_output_w=None,
+                cap_w=None,
+                requested_max_output_w=None,
+            )
             return None
-        return compute_phase_export_cap_w(
-            phase_power_w=_to_float(self._state(entity_id), None),
-            last_output_w=self._persist.get("last_set_output_w", 0.0),
-            limit_w=self._phase_export_limit_value(
-                CONF_PHASE_EXPORT_LIMIT_W, DEFAULT_PHASE_EXPORT_LIMIT_W
-            ),
-            buffer_w=self._phase_export_limit_value(
-                CONF_PHASE_EXPORT_BUFFER_W, DEFAULT_PHASE_EXPORT_BUFFER_W
-            ),
-            fallback_output_w=self._phase_export_limit_value(
-                CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
-                DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
-            ),
+        tracker = getattr(self, "_phase_export_command_tracker", None)
+        if tracker is None:
+            tracker = self._phase_export_command_tracker = PhaseExportCommandTracker()
+        last_output_w = self._persist.get("last_set_output_w", 0.0)
+        # Device telemetry lags the phase meter: use it only once the
+        # command has settled.
+        if not tracker.observe(last_output_w or 0.0):
+            measured_output_w = None
+        phase_power_w = _to_float(self._state(entity_id), None)
+        limit_w = self._phase_export_limit_value(
+            CONF_PHASE_EXPORT_LIMIT_W, DEFAULT_PHASE_EXPORT_LIMIT_W
         )
+        buffer_w = self._phase_export_limit_value(
+            CONF_PHASE_EXPORT_BUFFER_W, DEFAULT_PHASE_EXPORT_BUFFER_W
+        )
+        fallback_output_w = self._phase_export_limit_value(
+            CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+            DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+        )
+        raw_pv_entities = self.entry.options.get(
+            CONF_PHASE_EXPORT_PV_ENTITIES,
+            self.entry.data.get(CONF_PHASE_EXPORT_PV_ENTITIES),
+        )
+        phase_pv_power_w = None
+        if isinstance(raw_pv_entities, (list, tuple)) and raw_pv_entities:
+            # Unavailable PV sensors (inverter offline) count as 0 W.
+            phase_pv_power_w = sum(
+                max(0.0, _to_float(self._state(str(pv_entity_id)), 0.0) or 0.0)
+                for pv_entity_id in raw_pv_entities
+                if pv_entity_id
+            )
+        cap_w = compute_phase_export_cap_w(
+            phase_power_w=phase_power_w,
+            last_output_w=last_output_w,
+            limit_w=limit_w,
+            buffer_w=buffer_w,
+            fallback_output_w=fallback_output_w,
+            measured_output_w=measured_output_w,
+            phase_pv_power_w=phase_pv_power_w,
+        )
+        self._last_phase_export_status = build_phase_export_status(
+            entity_id=entity_id,
+            phase_power_w=phase_power_w,
+            limit_w=limit_w,
+            buffer_w=buffer_w,
+            fallback_output_w=fallback_output_w,
+            cap_w=cap_w,
+            requested_max_output_w=requested_max_output_w,
+            measured_output_used=measured_output_w is not None,
+            phase_pv_power_w=phase_pv_power_w,
+        )
+        return cap_w
 
     def _get_grid(self) -> tuple[float | None, float | None]:
         """
@@ -9983,7 +10042,23 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
             # Optional per-phase export limit: a hard cap on the output
             # command in every operating mode. Measurements stay untouched.
-            phase_export_cap_w = self._phase_export_cap_w()
+            # Measured output is only comparable to the command for a single
+            # device; a group ceiling covers several devices.
+            phase_cap_ac_output = (
+                native_state.ac_output_power_w
+                if native_state is not None and group_max_output_w is None
+                else None
+            )
+            phase_export_cap_w = self._phase_export_cap_w(
+                measured_output_w=(
+                    float(phase_cap_ac_output.value)
+                    if phase_cap_ac_output is not None
+                    and phase_cap_ac_output.valid
+                    and phase_cap_ac_output.value is not None
+                    else None
+                ),
+                requested_max_output_w=float(regulation_max_output_w),
+            )
             if phase_export_cap_w is not None:
                 regulation_max_output_w = min(
                     float(regulation_max_output_w),
@@ -12376,6 +12451,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             details["group_control_diagnostics"] = getattr(
                 self, "_last_group_control_diagnostics", {}
+            )
+            details["phase_export_limit"] = getattr(
+                self, "_last_phase_export_status", {}
             )
             details["shadow_allocation_status"] = details[
                 "shadow_allocation"
