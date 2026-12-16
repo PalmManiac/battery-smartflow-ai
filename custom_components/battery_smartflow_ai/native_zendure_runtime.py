@@ -1067,6 +1067,19 @@ class NativeZendureRuntime:
                     "available": bool(item.online),
                     "configured": setup_status == "configured",
                     "supported": bool(capabilities),
+                    "supports_native_pv_passthrough": bool(
+                        capabilities is not None
+                        and capabilities.supports_pv_house_load_passthrough
+                    ),
+                    "native_pv_at_soc_floor": bool(
+                        capabilities is not None
+                        and matrix.profile.as_legacy_mapping().get(
+                            "PV_HOUSELOAD_PASSTHROUGH_LOW_SOC", False
+                        )
+                        and matrix.profile.as_legacy_mapping().get(
+                            "PV_HOUSELOAD_PASSTHROUGH_USE_NATIVE_PV", False
+                        )
+                    ),
                     "hems_blocked": item.control_state
                     is DeviceControlState.HEMS_BLOCKED,
                     "protected": bool(
