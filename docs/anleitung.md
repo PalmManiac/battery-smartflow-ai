@@ -1566,11 +1566,16 @@ Tagesdurchschnitt liegen muss, damit er als Peak gilt.
 Formel:
 
 ```text
-Peak-Schwelle = max(
-  Durchschnittspreis × (1 + Peakpreis-Aufschlag / 100),
-  Durchschnittspreis + 0,03 €
+Peak-Schwelle = Durchschnittspreis + max(
+  abs(Durchschnittspreis) × Peakpreis-Aufschlag / 100,
+  (Höchstpreis − Mindestpreis) × 0,10
 )
 ```
+
+Die Preise stammen aus der für die Berechnung verwendeten Preisreihe. Der
+Mindestabstand beträgt 10 % der beobachteten Preisspanne. Bei einem Durchschnitt
+von 0,28 €/kWh, Preisen von 0,23 bis 0,35 €/kWh und 10 % Aufschlag ergibt sich
+beispielsweise eine Peak-Schwelle von 0,308 €/kWh.
 
 Standardwert:
 
