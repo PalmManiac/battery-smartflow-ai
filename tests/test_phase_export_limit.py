@@ -44,10 +44,27 @@ class PhaseExportCapTests(unittest.TestCase):
     def test_cap_never_negative(self):
         self.assertEqual(cap(-2000.0, 500.0), 0.0)
 
-    def test_invalid_phase_reading_falls_back_to_allowed_export(self):
-        self.assertEqual(cap(None, 2000.0), 600.0)
-        self.assertEqual(cap(float("nan"), 2000.0), 600.0)
-        self.assertEqual(cap("unavailable", 2000.0), 600.0)
+    def test_invalid_phase_reading_uses_fixed_fallback_output(self):
+        for reading in (None, float("nan"), "unavailable"):
+            self.assertEqual(
+                compute_phase_export_cap_w(
+                    phase_power_w=reading,
+                    last_output_w=2000.0,
+                    limit_w=800.0,
+                    buffer_w=200.0,
+                ),
+                800.0,
+            )
+        self.assertEqual(
+            compute_phase_export_cap_w(
+                phase_power_w=None,
+                last_output_w=2000.0,
+                limit_w=800.0,
+                buffer_w=200.0,
+                fallback_output_w=500.0,
+            ),
+            500.0,
+        )
 
     def test_converges_to_allowed_export(self):
         # Simple plant: phase power = house load on phase - output.

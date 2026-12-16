@@ -69,6 +69,7 @@ from .const import (
     CONF_EXPERT_MODE_ENABLED,
     CONF_FEED_IN_TARIFF,
     CONF_PHASE_EXPORT_BUFFER_W,
+    CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
     CONF_PHASE_EXPORT_LIMIT_ENTITY,
     CONF_PHASE_EXPORT_LIMIT_W,
     CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
@@ -123,6 +124,7 @@ from .const import (
     DEFAULT_EXPERT_MODE_ENABLED,
     DEFAULT_FEED_IN_TARIFF,
     DEFAULT_PHASE_EXPORT_BUFFER_W,
+    DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
     DEFAULT_PHASE_EXPORT_LIMIT_W,
     DEFAULT_CELL_VOLTAGE_PROTECTION_ENABLED,
     DEFAULT_CELL_VOLTAGE_WARNING,
@@ -4896,6 +4898,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ),
             buffer_w=self._phase_export_limit_value(
                 CONF_PHASE_EXPORT_BUFFER_W, DEFAULT_PHASE_EXPORT_BUFFER_W
+            ),
+            fallback_output_w=self._phase_export_limit_value(
+                CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+                DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
             ),
         )
 

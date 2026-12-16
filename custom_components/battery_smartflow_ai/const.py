@@ -149,6 +149,7 @@ CONF_FEED_IN_TARIFF = "feed_in_tariff"
 CONF_PHASE_EXPORT_LIMIT_ENTITY = "phase_export_limit_entity"
 CONF_PHASE_EXPORT_LIMIT_W = "phase_export_limit_w"
 CONF_PHASE_EXPORT_BUFFER_W = "phase_export_buffer_w"
+CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W = "phase_export_fallback_output_w"
 
 # --- Helper constants for dynamic GUI profile override entities ---
 PROFILE_OVERRIDE_PREFIX = "profile_override_"
@@ -205,6 +206,7 @@ DEFAULT_FEED_IN_TARIFF = 0.0
 
 DEFAULT_PHASE_EXPORT_LIMIT_W = 800.0
 DEFAULT_PHASE_EXPORT_BUFFER_W = 100.0
+DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W = 800.0
 
 # --------------------------------------------------
 # Device profiles (V1.5.x / V3.2.0 overrides)

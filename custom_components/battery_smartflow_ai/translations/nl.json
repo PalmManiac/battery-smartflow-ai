@@ -55,7 +55,8 @@
           "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
           "phase_export_limit_entity": "Battery phase power for export limit (optional)",
           "phase_export_limit_w": "Export limit on battery phase",
-          "phase_export_buffer_w": "Safety buffer for phase export limit"
+          "phase_export_buffer_w": "Safety buffer for phase export limit",
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails"
         },
         "data_description": {
           "device_profile": "Kies het passende apparaatprofiel voor je Zendure-systeem. Het profiel bevat afgestemde regelparameters.",
@@ -87,7 +88,8 @@
           "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
           "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
-          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer."
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
+          "phase_export_fallback_output_w": "Fixed maximum output in W while the phase sensor has no valid value. No calculation is done in that case. Default 800 W."
         }
       },
       "reconfigure_grid": {
@@ -195,7 +197,8 @@
           "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
           "phase_export_limit_entity": "Battery phase power for export limit (optional)",
           "phase_export_limit_w": "Export limit on battery phase",
-          "phase_export_buffer_w": "Safety buffer for phase export limit"
+          "phase_export_buffer_w": "Safety buffer for phase export limit",
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails"
         },
         "data_description": {
           "additional_battery_charge_entity": "Optionele vermogenssensor in W. Een positieve waarde blokkeert het ontladen door Battery SmartFlow AI. Voorbeelden: een ladende tweede batterij of een EV-lader die niet door de thuisbatterij gevoed mag worden.",
@@ -215,7 +218,8 @@
           "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
           "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
-          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer."
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
+          "phase_export_fallback_output_w": "Fixed maximum output in W while the phase sensor has no valid value. No calculation is done in that case. Default 800 W."
         }
       },
       "legacy": {
@@ -251,7 +255,8 @@
           "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
           "phase_export_limit_entity": "Battery phase power for export limit (optional)",
           "phase_export_limit_w": "Export limit on battery phase",
-          "phase_export_buffer_w": "Safety buffer for phase export limit"
+          "phase_export_buffer_w": "Safety buffer for phase export limit",
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails"
         },
         "data_description": {
           "device_profile": "Kies het passende apparaatprofiel voor je Zendure-systeem. De regelparameters worden automatisch aangepast.",
@@ -283,7 +288,8 @@
           "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
           "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
-          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer."
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
+          "phase_export_fallback_output_w": "Fixed maximum output in W while the phase sensor has no valid value. No calculation is done in that case. Default 800 W."
         }
       }
     }

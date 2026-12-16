@@ -48,13 +48,14 @@ def compute_phase_export_cap_w(
     last_output_w: Any,
     limit_w: Any,
     buffer_w: Any = 0.0,
+    fallback_output_w: Any = 800.0,
 ) -> float | None:
     """Return the maximum output limit for this cycle, or ``None`` if disabled.
 
     ``phase_power_w`` is the signed power of the battery phase
-    (positive = import, negative = export). An invalid phase reading falls back
-    to the conservative cap ``allowed_export``: even with no load on the
-    battery phase the export then cannot exceed the limit.
+    (positive = import, negative = export). If the phase reading is invalid,
+    no calculation is done and the output is capped to the user-defined
+    ``fallback_output_w`` (default 800 W).
     """
 
     allowed = allowed_phase_export_w(limit_w, buffer_w)
@@ -62,7 +63,8 @@ def compute_phase_export_cap_w(
         return None
     phase = _finite(phase_power_w)
     if phase is None:
-        return allowed
+        fallback = _finite(fallback_output_w)
+        return max(0.0, fallback if fallback is not None else 800.0)
     last_output = max(0.0, _finite(last_output_w) or 0.0)
     # phase < 0 is export; headroom = allowed - export = allowed + phase.
     return max(0.0, last_output + allowed + phase)

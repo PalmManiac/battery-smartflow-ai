@@ -37,6 +37,7 @@ from .const import (
     CONF_EXPERT_MODE_ENABLED,
     CONF_FEED_IN_TARIFF,
     CONF_PHASE_EXPORT_BUFFER_W,
+    CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
     CONF_PHASE_EXPORT_LIMIT_ENTITY,
     CONF_PHASE_EXPORT_LIMIT_W,
     CONF_GRID_EXPORT_ENTITY,
@@ -90,6 +91,7 @@ from .const import (
     DEFAULT_EXPERT_MODE_ENABLED,
     DEFAULT_FEED_IN_TARIFF,
     DEFAULT_PHASE_EXPORT_BUFFER_W,
+    DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
     DEFAULT_PHASE_EXPORT_LIMIT_W,
     DEFAULT_FULL_CHARGE_MAINTENANCE_ENABLED,
     DEFAULT_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS,
@@ -229,6 +231,13 @@ def _normalize_phase_export_limit(data: dict[str, Any]) -> None:
         0.0,
         _normalize_optional_float(
             data.get(CONF_PHASE_EXPORT_BUFFER_W), DEFAULT_PHASE_EXPORT_BUFFER_W
+        ),
+    )
+    data[CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W] = max(
+        0.0,
+        _normalize_optional_float(
+            data.get(CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W),
+            DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
         ),
     )
 
@@ -1201,6 +1210,10 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         for key, default in (
             (CONF_PHASE_EXPORT_LIMIT_W, DEFAULT_PHASE_EXPORT_LIMIT_W),
             (CONF_PHASE_EXPORT_BUFFER_W, DEFAULT_PHASE_EXPORT_BUFFER_W),
+            (
+                CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+                DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+            ),
         ):
             schema[
                 vol.Optional(
