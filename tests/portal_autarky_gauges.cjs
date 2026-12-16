@@ -26,5 +26,5 @@ assert.match(markup, /stroke-dasharray:239\.0 239"/);
 assert.match(markup, /gauge-unavailable/);
 assert.match(source, /\.autarky-gauge-fill\{transition:stroke-dasharray \.7s ease-in-out\}/);
 assert.match(source, /\.autarky-gauge-track,\.autarky-gauge-fill\{stroke-width:24\}/);
-assert.match(source, /\.autarky-gauge>strong\{font-size:clamp\(26px,2\.5vw,36px\);font-weight:650;top:67%\}/);
+assert.match(source, /\.autarky-gauge>strong\{font-size:clamp\(24px,2\.25vw,32px\);font-weight:650;top:67%\}/);
 assert.match(source, /prefers-reduced-motion:reduce\)\{\.autarky-gauge-fill\{transition:none\}/);
