@@ -108,6 +108,15 @@ class FallbackWithPhasePvTest(unittest.TestCase):
         for pv in (None, float("nan"), -50.0):
             self.assertEqual(self._cap(pv), 800.0)
 
+    def test_invalid_pv_sensor_stops_output_in_fallback(self):
+        kwargs = dict(last_output_w=2000.0, limit_w=800.0, buffer_w=200.0,
+                      phase_pv_power_w=0.0, phase_pv_valid=False)
+        self.assertEqual(compute_phase_export_cap_w(phase_power_w=None, **kwargs), 0.0)
+        # With a valid phase reading the PV sensors do not matter.
+        self.assertEqual(
+            compute_phase_export_cap_w(phase_power_w=-100.0, **kwargs), 2500.0
+        )
+
     def test_pv_is_ignored_while_phase_sensor_is_valid(self):
         self.assertEqual(self._cap(300.0, phase=-100.0), 2500.0)
 

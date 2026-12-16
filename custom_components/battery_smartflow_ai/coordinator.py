@@ -5003,12 +5003,22 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         pv_entities = config.get("pv_entities") or ()
         phase_pv_power_w = None
+        phase_pv_valid = True
         if pv_entities:
-            # Unavailable PV sensors (inverter offline) count as 0 W.
-            phase_pv_power_w = sum(
-                max(0.0, _to_float(self._state(str(pv_entity_id)), 0.0) or 0.0)
+            pv_values = [
+                _to_float(self._state(str(pv_entity_id)), None)
                 for pv_entity_id in pv_entities
                 if pv_entity_id
+            ]
+            # A PV sensor without a valid value makes the fallback unsafe:
+            # the output is then capped to 0 W while the phase sensor fails.
+            phase_pv_valid = all(
+                value is not None and math.isfinite(value) for value in pv_values
+            )
+            phase_pv_power_w = sum(
+                max(0.0, value)
+                for value in pv_values
+                if value is not None and math.isfinite(value)
             )
         return evaluate_phase_export_limit(
             config,
@@ -5018,6 +5028,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             last_output_w=last_output_w,
             measured_output_w=measured_output_w,
             phase_pv_power_w=phase_pv_power_w,
+            phase_pv_valid=phase_pv_valid,
             requested_max_output_w=requested_max_output_w,
         )
 

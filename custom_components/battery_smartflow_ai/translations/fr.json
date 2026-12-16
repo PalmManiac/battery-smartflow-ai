@@ -91,7 +91,7 @@
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
           "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
           "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid value. The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
-          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. Unavailable PV sensors count as 0 W."
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. If one of these PV sensors has no valid value either, the output is limited to 0 W."
         }
       },
       "reconfigure_grid": {
@@ -223,7 +223,7 @@
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
           "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
           "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid value. The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
-          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. Unavailable PV sensors count as 0 W."
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. If one of these PV sensors has no valid value either, the output is limited to 0 W."
         }
       },
       "legacy": {
@@ -295,7 +295,7 @@
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
           "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
           "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid value. The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
-          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. Unavailable PV sensors count as 0 W."
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. If one of these PV sensors has no valid value either, the output is limited to 0 W."
         }
       }
     }

@@ -59,6 +59,7 @@ def compute_phase_export_cap_w(
     fallback_output_w: Any = 800.0,
     measured_output_w: Any = None,
     phase_pv_power_w: Any = None,
+    phase_pv_valid: bool = True,
 ) -> float | None:
     """Return the maximum output limit for this cycle, or ``None`` if disabled.
 
@@ -68,7 +69,9 @@ def compute_phase_export_cap_w(
     ``fallback_output_w`` (default 800 W) minus ``phase_pv_power_w``, the
     summed power of other PV sources on the same phase (if configured). A
     fixed output alone cannot keep the export limit while other PV exports
-    on that phase.
+    on that phase. If one of those PV sensors has no valid value either
+    (``phase_pv_valid`` is False), the export cannot be bounded and the
+    output is capped to 0 W.
 
     ``measured_output_w`` is the optional measured output of the device or
     group. If given, the lower of commanded and measured output is the base,
@@ -84,6 +87,8 @@ def compute_phase_export_cap_w(
         return None
     phase = _finite(phase_power_w)
     if phase is None:
+        if not phase_pv_valid:
+            return 0.0
         fallback = _finite(fallback_output_w)
         other_pv = max(0.0, _finite(phase_pv_power_w) or 0.0)
         return max(0.0, (fallback if fallback is not None else 800.0) - other_pv)
@@ -145,6 +150,7 @@ def build_phase_export_status(
     measured_output_used: bool = False,
     phase_pv_power_w: Any = None,
     phase: str | None = None,
+    phase_pv_valid: bool = True,
 ) -> dict[str, Any]:
     """Return a diagnostics record for sensors, the portal and debug exports."""
 
@@ -166,6 +172,7 @@ def build_phase_export_status(
         "buffer_w": _finite(buffer_w),
         "fallback_output_w": _finite(fallback_output_w),
         "phase_pv_power_w": _finite(phase_pv_power_w),
+        "phase_pv_valid": bool(phase_pv_valid),
         "phase_power_w": power,
         "phase_export_w": None if power is None else max(0.0, -power),
         "cap_w": None if cap_w is None else round(float(cap_w), 1),
@@ -335,6 +342,7 @@ def evaluate_phase_export_limit(
     last_output_w: Any,
     measured_output_w: Any = None,
     phase_pv_power_w: Any = None,
+    phase_pv_valid: bool = True,
     requested_max_output_w: Any = None,
 ) -> tuple[float | None, dict[str, Any]]:
     """Return ``(cap_w, status)`` for one configured phase limit record."""
@@ -347,6 +355,7 @@ def evaluate_phase_export_limit(
         fallback_output_w=config.get("fallback_output_w"),
         measured_output_w=measured_output_w,
         phase_pv_power_w=phase_pv_power_w,
+        phase_pv_valid=phase_pv_valid,
     )
     status = build_phase_export_status(
         entity_id=config.get("power_entity"),
@@ -359,6 +368,7 @@ def evaluate_phase_export_limit(
         measured_output_used=_finite(measured_output_w) is not None,
         phase_pv_power_w=phase_pv_power_w,
         phase=config.get("phase"),
+        phase_pv_valid=phase_pv_valid,
     )
     return cap_w, status
 
