@@ -30,6 +30,22 @@ DEFAULT_LIMIT_W = 800.0
 DEFAULT_BUFFER_W = 100.0
 DEFAULT_FALLBACK_OUTPUT_W = 800.0
 PHASE_EXPORT_CIRCUIT_PREFIX = "__phase_export_limit_"
+# A phase reading older than this is treated like a missing one. Meters
+# report every few seconds; two minutes tolerates slow cloud meters while
+# still catching a frozen sensor.
+PHASE_SENSOR_MAX_AGE_S = 120.0
+
+
+def phase_reading_is_stale(age_s: Any, max_age_s: Any = PHASE_SENSOR_MAX_AGE_S) -> bool:
+    """Return True if a phase reading is too old to be trusted.
+
+    An unknown age (``None``) is not stale: the reading is then judged by its
+    value alone.
+    """
+
+    age = _finite(age_s)
+    limit = _finite(max_age_s)
+    return age is not None and limit is not None and limit > 0 and age > limit
 
 
 def _finite(value: Any) -> float | None:
@@ -344,8 +360,18 @@ def evaluate_phase_export_limit(
     phase_pv_power_w: Any = None,
     phase_pv_valid: bool = True,
     requested_max_output_w: Any = None,
+    phase_power_age_s: Any = None,
 ) -> tuple[float | None, dict[str, Any]]:
-    """Return ``(cap_w, status)`` for one configured phase limit record."""
+    """Return ``(cap_w, status)`` for one configured phase limit record.
+
+    A stale phase reading (``phase_power_age_s`` above
+    ``PHASE_SENSOR_MAX_AGE_S``) is handled like a missing one: the frozen
+    value must not be used to calculate headroom.
+    """
+
+    stale = phase_reading_is_stale(phase_power_age_s)
+    if stale:
+        phase_power_w = None
 
     cap_w = compute_phase_export_cap_w(
         phase_power_w=phase_power_w,
@@ -370,6 +396,9 @@ def evaluate_phase_export_limit(
         phase=config.get("phase"),
         phase_pv_valid=phase_pv_valid,
     )
+    status["phase_sensor_stale"] = stale
+    age = _finite(phase_power_age_s)
+    status["phase_power_age_s"] = None if age is None else round(age, 1)
     return cap_w, status
 
 

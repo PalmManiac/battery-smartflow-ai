@@ -17,6 +17,7 @@ from custom_components.battery_smartflow_ai.phase_export_limit import (  # noqa:
     device_phases,
     evaluate_phase_export_limit,
     normalize_phase_export_limits,
+    phase_reading_is_stale,
     resolve_phase_pv_power,
     select_phase_limits_for_device,
     topology_with_phase_export_caps,
@@ -136,6 +137,37 @@ class PhasePvPowerTest(unittest.TestCase):
             resolve_phase_pv_power([200.0, None], sun_below_horizon=True),
             (200.0, True),
         )
+
+
+class StaleReadingTest(unittest.TestCase):
+    CONFIG = {"phase": "l2", "power_entity": "sensor.l2", "limit_w": 800,
+              "buffer_w": 200, "fallback_output_w": 500}
+
+    def test_age_threshold(self):
+        self.assertFalse(phase_reading_is_stale(None))
+        self.assertFalse(phase_reading_is_stale(30.0))
+        self.assertFalse(phase_reading_is_stale(120.0))
+        self.assertTrue(phase_reading_is_stale(120.1))
+        self.assertFalse(phase_reading_is_stale(float("nan")))
+
+    def test_fresh_reading_is_used(self):
+        cap_w, status = evaluate_phase_export_limit(
+            self.CONFIG, phase_power_w=-100.0, last_output_w=1000.0,
+            phase_power_age_s=5.0,
+        )
+        self.assertEqual(cap_w, 1500.0)
+        self.assertFalse(status["phase_sensor_stale"])
+        self.assertEqual(status["phase_power_age_s"], 5.0)
+
+    def test_stale_reading_falls_back(self):
+        cap_w, status = evaluate_phase_export_limit(
+            self.CONFIG, phase_power_w=-100.0, last_output_w=1000.0,
+            phase_power_age_s=600.0, requested_max_output_w=2400.0,
+        )
+        self.assertEqual(cap_w, 500.0)
+        self.assertEqual(status["state"], "fallback")
+        self.assertTrue(status["phase_sensor_stale"])
+        self.assertIsNone(status["phase_power_w"])
 
 
 class MeasuredOutputTest(unittest.TestCase):

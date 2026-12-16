@@ -5016,11 +5016,26 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ],
                 sun_below_horizon=self._state("sun.sun") == "below_horizon",
             )
+        phase_state = self.hass.states.get(str(config.get("power_entity")))
+        phase_power_age_s = None
+        if phase_state is not None:
+            reported = getattr(phase_state, "last_reported", None) or getattr(
+                phase_state, "last_updated", None
+            )
+            if reported is not None:
+                phase_power_age_s = max(
+                    0.0,
+                    (
+                        dt_util.as_utc(self._clock.utc_now())
+                        - dt_util.as_utc(reported)
+                    ).total_seconds(),
+                )
         return evaluate_phase_export_limit(
             config,
             phase_power_w=_to_float(
-                self._state(str(config.get("power_entity"))), None
+                phase_state.state if phase_state is not None else None, None
             ),
+            phase_power_age_s=phase_power_age_s,
             last_output_w=last_output_w,
             measured_output_w=measured_output_w,
             phase_pv_power_w=phase_pv_power_w,
