@@ -24,7 +24,6 @@ from .ai_status import map_ai_status
 from .surplus_loads import SurplusLoadPlanner, SurplusObservation, configured_surplus_loads, measured_rated_power
 from .cold_wakeup import cold_wakeup_50w_should_stop, cold_wakeup_evidence
 from .soc_plausibility import SocAccountingDecision, evaluate_soc_for_accounting
-from .phase_export_limit import apply_phase_export_limit
 from .const import (
     DOMAIN,
     UPDATE_INTERVAL,
@@ -261,6 +260,7 @@ from .regulation_power_controller import (
 )
 from .feedforward_shadow import evaluate_feedforward_shadow
 from .device_command import DeviceCommandBuilder
+from .phase_export_limit import compute_phase_export_cap_w
 from .command_execution_state import (
     confirmed_command_state_updates,
     confirmed_group_target_state_updates,
@@ -4882,32 +4882,24 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except (TypeError, ValueError):
             return float(default)
 
-    def _get_grid(self) -> tuple[float | None, float | None]:
-        """Return (import_w, export_w) for control, honouring the phase export limit."""
-
-        return self._apply_phase_export_limit(*self._get_grid_unlimited())
-
-    def _apply_phase_export_limit(
-        self, import_w: float | None, export_w: float | None
-    ) -> tuple[float | None, float | None]:
-        """Shift a measured grid reading so control respects the phase limit."""
+    def _phase_export_cap_w(self) -> float | None:
+        """Return this cycle's output cap from the phase export limit, if set."""
 
         entity_id = self._phase_export_limit_entity()
         if not entity_id:
-            return import_w, export_w
-        return apply_phase_export_limit(
-            import_w,
-            export_w,
-            _to_float(self._state(entity_id), None),
-            self._phase_export_limit_value(
+            return None
+        return compute_phase_export_cap_w(
+            phase_power_w=_to_float(self._state(entity_id), None),
+            last_output_w=self._persist.get("last_set_output_w", 0.0),
+            limit_w=self._phase_export_limit_value(
                 CONF_PHASE_EXPORT_LIMIT_W, DEFAULT_PHASE_EXPORT_LIMIT_W
             ),
-            self._phase_export_limit_value(
+            buffer_w=self._phase_export_limit_value(
                 CONF_PHASE_EXPORT_BUFFER_W, DEFAULT_PHASE_EXPORT_BUFFER_W
             ),
         )
 
-    def _get_grid_unlimited(self) -> tuple[float | None, float | None]:
+    def _get_grid(self) -> tuple[float | None, float | None]:
         """
         Returns (import_w, export_w).
         import_w > 0 means importing from grid
@@ -7818,15 +7810,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             grid_acquisition_started = (
                 self._clock.monotonic() if timing_enabled else None
             )
-            # Measured grid values stay untouched for house load, accounting
-            # and displayed sensors. Only the control path sees the optional
-            # per-phase export limit.
-            grid_import_measured_raw, grid_export_measured_raw = (
-                self._get_grid_unlimited()
-            )
-            grid_import_raw, grid_export_raw = self._apply_phase_export_limit(
-                grid_import_measured_raw, grid_export_measured_raw
-            )
+            grid_import_raw, grid_export_raw = self._get_grid()
             if grid_acquisition_started is not None:
                 if self.entities.grid_mode in GRID_MODE_DIRECT_SHELLY:
                     grid_acquisition_seconds = self._shelly_last_read_duration_s
@@ -7850,10 +7834,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 and grid_export_raw is not None
             )
             grid_power_w = (
-                float(grid_import_measured_raw) - float(grid_export_measured_raw)
+                float(grid_import_raw) - float(grid_export_raw)
                 if grid_sensor_valid
-                and grid_import_measured_raw is not None
-                and grid_export_measured_raw is not None
                 else None
             )
             grid_sensor_gap_seconds = self._grid_sensor_gap_grace.observe(
@@ -7862,8 +7844,6 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             grid_import = float(grid_import_raw or 0.0)
             grid_export = float(grid_export_raw or 0.0)
-            grid_import_real = float(grid_import_measured_raw or 0.0)
-            grid_export_real = float(grid_export_measured_raw or 0.0)
                 
             grid_history_state = self._grid_history.update(
                 grid_import_w=float(grid_import or 0.0),
@@ -7976,7 +7956,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 battery_power_source = "home_assistant_entity"
 
             pv_attributable_export_w = compute_pv_attributable_export_w(
-                grid_export_w=float(grid_export_real or 0.0),
+                grid_export_w=float(grid_export or 0.0),
                 battery_discharge_w=float(battery_discharge_w),
                 previous_discharge_w=float(
                     self._persist.get("prev_discharge_w", 0.0)
@@ -8062,23 +8042,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 - float(grid_export)
                 - float(house_load_battery_charge_w)
             )
-            # Real house load from measured grid values. ``house_load`` above
-            # is derived from the control view and keeps the regulator's
-            # behaviour unchanged when the phase export limit is active.
-            house_load_real = max(
-                0.0,
-                float(grid_import_real)
-                + float(pv_w)
-                + float(house_load_battery_discharge_w)
-                - float(grid_export_real)
-                - float(house_load_battery_charge_w)
-            )
 
             # V4.1.0 learned charge-window planning:
             # Data collection and diagnostics only. No decision impact yet.
             self._update_learned_load_history(
                 now=now,
-                house_load_w=float(house_load_real),
+                house_load_w=float(house_load),
             )
 
             learned_samples = self._get_learned_load_samples()
@@ -9277,8 +9246,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
 
             current_charge_pricing = classify_charge_pricing(
-                grid_import_w=float(grid_import_real or 0.0),
-                grid_export_w=float(grid_export_real or 0.0),
+                grid_import_w=float(grid_import or 0.0),
+                grid_export_w=float(grid_export or 0.0),
                 decision_charge_w=float(decision.charge_w or 0.0),
                 decision_ac_mode=str(decision.ac_mode),
                 price_now=pricing_price_now,
@@ -9307,7 +9276,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # remains an export flow, while its battery-attributable subset is
             # tracked separately for later benefit calculations.
             battery_to_grid_w = min(
-                float(battery_discharge_w), float(grid_export_real)
+                float(battery_discharge_w), float(grid_export)
             )
             battery_to_home_w = max(
                 0.0, float(battery_discharge_w) - battery_to_grid_w
@@ -9347,8 +9316,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # split. Unlike economic accounting, unknown price data must
                 # not make grid energy look like PV-origin energy.
                 autarky_charge_pricing = classify_charge_pricing(
-                    grid_import_w=float(grid_import_real or 0.0),
-                    grid_export_w=float(grid_export_real or 0.0),
+                    grid_import_w=float(grid_import or 0.0),
+                    grid_export_w=float(grid_export or 0.0),
                     decision_charge_w=float(decision.charge_w or 0.0),
                     decision_ac_mode=str(decision.ac_mode),
                     price_now=(
@@ -9367,18 +9336,18 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     total_charge_w=float(house_load_battery_charge_w),
                     measured_charge_w=float(house_load_battery_charge_w),
                     pricing=autarky_charge_pricing,
-                    grid_import_w=float(grid_import_real),
-                    grid_export_w=float(grid_export_real),
+                    grid_import_w=float(grid_import),
+                    grid_export_w=float(grid_export),
                 )
             )
             (
                 autarky_direct_pv_to_home_w,
                 autarky_battery_to_home_w,
             ) = household_source_power(
-                house_load_w=float(house_load_real),
+                house_load_w=float(house_load),
                 pv_w=float(pv_w),
-                grid_import_w=float(grid_import_real),
-                grid_export_w=float(grid_export_real),
+                grid_import_w=float(grid_import),
+                grid_export_w=float(grid_export),
                 battery_charge_w=float(house_load_battery_charge_w),
                 battery_discharge_w=float(house_load_battery_discharge_w),
                 grid_charge_w=autarky_grid_charge_w,
@@ -9394,7 +9363,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         or house_load_battery_power_source == "native_multi_system"
                     )
                 ),
-                house_load_w=float(house_load_real),
+                house_load_w=float(house_load),
                 direct_pv_to_home_w=autarky_direct_pv_to_home_w,
                 battery_to_home_w=autarky_battery_to_home_w,
                 grid_charge_w=autarky_grid_charge_w,
@@ -9444,7 +9413,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         and measured_charge_pricing.active
                         else 0.0
                     ),
-                    grid_export_w=float(grid_export_real),
+                    grid_export_w=float(grid_export),
                     battery_to_home_w=battery_to_home_w,
                     battery_to_grid_w=battery_to_grid_w,
                     native_pv_to_home_w=native_pv_to_home_w,
@@ -9961,9 +9930,22 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     regulation_max_output_w,
                     selected_output_limit_w,
                 )
+            # Optional per-phase export limit: a hard cap on the output
+            # command in every operating mode. Measurements stay untouched.
+            phase_export_cap_w = self._phase_export_cap_w()
+            if phase_export_cap_w is not None:
+                regulation_max_output_w = min(
+                    float(regulation_max_output_w),
+                    float(phase_export_cap_w),
+                )
             
             strategy_intent.metadata.update(
                 {
+                    "phase_export_cap_w": (
+                        None
+                        if phase_export_cap_w is None
+                        else round(float(phase_export_cap_w), 1)
+                    ),
                     # The technical layer must not keep a stale PV INPUT hold
                     # after the source-aware strategic latch has released.
                     "pv_charge_latched": bool(pv_charge_latched),
@@ -11225,8 +11207,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "native_pv_w": native_pv_w,
                 "native_pv_configured": native_pv_configured,
                 "native_pv_sensor_valid": native_pv_sensor_valid,
-                "deficit": float(grid_import_real),
-                "surplus": float(grid_export_real),
+                "deficit": float(grid_import),
+                "surplus": float(grid_export),
                 "grid_power_w": grid_power_w,
                 "grid_phase_a_power_w": self._shelly_phase_power_w["a"],
                 "grid_phase_b_power_w": self._shelly_phase_power_w["b"],
@@ -11235,7 +11217,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "grid_sensor_valid": bool(grid_sensor_valid),
                 "soc_limits_valid": bool(soc_limits_valid),
                 "power_limits_valid": bool(power_limits_valid),
-                "house_load": int(round(house_load_real, 0)),
+                "house_load": int(round(house_load, 0)),
                 "house_load_battery_charge_w": round(
                     house_load_battery_charge_w, 1
                 ),

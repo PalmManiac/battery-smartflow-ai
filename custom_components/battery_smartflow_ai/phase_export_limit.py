@@ -1,63 +1,68 @@
-"""Optional per-phase export limit for the grid reading.
+"""Optional per-phase export limit enforced as a discharge cap.
 
 Some installations connect the battery inverter to a single phase. A
-saldierender (net-metering) meter only sees the sum of all phases, so the
-controller happily discharges until the *total* grid power reaches zero.
-On the battery phase this can mean a large export while the other phases
-import, which may violate a per-phase feed-in limit (e.g. 800 W for
-plug-in systems).
+net-metering meter only sees the sum of all phases, so with heavy loads on
+the other phases the battery phase may export far more than allowed (e.g.
+800 W for plug-in systems) while the total grid power is still around 0 W.
 
-The limit is applied by shifting the grid reading that the controller sees:
+All measurements (grid import/export, PV surplus, house load) stay real. The
+limit is enforced only on the device command: the output limit is capped to
 
-    effective = min(total, phase + limit - buffer)
+    cap = last_output + (allowed_export - measured_phase_export)
 
-As long as the battery phase exports less than ``limit - buffer`` the total
-reading wins and nothing changes (maximum self-consumption). Once the phase
-would export more, the phase term becomes the smaller one and the controller
-regulates it to ``-(limit - buffer)`` W on that phase instead of 0 W total.
+with ``allowed_export = limit - buffer``. Applied every cycle this converges
+like an integral controller: as long as the battery phase exports less than
+``allowed_export`` the cap stays above the requested output and nothing
+changes; above that, the output is reduced by the excess. Because the cap is
+applied as the last step before the command, it holds in every operating
+mode (automatic, manual, planned, constant discharge).
 """
 
 from __future__ import annotations
 
 import math
+from typing import Any
 
 
-def apply_phase_export_limit(
-    import_w: float | None,
-    export_w: float | None,
-    phase_power_w: float | None,
-    limit_w: float,
-    buffer_w: float = 0.0,
-) -> tuple[float | None, float | None]:
-    """Return the (import_w, export_w) pair limited to the phase export.
+def _finite(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def allowed_phase_export_w(limit_w: Any, buffer_w: Any = 0.0) -> float | None:
+    """Return ``limit - buffer`` (>= 0) or ``None`` when the limit is disabled."""
+
+    limit = _finite(limit_w)
+    if limit is None or limit <= 0.0:
+        return None
+    buffer = max(0.0, _finite(buffer_w) or 0.0)
+    return max(0.0, limit - buffer)
+
+
+def compute_phase_export_cap_w(
+    *,
+    phase_power_w: Any,
+    last_output_w: Any,
+    limit_w: Any,
+    buffer_w: Any = 0.0,
+) -> float | None:
+    """Return the maximum output limit for this cycle, or ``None`` if disabled.
 
     ``phase_power_w`` is the signed power of the battery phase
-    (positive = import, negative = export). ``limit_w`` <= 0 disables the
-    limit. An invalid phase reading returns ``(None, None)`` so the regular
-    grid-sensor grace handling applies instead of silently dropping the limit.
+    (positive = import, negative = export). An invalid phase reading falls back
+    to the conservative cap ``allowed_export``: even with no load on the
+    battery phase the export then cannot exceed the limit.
     """
 
-    if import_w is None or export_w is None:
-        return import_w, export_w
-    try:
-        limit = float(limit_w)
-        buffer = max(0.0, float(buffer_w or 0.0))
-    except (TypeError, ValueError):
-        return import_w, export_w
-    if not math.isfinite(limit) or limit <= 0.0:
-        return import_w, export_w
-    if phase_power_w is None:
-        return None, None
-    try:
-        phase = float(phase_power_w)
-    except (TypeError, ValueError):
-        return None, None
-    if not math.isfinite(phase):
-        return None, None
-
-    total = float(import_w) - float(export_w)
-    allowed_phase_export = max(0.0, limit - buffer)
-    effective = min(total, phase + allowed_phase_export)
-    if effective >= 0.0:
-        return effective, 0.0
-    return 0.0, -effective
+    allowed = allowed_phase_export_w(limit_w, buffer_w)
+    if allowed is None:
+        return None
+    phase = _finite(phase_power_w)
+    if phase is None:
+        return allowed
+    last_output = max(0.0, _finite(last_output_w) or 0.0)
+    # phase < 0 is export; headroom = allowed - export = allowed + phase.
+    return max(0.0, last_output + allowed + phase)

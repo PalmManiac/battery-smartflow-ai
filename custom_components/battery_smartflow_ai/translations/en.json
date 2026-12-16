@@ -106,9 +106,9 @@
           "offgrid_mode_entity": "Optional fallback Home Assistant select for the Zendure off-grid / island socket mode. BSFAI uses its guarded native ZenSDK control when available; otherwise, manual choices can be forwarded to this entity. Automation never changes the mode automatically.",
           "feed_in_tariff": "Compensation per exported kWh in the same currency unit as the electricity prices. Used as a fallback when no valid dynamic feed-in price is available.",
           "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff.",
-          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
-          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer."
         }
       },
       "reconfigure_grid": {
@@ -234,9 +234,9 @@
           "grid_export_entity": "Sensor with current grid export power in watts.",
           "feed_in_tariff": "Compensation per exported kWh in the same currency unit as the electricity prices. Used as a fallback when no valid dynamic feed-in price is available.",
           "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff.",
-          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
-          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer."
         }
       },
       "legacy": {
@@ -302,9 +302,9 @@
           "offgrid_mode_entity": "Optional fallback Home Assistant select for the Zendure off-grid / island socket mode. BSFAI uses its guarded native ZenSDK control when available; otherwise, manual choices can be forwarded to this entity. Automation never changes the mode automatically.",
           "feed_in_tariff": "Compensation per exported kWh in the same currency unit as the electricity prices. Used as a fallback when no valid dynamic feed-in price is available.",
           "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff.",
-          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
-          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer."
         }
       }
     }

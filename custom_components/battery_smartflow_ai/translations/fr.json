@@ -85,9 +85,9 @@
           "offgrid_mode_entity": "Sélecteur Home Assistant facultatif pour le mode hors réseau Zendure. S’il est configuré, BSFAI ajoute une commande dédiée et transmet les choix manuels à ce sélecteur. Le mode n’est jamais modifié automatiquement.",
 		  "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
           "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
-          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
-          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer."
         }
       },
       "reconfigure_grid": {
@@ -213,9 +213,9 @@
           "grid_export_entity": "Capteur de puissance d’export réseau actuelle en watts.",
           "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
           "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
-          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
-          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer."
         }
       },
       "legacy": {
@@ -281,9 +281,9 @@
           "offgrid_mode_entity": "Sélecteur Home Assistant facultatif pour le mode hors réseau Zendure. S’il est configuré, BSFAI ajoute une commande dédiée et transmet les choix manuels à ce sélecteur. Le mode n’est jamais modifié automatiquement.",
 		  "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
           "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
-          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the controller regulates min(total grid power, phase power + limit - buffer), so the battery never exports more than the limit on that phase while still covering the house load as far as possible.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
           "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
-          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb control overshoot. The phase is regulated to limit minus buffer."
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer."
         }
       }
     }
