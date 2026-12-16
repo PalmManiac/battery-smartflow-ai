@@ -9944,6 +9944,13 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     float(regulation_max_output_w),
                     float(phase_export_cap_w),
                 )
+                if group_max_output_w is not None:
+                    # The regulation controller uses the group ceiling
+                    # instead of max_output_w, so cap it as well.
+                    group_max_output_w = min(
+                        float(group_max_output_w),
+                        float(phase_export_cap_w),
+                    )
             
             strategy_intent.metadata.update(
                 {
