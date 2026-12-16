@@ -53,3 +53,4 @@ def test_portal_navigation_uses_valid_home_assistant_flow_routes():
     if int(version.lstrip("v").split(".")[0]) < 18:
         pytest.skip("Node.js 18 or newer is required for the frontend navigation test")
     subprocess.run([node, str(ROOT / "tests" / "portal_dialog_navigation.cjs")], check=True)
+    subprocess.run([node, str(ROOT / "tests" / "portal_sensor_search.cjs")], check=True)
