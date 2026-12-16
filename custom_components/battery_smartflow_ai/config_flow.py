@@ -125,6 +125,7 @@ from .device_profiles import (
     remove_deprecated_profile_overrides,
 )
 from .electrical_topology import normalize_electrical_topology, save_electrical_topology
+from .phase_export_limit import LIMITED_PHASES, normalize_phase_export_limits
 from .energy_scopes import (
     GRID_MODE_NONE as ENERGY_GRID_MODE_NONE,
 )
@@ -1995,7 +1996,11 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             }
             return self.async_show_menu(
                 step_id="energy_scope_pv_sources",
-                menu_options=["energy_scope_pv_add", "energy_scope_save"],
+                menu_options=[
+                    "energy_scope_pv_add",
+                    "energy_scope_phase_limit",
+                    "energy_scope_save",
+                ],
             )
         return self.async_show_form(
             step_id="energy_scope_create",
@@ -2005,9 +2010,15 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
     async def async_step_energy_scope_pv_sources(self, user_input=None):
         """Collect and map each PV source and its forecast provider."""
 
-        menu_options = ["energy_scope_pv_add", "energy_scope_save"]
+        menu_options = [
+            "energy_scope_pv_add",
+            "energy_scope_phase_limit",
+            "energy_scope_save",
+        ]
         if self._draft_energy_scope.get("pv_sources"):
             menu_options.append("energy_scope_pv_remove_select")
+        if self._draft_energy_scope.get("phase_export_limits"):
+            menu_options.append("energy_scope_phase_limit_remove_select")
         if self._active_energy_scope_id in self._energy_scope_config()["scopes"]:
             menu_options.insert(0, "energy_scope_edit")
         return self.async_show_menu(
@@ -2158,6 +2169,119 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     vol.Required("source_id"): selector.SelectSelector(
                         selector.SelectSelectorConfig(
                             options=choices,
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_energy_scope_phase_limit(self, user_input=None):
+        """Add or replace the optional export limit of one physical phase."""
+
+        errors = {}
+        limits = list(self._draft_energy_scope.get("phase_export_limits", []))
+        if user_input is not None:
+            record = {
+                "phase": user_input["phase"],
+                "power_entity": user_input.get("phase_power_entity") or "",
+                "limit_w": user_input.get("phase_export_limit_w"),
+                "buffer_w": user_input.get("phase_export_buffer_w"),
+                "fallback_output_w": user_input.get(
+                    "phase_export_fallback_output_w"
+                ),
+                "pv_entities": user_input.get("phase_export_pv_entities", []),
+            }
+            candidates = [
+                limit for limit in limits if limit.get("phase") != record["phase"]
+            ] + [record]
+            try:
+                candidates = normalize_phase_export_limits(candidates)
+            except (TypeError, ValueError) as err:
+                code = str(err)
+                errors["base"] = code if code in {
+                    "phase_export_limit_sensor_required",
+                    "phase_export_limit_sensor_conflict",
+                    "invalid_phase_export_limit_value",
+                } else "invalid_energy_scope"
+            else:
+                self._draft_energy_scope["phase_export_limits"] = candidates
+                return await self.async_step_energy_scope_pv_sources()
+
+        def _watts(key: str, default: float):
+            return {
+                vol.Optional(key, default=default): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0,
+                        max=10000,
+                        step=10,
+                        mode=selector.NumberSelectorMode.BOX,
+                        unit_of_measurement="W",
+                    )
+                )
+            }
+
+        return self.async_show_form(
+            step_id="energy_scope_phase_limit",
+            errors=errors,
+            data_schema=vol.Schema(
+                {
+                    vol.Required("phase", default="l1"): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                {"value": phase, "label": phase.upper()}
+                                for phase in LIMITED_PHASES
+                            ],
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
+                    vol.Required("phase_power_entity"): selector.EntitySelector(
+                        selector.EntitySelectorConfig(domain="sensor")
+                    ),
+                    **_watts("phase_export_limit_w", DEFAULT_PHASE_EXPORT_LIMIT_W),
+                    **_watts("phase_export_buffer_w", DEFAULT_PHASE_EXPORT_BUFFER_W),
+                    **_watts(
+                        "phase_export_fallback_output_w",
+                        DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+                    ),
+                    vol.Optional(
+                        "phase_export_pv_entities", default=[]
+                    ): selector.EntitySelector(
+                        selector.EntitySelectorConfig(domain="sensor", multiple=True)
+                    ),
+                }
+            ),
+        )
+
+    async def async_step_energy_scope_phase_limit_remove_select(
+        self, user_input=None
+    ):
+        limits = self._draft_energy_scope.get("phase_export_limits", [])
+        if user_input is not None:
+            phase = str(user_input["phase"])
+            self._draft_energy_scope["phase_export_limits"] = [
+                limit for limit in limits if limit.get("phase") != phase
+            ]
+            return await self.async_step_energy_scope_pv_sources()
+        if not limits:
+            return await self.async_step_energy_scope_pv_sources()
+        return self.async_show_form(
+            step_id="energy_scope_phase_limit_remove_select",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("phase"): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                {
+                                    "value": limit["phase"],
+                                    "label": (
+                                        f"{limit['phase'].upper()} · "
+                                        f"{limit['limit_w']:g} W · "
+                                        f"{limit['power_entity']}"
+                                    ),
+                                }
+                                for limit in limits
+                            ],
                             mode=selector.SelectSelectorMode.DROPDOWN,
                         )
                     )

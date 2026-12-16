@@ -6,6 +6,8 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from .phase_export_limit import normalize_phase_export_limits
+
 ENERGY_SCOPES_SCHEMA_VERSION = 1
 
 GRID_MODE_NONE = "none"
@@ -208,6 +210,13 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
             ).strip()
             or None,
         }
+        # Optional per-phase export limits; the key is only stored when
+        # configured so existing scopes stay byte-identical.
+        phase_export_limits = normalize_phase_export_limits(
+            raw_scope.get("phase_export_limits")
+        )
+        if phase_export_limits:
+            scopes[scope_id]["phase_export_limits"] = phase_export_limits
 
     return {"version": ENERGY_SCOPES_SCHEMA_VERSION, "scopes": scopes}
 

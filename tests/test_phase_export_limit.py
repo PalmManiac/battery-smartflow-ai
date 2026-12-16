@@ -14,6 +14,18 @@ from custom_components.battery_smartflow_ai.phase_export_limit import (  # noqa:
     allowed_phase_export_w,
     build_phase_export_status,
     compute_phase_export_cap_w,
+    device_phases,
+    evaluate_phase_export_limit,
+    normalize_phase_export_limits,
+    select_phase_limits_for_device,
+    topology_with_phase_export_caps,
+)
+from custom_components.battery_smartflow_ai.energy_scopes import (  # noqa: E402
+    normalize_energy_scope_config,
+)
+from custom_components.battery_smartflow_ai.shadow_allocator import (  # noqa: E402
+    ShadowDevice,
+    allocate_staged_efficiency,
 )
 
 
@@ -145,6 +157,155 @@ class StatusTest(unittest.TestCase):
         status = self._status(-300.0, 2700.0)
         self.assertEqual(status["state"], "ok")
         self.assertEqual(status["phase_export_w"], 300.0)
+
+
+def _topology():
+    return {
+        "version": 1,
+        "circuits": {
+            "main": {"name": "Main", "phase": "unknown", "max_current_a": None,
+                     "max_power_w": None, "parent_circuit_id": None},
+            "c_a": {"name": "A", "phase": "l2", "max_current_a": None,
+                    "max_power_w": None, "parent_circuit_id": "main"},
+            "c_b": {"name": "B", "phase": "l2", "max_current_a": None,
+                    "max_power_w": None, "parent_circuit_id": "main"},
+            "c_c": {"name": "C", "phase": "l1", "max_current_a": None,
+                    "max_power_w": None, "parent_circuit_id": "main"},
+        },
+        "load_domains": {},
+        "connections": [
+            {"id": "1", "device_id": "a", "output_id": "ac", "kind": "grid",
+             "circuit_id": "c_a", "load_domain_id": None},
+            {"id": "2", "device_id": "b", "output_id": "ac", "kind": "grid",
+             "circuit_id": "c_b", "load_domain_id": None},
+            {"id": "3", "device_id": "c", "output_id": "ac", "kind": "grid",
+             "circuit_id": "c_c", "load_domain_id": None},
+        ],
+    }
+
+
+def _device(device_id, circuit_id):
+    return ShadowDevice(
+        device_id=device_id, name=device_id, available=True, configured=True,
+        supported=True, hems_blocked=False, protected=False, soc_pct=80.0,
+        reserve_soc_pct=10.0, maximum_soc_pct=100.0, capacity_kwh=2.0,
+        max_charge_w=2400.0, max_discharge_w=2400.0, circuit_ids=(circuit_id,),
+    )
+
+
+class ScopeConfigTest(unittest.TestCase):
+    def test_normalizes_and_sorts_records(self):
+        limits = normalize_phase_export_limits(
+            [
+                {"phase": "L2", "power_entity": " sensor.l2 ", "limit_w": 800,
+                 "pv_entities": ["sensor.pv", "sensor.pv"]},
+                {"phase": "l1", "power_entity": "sensor.l1", "buffer_w": 0},
+            ]
+        )
+        self.assertEqual([item["phase"] for item in limits], ["l1", "l2"])
+        self.assertEqual(limits[1]["power_entity"], "sensor.l2")
+        self.assertEqual(limits[1]["buffer_w"], 100.0)
+        self.assertEqual(limits[1]["fallback_output_w"], 800.0)
+        self.assertEqual(limits[1]["pv_entities"], ["sensor.pv"])
+        self.assertEqual(limits[0]["buffer_w"], 0.0)
+
+    def test_rejects_invalid_records(self):
+        for records in (
+            [{"phase": "l4", "power_entity": "sensor.x"}],
+            [{"phase": "l1", "power_entity": ""}],
+            [{"phase": "l1", "power_entity": "sensor.x", "limit_w": -1}],
+            [{"phase": "l1", "power_entity": "sensor.x"},
+             {"phase": "l1", "power_entity": "sensor.y"}],
+            [{"phase": "l1", "power_entity": "sensor.x",
+              "pv_entities": ["sensor.x"]}],
+        ):
+            with self.assertRaises(ValueError):
+                normalize_phase_export_limits(records)
+
+    def test_scope_only_stores_configured_limits(self):
+        scope = {"name": "Home", "group_ids": ["g"], "grid_mode": "signed",
+                 "grid_power_entities": ["sensor.grid"]}
+        plain = normalize_energy_scope_config({"scopes": {"s": scope}})
+        self.assertNotIn("phase_export_limits", plain["scopes"]["s"])
+        limited = normalize_energy_scope_config(
+            {"scopes": {"s": {**scope, "phase_export_limits": [
+                {"phase": "l2", "power_entity": "sensor.l2"}]}}}
+        )
+        self.assertEqual(
+            limited["scopes"]["s"]["phase_export_limits"][0]["limit_w"], 800.0
+        )
+        # Normalizing twice is stable.
+        self.assertEqual(normalize_energy_scope_config(limited), limited)
+
+
+class PhaseSelectionTest(unittest.TestCase):
+    def test_device_phase_from_topology(self):
+        self.assertEqual(device_phases(_topology(), "a"), {"l2"})
+        self.assertEqual(device_phases(_topology(), "x"), set())
+        self.assertEqual(device_phases(None, "a"), set())
+
+    def test_limit_selection(self):
+        l1, l2 = {"phase": "l1"}, {"phase": "l2"}
+        self.assertEqual(select_phase_limits_for_device([l1, l2], {"l2"}), [l2])
+        self.assertEqual(select_phase_limits_for_device([l1], {"l2"}), [])
+        # Unknown phase: only an unambiguous single limit is applied.
+        self.assertEqual(select_phase_limits_for_device([l2], set()), [l2])
+        self.assertEqual(select_phase_limits_for_device([l1, l2], set()), [])
+
+    def test_evaluate_reports_phase_and_state(self):
+        cap_w, status = evaluate_phase_export_limit(
+            {"phase": "l2", "power_entity": "sensor.l2", "limit_w": 800,
+             "buffer_w": 200, "fallback_output_w": 800},
+            phase_power_w=-900.0, last_output_w=1500.0,
+            requested_max_output_w=2400.0,
+        )
+        self.assertEqual(cap_w, 1200.0)
+        self.assertEqual(status["phase"], "l2")
+        self.assertEqual(status["state"], "limiting")
+
+
+class SharedHeadroomTest(unittest.TestCase):
+    def _allocate(self, target_w, caps):
+        topology = topology_with_phase_export_caps(_topology(), caps)
+        result = allocate_staged_efficiency(
+            target_w,
+            (_device("a", "c_a"), _device("b", "c_b"), _device("c", "c_c")),
+            topology,
+        )
+        return {
+            item["device_id"]: item["proposed_power_w"] for item in result.devices
+        }
+
+    def test_two_batteries_on_one_phase_share_the_cap(self):
+        outputs = self._allocate(-6000.0, {"l2": 1000.0})
+        self.assertLessEqual(outputs["a"] + outputs["b"], 1000.0 + 1e-6)
+        self.assertAlmostEqual(outputs["a"] + outputs["b"], 1000.0, places=1)
+        # The battery on the unlimited phase is not restricted.
+        self.assertEqual(outputs["c"], 2400.0)
+
+    def test_exhausted_headroom_stops_only_the_limited_phase(self):
+        outputs = self._allocate(-3000.0, {"l2": 0.0})
+        self.assertAlmostEqual(outputs.get("a", 0.0) + outputs.get("b", 0.0), 0.0, places=1)
+        self.assertEqual(outputs["c"], 2400.0)
+
+    def test_uncapped_topology_is_unchanged(self):
+        topology = _topology()
+        self.assertEqual(
+            topology_with_phase_export_caps(topology, {})["circuits"],
+            topology["circuits"],
+        )
+        self.assertNotIn("__phase_export_limit_l2__", topology["circuits"])
+
+    def test_branches_with_different_parents_split_the_cap(self):
+        topology = _topology()
+        topology["circuits"]["c_b"]["parent_circuit_id"] = None
+        capped = topology_with_phase_export_caps(topology, {"l2": 1000.0})
+        limits = [
+            circuit["max_power_w"]
+            for circuit_id, circuit in capped["circuits"].items()
+            if circuit_id.startswith("__phase_export_limit_l2")
+        ]
+        self.assertEqual(limits, [500.0, 500.0])
 
 
 if __name__ == "__main__":

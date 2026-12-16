@@ -892,6 +892,15 @@ _SENSOR_DESCRIPTIONS: tuple[ZendureSensorEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     ZendureSensorEntityDescription(
+        key="phase_export_limit_status",
+        translation_key="phase_export_limit_status",
+        runtime_key="phase_export_limit_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=["disabled", "ok", "limiting", "fallback"],
+        icon="mdi:transmission-tower-export",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    ZendureSensorEntityDescription(
         key="surplus_load_preview_status",
         translation_key="surplus_load_preview_status",
         runtime_key="surplus_load_preview_status",
@@ -1843,7 +1852,11 @@ RETIRED_DIAGNOSTIC_SENSOR_KEYS = frozenset(
     for description in _SENSOR_DESCRIPTIONS
     if description.entity_category == EntityCategory.DIAGNOSTIC
     and description.key not in DEBUG_STATUS_SENSOR_KEYS
-    and description.key not in {"shadow_allocation_status", "surplus_load_preview_status"}
+    and description.key not in {
+        "shadow_allocation_status",
+        "surplus_load_preview_status",
+        "phase_export_limit_status",
+    }
 )
 
 SENSORS: tuple[ZendureSensorEntityDescription, ...] = tuple(
@@ -2729,6 +2742,9 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
         if self.entity_description.runtime_key == "shadow_allocation_status":
             details = (self.coordinator.data or {}).get("details") or {}
             return details.get("shadow_allocation")
+        if self.entity_description.runtime_key == "phase_export_limit_status":
+            details = (self.coordinator.data or {}).get("details") or {}
+            return details.get("phase_export_limit")
         if self.entity_description.runtime_key == "surplus_load_preview_status":
             details = (self.coordinator.data or {}).get("details") or {}
             return details.get("surplus_load_preview")

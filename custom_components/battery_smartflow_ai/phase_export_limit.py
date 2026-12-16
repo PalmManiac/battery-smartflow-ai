@@ -22,7 +22,14 @@ mode (automatic, manual, planned, constant discharge).
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 from typing import Any
+
+LIMITED_PHASES = ("l1", "l2", "l3")
+DEFAULT_LIMIT_W = 800.0
+DEFAULT_BUFFER_W = 100.0
+DEFAULT_FALLBACK_OUTPUT_W = 800.0
+PHASE_EXPORT_CIRCUIT_PREFIX = "__phase_export_limit_"
 
 
 def _finite(value: Any) -> float | None:
@@ -137,14 +144,15 @@ def build_phase_export_status(
     requested_max_output_w: Any,
     measured_output_used: bool = False,
     phase_pv_power_w: Any = None,
+    phase: str | None = None,
 ) -> dict[str, Any]:
     """Return a diagnostics record for sensors, the portal and debug exports."""
 
-    phase = _finite(phase_power_w)
+    power = _finite(phase_power_w)
     requested = _finite(requested_max_output_w)
     if not entity_id or cap_w is None:
         state = PHASE_EXPORT_STATE_DISABLED
-    elif phase is None:
+    elif power is None:
         state = PHASE_EXPORT_STATE_FALLBACK
     elif requested is not None and cap_w < requested:
         state = PHASE_EXPORT_STATE_LIMITING
@@ -152,13 +160,218 @@ def build_phase_export_status(
         state = PHASE_EXPORT_STATE_OK
     return {
         "state": state,
+        "phase": phase,
         "entity_id": entity_id or None,
         "limit_w": _finite(limit_w),
         "buffer_w": _finite(buffer_w),
         "fallback_output_w": _finite(fallback_output_w),
         "phase_pv_power_w": _finite(phase_pv_power_w),
-        "phase_power_w": phase,
-        "phase_export_w": None if phase is None else max(0.0, -phase),
+        "phase_power_w": power,
+        "phase_export_w": None if power is None else max(0.0, -power),
         "cap_w": None if cap_w is None else round(float(cap_w), 1),
         "measured_output_used": bool(measured_output_used),
     }
+
+
+def normalize_phase_export_limits(value: Any) -> list[dict[str, Any]]:
+    """Validate the per-phase export limits stored on an EnergyScope.
+
+    Each record binds one physical phase to its measurement point (a signed
+    phase power sensor) and its limit. Only one record per phase is allowed.
+    """
+
+    if value in (None, ""):
+        return []
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        raise TypeError("phase_export_limits must be a list")
+    result: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in value:
+        if not isinstance(raw, Mapping):
+            raise TypeError("Each phase export limit must be a mapping")
+        phase = str(raw.get("phase") or "").strip().lower()
+        if phase not in LIMITED_PHASES:
+            raise ValueError("invalid_phase_export_limit_phase")
+        if phase in seen:
+            raise ValueError("duplicate_phase_export_limit")
+        entity_id = str(raw.get("power_entity") or "").strip()
+        if not entity_id:
+            raise ValueError("phase_export_limit_sensor_required")
+
+        def _number(key: str, default: float) -> float:
+            raw_value = raw.get(key)
+            if raw_value in (None, ""):
+                return default
+            number = _finite(raw_value)
+            if number is None or isinstance(raw_value, bool) or number < 0:
+                raise ValueError("invalid_phase_export_limit_value")
+            return number
+
+        raw_pv = raw.get("pv_entities") or ()
+        if isinstance(raw_pv, str):
+            raw_pv = (raw_pv,)
+        if not isinstance(raw_pv, Sequence):
+            raise TypeError("pv_entities must be a list")
+        pv_entities = list(
+            dict.fromkeys(
+                str(item).strip()
+                for item in raw_pv
+                if isinstance(item, str) and item.strip()
+            )
+        )
+        if entity_id in pv_entities:
+            raise ValueError("phase_export_limit_sensor_conflict")
+        seen.add(phase)
+        result.append(
+            {
+                "phase": phase,
+                "power_entity": entity_id,
+                "limit_w": _number("limit_w", DEFAULT_LIMIT_W),
+                "buffer_w": _number("buffer_w", DEFAULT_BUFFER_W),
+                "fallback_output_w": _number(
+                    "fallback_output_w", DEFAULT_FALLBACK_OUTPUT_W
+                ),
+                "pv_entities": pv_entities,
+            }
+        )
+    result.sort(key=lambda item: item["phase"])
+    return result
+
+
+def device_phases(
+    topology: Mapping[str, Any] | None, device_id: str
+) -> set[str]:
+    """Return the phases of the grid circuits a device feeds into."""
+
+    if not isinstance(topology, Mapping):
+        return set()
+    circuits = topology.get("circuits", {})
+    phases: set[str] = set()
+    for connection in topology.get("connections", ()) or ():
+        if (
+            not isinstance(connection, Mapping)
+            or connection.get("device_id") != device_id
+            or connection.get("kind") != "grid"
+        ):
+            continue
+        circuit = (
+            circuits.get(connection.get("circuit_id"))
+            if isinstance(circuits, Mapping)
+            else None
+        )
+        phase = (
+            str(circuit.get("phase") or "").lower()
+            if isinstance(circuit, Mapping)
+            else ""
+        )
+        if phase in LIMITED_PHASES:
+            phases.add(phase)
+    return phases
+
+
+def topology_with_phase_export_caps(
+    topology: Mapping[str, Any], caps_by_phase: Mapping[str, float]
+) -> dict[str, Any]:
+    """Return a topology copy in which each capped phase is one shared circuit.
+
+    The topmost circuits of a capped phase (those whose parent is not on the
+    same phase) get a synthetic parent circuit whose power limit is the phase
+    cap. The group allocator already enforces upstream circuit limits on the
+    combined allocation, so several batteries on one phase share the export
+    headroom instead of each using it fully. Use this for discharge only.
+    """
+
+    circuits = {
+        circuit_id: dict(circuit)
+        for circuit_id, circuit in (topology.get("circuits") or {}).items()
+        if isinstance(circuit, Mapping)
+    }
+
+    def _phase(circuit_id: Any) -> str:
+        circuit = circuits.get(circuit_id)
+        return str(circuit.get("phase") or "").lower() if circuit else ""
+
+    for phase, cap_w in caps_by_phase.items():
+        cap = _finite(cap_w)
+        if phase not in LIMITED_PHASES or cap is None:
+            continue
+        tops = [
+            circuit_id
+            for circuit_id, circuit in list(circuits.items())
+            if _phase(circuit_id) == phase
+            and _phase(circuit.get("parent_circuit_id")) != phase
+        ]
+        if not tops:
+            continue
+        parents = {circuits[circuit_id].get("parent_circuit_id") for circuit_id in tops}
+        # One shared circuit if all branches join the same upstream circuit.
+        # Otherwise split the cap evenly so headroom is never counted twice.
+        shared = len(parents) == 1
+        for index, circuit_id in enumerate(tops):
+            synthetic_id = (
+                f"{PHASE_EXPORT_CIRCUIT_PREFIX}{phase}__"
+                if shared
+                else f"{PHASE_EXPORT_CIRCUIT_PREFIX}{phase}_{index}__"
+            )
+            circuits[synthetic_id] = {
+                "name": f"Phase export limit {phase.upper()}",
+                "phase": phase,
+                "max_current_a": None,
+                # The allocator ignores non-positive limits, so a fully used
+                # headroom is expressed as a negligible positive cap.
+                "max_power_w": max(
+                    0.001, cap if shared else cap / len(tops)
+                ),
+                "parent_circuit_id": circuits[circuit_id].get("parent_circuit_id"),
+            }
+            circuits[circuit_id]["parent_circuit_id"] = synthetic_id
+    return {**topology, "circuits": circuits}
+
+
+def evaluate_phase_export_limit(
+    config: Mapping[str, Any],
+    *,
+    phase_power_w: Any,
+    last_output_w: Any,
+    measured_output_w: Any = None,
+    phase_pv_power_w: Any = None,
+    requested_max_output_w: Any = None,
+) -> tuple[float | None, dict[str, Any]]:
+    """Return ``(cap_w, status)`` for one configured phase limit record."""
+
+    cap_w = compute_phase_export_cap_w(
+        phase_power_w=phase_power_w,
+        last_output_w=last_output_w,
+        limit_w=config.get("limit_w"),
+        buffer_w=config.get("buffer_w"),
+        fallback_output_w=config.get("fallback_output_w"),
+        measured_output_w=measured_output_w,
+        phase_pv_power_w=phase_pv_power_w,
+    )
+    status = build_phase_export_status(
+        entity_id=config.get("power_entity"),
+        phase_power_w=phase_power_w,
+        limit_w=config.get("limit_w"),
+        buffer_w=config.get("buffer_w"),
+        fallback_output_w=config.get("fallback_output_w"),
+        cap_w=cap_w,
+        requested_max_output_w=requested_max_output_w,
+        measured_output_used=_finite(measured_output_w) is not None,
+        phase_pv_power_w=phase_pv_power_w,
+        phase=config.get("phase"),
+    )
+    return cap_w, status
+
+
+def select_phase_limits_for_device(
+    limits: Sequence[Mapping[str, Any]], phases: set[str]
+) -> list[Mapping[str, Any]]:
+    """Return the limit records that apply to a device on ``phases``.
+
+    Without a known phase (no electrical topology) a single configured limit
+    is applied; with several limits the phase must be known.
+    """
+
+    if phases:
+        return [limit for limit in limits if limit.get("phase") in phases]
+    return list(limits) if len(limits) == 1 else []

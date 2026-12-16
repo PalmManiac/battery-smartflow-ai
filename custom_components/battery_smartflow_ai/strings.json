@@ -332,6 +332,9 @@
       "zensdk_ip_unsupported": "This Zendure model does not support direct ZenSDK readings.",
       "zensdk_ip_clear_conflict": "Enter an address or select automatic discovery, not both.",
       "invalid_energy_scope": "The sensor assignment could not be saved. Check its grid mode and make sure PV and forecast sources are not assigned more than once.",
+      "phase_export_limit_sensor_required": "Select the power sensor of the phase.",
+      "phase_export_limit_sensor_conflict": "The phase power sensor must not also be listed as a PV sensor.",
+      "invalid_phase_export_limit_value": "Limit, buffer and fallback output must be numbers of 0 or more.",
       "duplicate_pv_source_name": "This PV name is already used for this device. Select another device or give the source a distinct name.",
       "duplicate_pv_forecast": "This forecast source is already assigned to another PV system. Choose a separate forecast source.",
       "invalid_pv_source": "Enter a valid PV source name and try again.",
@@ -447,7 +450,7 @@
         "menu_options": {
           "energy_scope_edit": "Edit mapping settings",
           "energy_scope_pv_add": "Add PV source and map forecast",
-          "energy_scope_pv_remove_select": "Remove PV source",
+          "energy_scope_pv_remove_select": "Remove PV source", "energy_scope_phase_limit": "Add or change phase export limit", "energy_scope_phase_limit_remove_select": "Remove phase export limit",
           "energy_scope_save": "Save sensor assignment"
         }
       },
@@ -475,6 +478,8 @@
           "device_id": "Battery system using this PV forecast (optional)"
         }
       },
+      "energy_scope_phase_limit": {"title": "Phase export limit", "description": "Optional limit for the net export on one physical phase, measured at that phase's grid measurement point. All batteries of this assignment on that phase share the available headroom. Measured grid, PV and house-load values stay unchanged; only the requested discharge power is capped. Assign each battery output to a circuit with its phase in the electrical topology.", "data": {"phase": "Phase", "phase_power_entity": "Signed power sensor of this phase (positive = import, negative = export)", "phase_export_limit_w": "Export limit on this phase (W)", "phase_export_buffer_w": "Safety buffer (W)", "phase_export_fallback_output_w": "Fallback output while the phase sensor fails (W)", "phase_export_pv_entities": "Other PV power sensors on this phase (optional)"}},
+      "energy_scope_phase_limit_remove_select": {"title": "Remove phase export limit", "data": {"phase": "Phase"}},
       "energy_scope_pv_remove_select": {
         "title": "Remove PV source",
         "data": {"source_id": "PV source"}
@@ -770,6 +775,7 @@
       }
     },
     "sensor": {
+      "phase_export_limit_status": {"name": "Phase export limit", "state": {"disabled": "Not configured", "ok": "Within limit", "limiting": "Limiting discharge", "fallback": "Phase sensor failed, fallback output"}},
       "surplus_load_preview_status": {"name": "Surplus consumer control", "state": {"not_configured": "No consumers configured", "configuration_invalid": "Invalid configuration", "ready": "Switch-on recommended", "telemetry_unavailable": "Measurements unavailable", "grid_import": "Importing from grid", "battery_discharge": "Battery discharging", "batteries_not_full": "Battery not full yet", "switch_unavailable": "Switch unavailable", "all_on": "All consumers already on", "waiting_for_surplus": "Waiting for stable surplus", "consumer_activated": "Consumer switched on", "consumer_deactivated": "Consumer switched off", "switch_error": "Switch command not confirmed", "control_disabled": "Automatic switching disabled"}},
       "grid_power": {"name": "Grid power"},
       "grid_phase_a_power": {"name": "Shelly grid phase A power"},

@@ -267,9 +267,12 @@ from .regulation_power_controller import (
 from .feedforward_shadow import evaluate_feedforward_shadow
 from .device_command import DeviceCommandBuilder
 from .phase_export_limit import (
+    PHASE_EXPORT_STATE_LIMITING,
     PhaseExportCommandTracker,
-    build_phase_export_status,
-    compute_phase_export_cap_w,
+    device_phases,
+    evaluate_phase_export_limit,
+    select_phase_limits_for_device,
+    topology_with_phase_export_caps,
 )
 from .command_execution_state import (
     confirmed_command_state_updates,
@@ -1534,6 +1537,13 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         balancing_policy = selected_group.get("balancing_policy", "energy_weighted")
         soc_delta_pct = float(selected_group.get("soc_delta_pct", 10))
+        phase_export_statuses: list[dict[str, Any]] = []
+        if target_w < 0 and device_circuits is grid_circuits_by_device:
+            # Optional per-phase export limits: devices on one phase share
+            # the export headroom through a shared upstream circuit cap.
+            topology, phase_export_statuses = self._group_phase_export_topology(
+                topology, members, scope
+            )
         natural_allocation = allocate_staged_efficiency(
             target_w,
             devices,
@@ -1604,6 +1614,15 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "group_target_w": target_w,
                     },
                 ),
+            )
+        if scope.get("phase_export_limits"):
+            self._record_group_phase_export(
+                phase_export_statuses,
+                {
+                    device_id: float(target.output_limit_w or 0.0)
+                    for device_id, target in targets.items()
+                },
+                partial=allocation.status == "partial",
             )
         return ("group_control_active", targets)
 
@@ -4431,6 +4450,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 native_runtime, secondary_members
                             )
                     self._persist["group_control_members"] = []
+                    command = self._phase_export_clamp_single_command(
+                        command, selected_id
+                    )
                     result = await native_runtime.async_execute_device_command(command)
                 elif group_plan[1] is None:
                     self._last_group_control_diagnostics = build_group_control_diagnostics(
@@ -4929,27 +4951,118 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except (TypeError, ValueError):
             return float(default)
 
+    def _phase_export_limit_configs(self) -> tuple[list[dict[str, Any]], bool]:
+        """Return ``(limit records, scope_based)``.
+
+        Limits of the selected EnergyScope take precedence; the entry-level
+        options describe one limit for installations without scopes.
+        """
+
+        scope = getattr(self, "_energy_scope", None)
+        scope_limits = (
+            scope.get("phase_export_limits") if isinstance(scope, Mapping) else None
+        )
+        if scope_limits:
+            return [dict(limit) for limit in scope_limits], True
+        entity_id = self._phase_export_limit_entity()
+        if not entity_id:
+            return [], False
+        raw_pv_entities = self.entry.options.get(
+            CONF_PHASE_EXPORT_PV_ENTITIES,
+            self.entry.data.get(CONF_PHASE_EXPORT_PV_ENTITIES),
+        )
+        return [
+            {
+                "phase": None,
+                "power_entity": entity_id,
+                "limit_w": self._phase_export_limit_value(
+                    CONF_PHASE_EXPORT_LIMIT_W, DEFAULT_PHASE_EXPORT_LIMIT_W
+                ),
+                "buffer_w": self._phase_export_limit_value(
+                    CONF_PHASE_EXPORT_BUFFER_W, DEFAULT_PHASE_EXPORT_BUFFER_W
+                ),
+                "fallback_output_w": self._phase_export_limit_value(
+                    CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+                    DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+                ),
+                "pv_entities": list(raw_pv_entities)
+                if isinstance(raw_pv_entities, (list, tuple))
+                else [],
+            }
+        ], False
+
+    def _evaluate_phase_export_config(
+        self,
+        config: Mapping[str, Any],
+        *,
+        last_output_w: Any,
+        measured_output_w: float | None = None,
+        requested_max_output_w: float | None = None,
+    ) -> tuple[float | None, dict[str, Any]]:
+        """Read the sensors of one limit record and evaluate it."""
+
+        pv_entities = config.get("pv_entities") or ()
+        phase_pv_power_w = None
+        if pv_entities:
+            # Unavailable PV sensors (inverter offline) count as 0 W.
+            phase_pv_power_w = sum(
+                max(0.0, _to_float(self._state(str(pv_entity_id)), 0.0) or 0.0)
+                for pv_entity_id in pv_entities
+                if pv_entity_id
+            )
+        return evaluate_phase_export_limit(
+            config,
+            phase_power_w=_to_float(
+                self._state(str(config.get("power_entity"))), None
+            ),
+            last_output_w=last_output_w,
+            measured_output_w=measured_output_w,
+            phase_pv_power_w=phase_pv_power_w,
+            requested_max_output_w=requested_max_output_w,
+        )
+
+    def _phase_export_topology(self) -> dict[str, Any] | None:
+        from .const import CONF_ELECTRICAL_TOPOLOGY
+        from .electrical_topology import normalize_electrical_topology
+
+        try:
+            return normalize_electrical_topology(
+                self.entry.options.get(CONF_ELECTRICAL_TOPOLOGY)
+            )
+        except (TypeError, ValueError):
+            return None
+
     def _phase_export_cap_w(
         self,
         measured_output_w: float | None = None,
         requested_max_output_w: float | None = None,
+        group_controlled: bool = False,
     ) -> float | None:
         """Return this cycle's output cap from the phase export limit, if set.
 
-        Also records ``_last_phase_export_status`` for diagnostics.
+        Also records ``_last_phase_export_status`` for diagnostics. Scope
+        limits of a controlled group are enforced per phase by the group
+        allocation instead (see ``_group_phase_export_topology``).
         """
 
-        entity_id = self._phase_export_limit_entity()
-        if not entity_id:
-            self._last_phase_export_status = build_phase_export_status(
-                entity_id=None,
-                phase_power_w=None,
-                limit_w=None,
-                buffer_w=None,
-                fallback_output_w=None,
-                cap_w=None,
-                requested_max_output_w=None,
+        configs, scope_based = self._phase_export_limit_configs()
+        self._phase_export_group_deferred = bool(scope_based and group_controlled)
+        if self._phase_export_group_deferred:
+            return None
+        if scope_based:
+            selected_device_id = self.entry.options.get(
+                CONF_NATIVE_ZENDURE_SELECTED_DEVICE
+            ) or self.entry.data.get(CONF_NATIVE_ZENDURE_SELECTED_DEVICE)
+            configs = list(
+                select_phase_limits_for_device(
+                    configs,
+                    device_phases(
+                        self._phase_export_topology(), str(selected_device_id or "")
+                    ),
+                )
             )
+        if not configs:
+            self._last_phase_export_status = {"state": "disabled", "phases": []}
             return None
         tracker = getattr(self, "_phase_export_command_tracker", None)
         if tracker is None:
@@ -4959,50 +5072,141 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # command has settled.
         if not tracker.observe(last_output_w or 0.0):
             measured_output_w = None
-        phase_power_w = _to_float(self._state(entity_id), None)
-        limit_w = self._phase_export_limit_value(
-            CONF_PHASE_EXPORT_LIMIT_W, DEFAULT_PHASE_EXPORT_LIMIT_W
-        )
-        buffer_w = self._phase_export_limit_value(
-            CONF_PHASE_EXPORT_BUFFER_W, DEFAULT_PHASE_EXPORT_BUFFER_W
-        )
-        fallback_output_w = self._phase_export_limit_value(
-            CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
-            DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
-        )
-        raw_pv_entities = self.entry.options.get(
-            CONF_PHASE_EXPORT_PV_ENTITIES,
-            self.entry.data.get(CONF_PHASE_EXPORT_PV_ENTITIES),
-        )
-        phase_pv_power_w = None
-        if isinstance(raw_pv_entities, (list, tuple)) and raw_pv_entities:
-            # Unavailable PV sensors (inverter offline) count as 0 W.
-            phase_pv_power_w = sum(
-                max(0.0, _to_float(self._state(str(pv_entity_id)), 0.0) or 0.0)
-                for pv_entity_id in raw_pv_entities
-                if pv_entity_id
+        results = [
+            self._evaluate_phase_export_config(
+                config,
+                last_output_w=last_output_w,
+                measured_output_w=measured_output_w,
+                requested_max_output_w=requested_max_output_w,
             )
-        cap_w = compute_phase_export_cap_w(
-            phase_power_w=phase_power_w,
-            last_output_w=last_output_w,
-            limit_w=limit_w,
-            buffer_w=buffer_w,
-            fallback_output_w=fallback_output_w,
-            measured_output_w=measured_output_w,
-            phase_pv_power_w=phase_pv_power_w,
-        )
-        self._last_phase_export_status = build_phase_export_status(
-            entity_id=entity_id,
-            phase_power_w=phase_power_w,
-            limit_w=limit_w,
-            buffer_w=buffer_w,
-            fallback_output_w=fallback_output_w,
-            cap_w=cap_w,
-            requested_max_output_w=requested_max_output_w,
-            measured_output_used=measured_output_w is not None,
-            phase_pv_power_w=phase_pv_power_w,
-        )
+            for config in configs
+        ]
+        capped = [item for item in results if item[0] is not None]
+        if not capped:
+            self._last_phase_export_status = {
+                "state": "disabled",
+                "phases": [status for _, status in results],
+            }
+            return None
+        cap_w, status = min(capped, key=lambda item: item[0])
+        self._last_phase_export_status = {
+            **status,
+            "phases": [item_status for _, item_status in results],
+        }
         return cap_w
+
+    def _group_phase_export_topology(
+        self,
+        topology: Mapping[str, Any],
+        members: Sequence[str],
+        scope: Mapping[str, Any],
+    ) -> tuple[Mapping[str, Any], list[dict[str, Any]]]:
+        """Add this cycle's phase export caps to the allocation topology.
+
+        All group members on one limited phase share that phase's headroom:
+        the cap is based on their combined last commanded output.
+        """
+
+        limits = scope.get("phase_export_limits") or ()
+        if not limits:
+            return topology, []
+        last_outputs = getattr(self, "_phase_export_group_outputs", {})
+        caps: dict[str, float] = {}
+        statuses: list[dict[str, Any]] = []
+        for limit in limits:
+            phase = limit.get("phase")
+            phase_members = [
+                device_id
+                for device_id in members
+                if phase in device_phases(topology, device_id)
+            ]
+            if not phase_members:
+                continue
+            cap_w, status = self._evaluate_phase_export_config(
+                limit,
+                last_output_w=sum(
+                    float(last_outputs.get(device_id, 0.0) or 0.0)
+                    for device_id in phase_members
+                ),
+            )
+            status["device_ids"] = phase_members
+            statuses.append(status)
+            if cap_w is not None:
+                caps[str(phase)] = cap_w
+        if not caps:
+            return topology, statuses
+        return topology_with_phase_export_caps(topology, caps), statuses
+
+    def _phase_export_clamp_single_command(
+        self, command: DeviceCommand, selected_id: Any
+    ) -> DeviceCommand:
+        """Cap a single-device command when group allocation did not run.
+
+        Scope limits of a controlled group are normally enforced by the group
+        allocation. If the group plan is bypassed (e.g. native PV
+        passthrough), the selected device is commanded alone and must still
+        respect the limit of its phase.
+        """
+
+        if not getattr(self, "_phase_export_group_deferred", False):
+            return command
+        output_w = float(command.output_limit_w or 0.0)
+        if output_w <= 0.0:
+            self._phase_export_group_outputs = {}
+            return command
+        configs, _ = self._phase_export_limit_configs()
+        configs = select_phase_limits_for_device(
+            configs,
+            device_phases(self._phase_export_topology(), str(selected_id or "")),
+        )
+        last_outputs = getattr(self, "_phase_export_group_outputs", {})
+        results = [
+            self._evaluate_phase_export_config(
+                config,
+                last_output_w=float(last_outputs.get(selected_id, 0.0) or 0.0),
+                requested_max_output_w=output_w,
+            )
+            for config in configs
+        ]
+        capped = [item for item in results if item[0] is not None]
+        if capped:
+            cap_w, status = min(capped, key=lambda item: item[0])
+            self._last_phase_export_status = {
+                **status,
+                "phases": [item_status for _, item_status in results],
+            }
+            if cap_w < output_w:
+                output_w = cap_w
+                command = replace(command, output_limit_w=cap_w)
+        self._phase_export_group_outputs = {str(selected_id): output_w}
+        return command
+
+    def _record_group_phase_export(
+        self,
+        statuses: list[dict[str, Any]],
+        outputs_by_device: Mapping[str, float],
+        partial: bool,
+    ) -> None:
+        self._phase_export_group_outputs = dict(outputs_by_device)
+        for status in statuses:
+            cap_w = status.get("cap_w")
+            if cap_w is None or status.get("state") != "ok":
+                continue
+            used_w = sum(
+                float(outputs_by_device.get(device_id, 0.0))
+                for device_id in status.get("device_ids", ())
+            )
+            if partial and cap_w - used_w < 1.0:
+                status["state"] = PHASE_EXPORT_STATE_LIMITING
+        if statuses:
+            worst = min(
+                statuses,
+                key=lambda item: (
+                    {"fallback": 0, "limiting": 1}.get(item.get("state"), 2),
+                    item.get("cap_w") if item.get("cap_w") is not None else math.inf,
+                ),
+            )
+            self._last_phase_export_status = {**worst, "phases": statuses}
 
     def _get_grid(self) -> tuple[float | None, float | None]:
         """
@@ -10058,6 +10262,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     else None
                 ),
                 requested_max_output_w=float(regulation_max_output_w),
+                group_controlled=group_max_output_w is not None,
             )
             if phase_export_cap_w is not None:
                 regulation_max_output_w = min(
@@ -12454,6 +12659,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             details["phase_export_limit"] = getattr(
                 self, "_last_phase_export_status", {}
+            )
+            details["phase_export_limit_status"] = str(
+                details["phase_export_limit"].get("state") or "disabled"
             )
             details["shadow_allocation_status"] = details[
                 "shadow_allocation"
