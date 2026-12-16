@@ -385,3 +385,26 @@ def select_phase_limits_for_device(
     if phases:
         return [limit for limit in limits if limit.get("phase") in phases]
     return list(limits) if len(limits) == 1 else []
+
+
+def resolve_phase_pv_power(
+    values: Sequence[Any], *, sun_below_horizon: bool = False
+) -> tuple[float, bool]:
+    """Return ``(summed PV power, valid)`` for the other PV sensors of a phase.
+
+    A PV sensor without a valid value is ambiguous: the inverter may sleep
+    (0 W) or only its connection may be lost while it still exports. At
+    night no PV can export, so such a sensor counts as 0 W. During the day
+    the sum is reported as not valid, which stops the fallback output.
+    """
+
+    total = 0.0
+    valid = True
+    for value in values:
+        number = _finite(value)
+        if number is None:
+            if not sun_below_horizon:
+                valid = False
+            continue
+        total += max(0.0, number)
+    return total, valid

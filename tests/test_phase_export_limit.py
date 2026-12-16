@@ -17,6 +17,7 @@ from custom_components.battery_smartflow_ai.phase_export_limit import (  # noqa:
     device_phases,
     evaluate_phase_export_limit,
     normalize_phase_export_limits,
+    resolve_phase_pv_power,
     select_phase_limits_for_device,
     topology_with_phase_export_caps,
 )
@@ -119,6 +120,22 @@ class FallbackWithPhasePvTest(unittest.TestCase):
 
     def test_pv_is_ignored_while_phase_sensor_is_valid(self):
         self.assertEqual(self._cap(300.0, phase=-100.0), 2500.0)
+
+
+class PhasePvPowerTest(unittest.TestCase):
+    def test_valid_sensors_are_summed(self):
+        self.assertEqual(resolve_phase_pv_power([300.0, -20.0, "150"]), (450.0, True))
+        self.assertEqual(resolve_phase_pv_power([]), (0.0, True))
+
+    def test_invalid_sensor_is_unsafe_by_day(self):
+        for bad in (None, "unavailable", float("nan")):
+            self.assertEqual(resolve_phase_pv_power([200.0, bad]), (200.0, False))
+
+    def test_invalid_sensor_counts_as_zero_at_night(self):
+        self.assertEqual(
+            resolve_phase_pv_power([200.0, None], sun_below_horizon=True),
+            (200.0, True),
+        )
 
 
 class MeasuredOutputTest(unittest.TestCase):

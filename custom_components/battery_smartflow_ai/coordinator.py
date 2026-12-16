@@ -271,6 +271,7 @@ from .phase_export_limit import (
     PhaseExportCommandTracker,
     device_phases,
     evaluate_phase_export_limit,
+    resolve_phase_pv_power,
     select_phase_limits_for_device,
     topology_with_phase_export_caps,
 )
@@ -5005,20 +5006,15 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         phase_pv_power_w = None
         phase_pv_valid = True
         if pv_entities:
-            pv_values = [
-                _to_float(self._state(str(pv_entity_id)), None)
-                for pv_entity_id in pv_entities
-                if pv_entity_id
-            ]
-            # A PV sensor without a valid value makes the fallback unsafe:
-            # the output is then capped to 0 W while the phase sensor fails.
-            phase_pv_valid = all(
-                value is not None and math.isfinite(value) for value in pv_values
-            )
-            phase_pv_power_w = sum(
-                max(0.0, value)
-                for value in pv_values
-                if value is not None and math.isfinite(value)
+            # An invalid PV sensor counts as 0 W at night (no PV possible)
+            # and stops the fallback output during the day.
+            phase_pv_power_w, phase_pv_valid = resolve_phase_pv_power(
+                [
+                    _to_float(self._state(str(pv_entity_id)), None)
+                    for pv_entity_id in pv_entities
+                    if pv_entity_id
+                ],
+                sun_below_horizon=self._state("sun.sun") == "below_horizon",
             )
         return evaluate_phase_export_limit(
             config,
