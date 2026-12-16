@@ -222,6 +222,30 @@ def legacy_runtime(*, current_state=None, control_transport=None):
 
 
 class NativePowerControllerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_group_retries_missing_ac_flow_despite_native_pv_charge(self):
+        import time
+
+        device = state(input_w=1000, charge_w=33)
+        device.mode = measured(DeviceOperatingMode.CHARGE)
+        device.ac_input_power_w = measured(0)
+        device.ac_output_power_w = measured(0)
+        target = runtime(current_state=device, control_transport=ZendureTransport.CLOUD_MQTT)
+        command = DeviceCommand(
+            "input", input_limit_w=1000, output_limit_w=0,
+            should_write_mode=True, should_write_input=True, should_write_output=True,
+            metadata={"group_allocation": True},
+        )
+        first = await target.async_execute_device_command(command)
+        self.assertEqual(first.status, CommandExecutionStatus.SKIPPED)
+        recovery = target._group_ac_recovery[DEVICE]
+        recovery.mismatch_since = time.monotonic() - 31
+        retried = await target.async_execute_device_command(command)
+        self.assertEqual(retried.status, CommandExecutionStatus.APPLIED)
+        self.assertEqual(recovery.retries, 1)
+        again = await target.async_execute_device_command(command)
+        self.assertEqual(again.status, CommandExecutionStatus.SKIPPED)
+        self.assertEqual(recovery.retries, 1)
+
     def test_local_hyper_idle_zero_does_not_republish_stop(self):
         idle = state(charge_w=0, discharge_w=0)
         idle.mode = measured(DeviceOperatingMode.IDLE)

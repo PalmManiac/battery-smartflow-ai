@@ -29,6 +29,11 @@ from .core.models import (
     ValueValidity,
     ZendureTransport,
 )
+from .group_ac_recovery import (
+    GroupAcRecoveryState,
+    group_ac_recovery_needed,
+    record_group_ac_retry,
+)
 from .hardware.zendure.ace1500 import (
     ACE1500_DEFAULT_MODE,
     ACE1500_INPUT_WRITE_INTERVAL_SECONDS,
@@ -255,6 +260,7 @@ class NativeZendureRuntime:
         # Retained as a selected-device compatibility view for diagnostics.
         self._smart_mode_standby_task: asyncio.Task[None] | None = None
         self._command_verification = NativeCommandVerificationManager()
+        self._group_ac_recovery: dict[str, GroupAcRecoveryState] = {}
         self._transport_metrics = NativeTransportMetrics()
         self._zensdk_command_adapter: ZendureZenSdkCommandAdapter | None = None
         self._last_command_result: dict[str, Any] | None = None
@@ -1675,6 +1681,28 @@ class NativeZendureRuntime:
                     ),
                 )
             )
+            group_retry = None
+            if command.metadata.get("group_allocation"):
+                recovery = self._group_ac_recovery.setdefault(
+                    target_device_id, GroupAcRecoveryState()
+                )
+                group_retry = group_ac_recovery_needed(
+                    recovery, command_for_device, state,
+                    now=datetime.now(timezone.utc), monotonic_now=time.monotonic(),
+                )
+                if group_retry is not None:
+                    # Matching limits can coexist with zero physical AC flow.
+                    # Retry only after confirmation and within the per-device budget.
+                    final_command = replace(
+                        final_command,
+                        should_write_mode=bool(group_retry),
+                        should_write_input=bool(group_retry and command.ac_mode == "input"),
+                        should_write_output=bool(group_retry and command.ac_mode == "output"),
+                        skipped=False if group_retry else final_command.skipped,
+                        skip_reason="none" if group_retry else final_command.skip_reason,
+                    )
+            else:
+                self._group_ac_recovery.pop(target_device_id, None)
             final_command = replace(
                 final_command,
                 metadata={
@@ -1780,6 +1808,12 @@ class NativeZendureRuntime:
             authority_generation = self._transport_router.snapshot.generation
 
             async def execute_authorized(authorized):
+                if group_retry:
+                    record_group_ac_retry(recovery, time.monotonic())
+                    _LOGGER.debug(
+                        "Retrying group AC %s for %s after missing physical flow (attempt %s)",
+                        command.ac_mode, target_device_id, recovery.retries,
+                    )
                 return await self._transport_router.execute(
                     device_id=authorized.device_id,
                     transport=authorized.transport,
