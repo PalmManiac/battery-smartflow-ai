@@ -139,6 +139,7 @@ from .const import (
     AI_MODE_SUMMER,
     AI_MODE_MANUAL,
     normalize_ai_mode,
+    effective_manual_action,
     MANUAL_STANDBY,
     # statuses
     STATUS_OK,
@@ -163,6 +164,7 @@ from .decision_engine import (
     DecisionResult,
 )
 from .core.models.runtime import RuntimeSnapshot
+from .group_control_diagnostics import build_group_control_diagnostics
 from .hardware.shelly_pro_3em import (
     ShellyDigestSession,
     ShellyPro3EMError,
@@ -176,6 +178,7 @@ from .hardware.shelly_3em import (
     Shelly3EMError,
     async_read_shelly_3em_power,
 )
+from .pv_measurements import normalize_pv_reading, resolve_pv_measurement
 from .forecast import (
     async_build_forecast_summary,
     device_forecast_energy_until,
@@ -3907,7 +3910,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return {
             "soc": self.entities.soc,
-            "pv": self.entities.pv,
+            "pv": self.entities.pv if not self._energy_scope else None,
+            "legacy_pv": self.entities.pv if self._energy_scope else None,
+            **{
+                f"pv_scope_{index}": entity_id
+                for index, entity_id in enumerate(self._configured_pv_entities(), 1)
+            },
             "native_pv": self.entities.native_pv,
             "pv_forecast_today": self.entities.pv_forecast_today,
             "pv_forecast_tomorrow": self.entities.pv_forecast_tomorrow,
@@ -4387,6 +4395,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> CommandExecutionResult:
         """Execute one neutral command through the configured backend."""
 
+        self._last_group_control_diagnostics = {}
         try:
             native_runtime = getattr(self, "native_zendure", None)
             if native_runtime is not None and native_runtime.control_enabled:
@@ -4419,6 +4428,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._persist["group_control_members"] = []
                     result = await native_runtime.async_execute_device_command(command)
                 elif group_plan[1] is None:
+                    self._last_group_control_diagnostics = build_group_control_diagnostics(
+                        {}, {}, status=group_plan[0], phase="not_allocated"
+                    )
                     await self._async_stop_group_members(
                         native_runtime,
                         self._persist.get("group_control_members", ()),
@@ -4468,6 +4480,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         for device_id, item in target_commands.items()
                     }
                     device_states = native_runtime.fresh_device_state_map()
+                    self._last_group_control_diagnostics = build_group_control_diagnostics(
+                        target_commands, device_states, status=status
+                    )
 
                     def measured_flow(device_id: str) -> tuple[str | None, float, Any]:
                         state = device_states.get(device_id)
@@ -4684,12 +4699,19 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         )
                         stop_results = []
                         for device_id in sorted(handover_ids):
-                            stop_results.append((
-                                device_id,
-                                await native_runtime.async_execute_device_command(
+                            try:
+                                stop_result = await native_runtime.async_execute_device_command(
                                     stop, device_id=device_id
-                                ),
-                            ))
+                                )
+                            except DeviceBackendExecutionError as err:
+                                stop_results.append((device_id, err.result))
+                                self._last_group_control_diagnostics = build_group_control_diagnostics(
+                                    target_commands, device_states,
+                                    status="group_handover_stop_failed",
+                                    results=stop_results, phase="handover_stop",
+                                )
+                                raise
+                            stop_results.append((device_id, stop_result))
                         failed_stop = next((
                             (device_id, item) for device_id, item in stop_results
                             if item.status is CommandExecutionStatus.FAILED
@@ -4727,6 +4749,13 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             )
 
                     if waiting_for_handover:
+                        self._last_group_control_diagnostics = build_group_control_diagnostics(
+                            target_commands,
+                            device_states,
+                            status=result.reason,
+                            results=stop_results,
+                            phase="handover_stop",
+                        )
                         self._persist.update(
                             confirmed_command_state_updates(command, result)
                         )
@@ -4756,9 +4785,17 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     results: list[tuple[str, CommandExecutionResult]] = []
                     failed_member = None
                     for device_id in ordered_ids:
-                        member_result = await native_runtime.async_execute_device_command(
-                            target_commands[device_id], device_id=device_id
-                        )
+                        try:
+                            member_result = await native_runtime.async_execute_device_command(
+                                target_commands[device_id], device_id=device_id
+                            )
+                        except DeviceBackendExecutionError as err:
+                            results.append((device_id, err.result))
+                            self._last_group_control_diagnostics = build_group_control_diagnostics(
+                                target_commands, device_states,
+                                status="group_member_command_failed", results=results,
+                            )
+                            raise
                         results.append((device_id, member_result))
                         if member_result.status is CommandExecutionStatus.FAILED or (
                             member_result.status is CommandExecutionStatus.SKIPPED
@@ -4840,6 +4877,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             ),
                         )
                         self._persist["group_control_status"] = status
+                    self._last_group_control_diagnostics = build_group_control_diagnostics(
+                        target_commands, device_states, status=result.reason, results=results
+                    )
                 self._persist.update(
                     confirmed_command_state_updates(command, result)
                 )
@@ -5025,21 +5065,14 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ]
         return max(ages)
 
-    def _get_pv_power(self) -> tuple[float | None, list[Any]]:
-        """Read every configured PV component as one complete scope total."""
+    def _configured_pv_entities(self) -> tuple[str, ...]:
+        """Return the sources belonging to the selected energy scope."""
 
-        entity_ids = (
+        return (
             self.entities.pv_entities
             if self._energy_scope
             else (self.entities.pv,) if self.entities.pv else ()
         )
-        raw_values = [self._state(entity_id) for entity_id in entity_ids]
-        if not entity_ids:
-            return None, raw_values
-        readings = [_to_float(raw, None) for raw in raw_values]
-        if any(value is None or not math.isfinite(float(value)) for value in readings):
-            return None, raw_values
-        return sum(float(value) for value in readings), raw_values
 
     async def _async_refresh_shelly_grid_power(self) -> None:
         """Refresh the configured local Shelly grid reading."""
@@ -7441,15 +7474,24 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if native_soc is not None and native_soc.valid
                 else "home_assistant_entity"
             )
-            pv, pv_raw_values = self._get_pv_power()
+            pv_entity_ids = self._configured_pv_entities()
+            pv_raw_values = []
+            for entity_id in pv_entity_ids:
+                state = self.hass.states.get(entity_id)
+                unit = state.attributes.get("unit_of_measurement") if state else None
+                pv_raw_values.append(normalize_pv_reading(self._state(entity_id), unit))
             native_pv = _to_float(self._state(self.entities.native_pv), None)
             if native_state is not None:
                 native_pv = float(native_state.pv_power_w.value) if native_state.pv_power_w.valid else None
-                # Native Zendure setup can operate without an external PV
-                # entity; use the device telemetry for all PV-based logic.
-                if pv is None:
-                    grouped, group_pv = self._native_group_pv_power()
-                    pv = group_pv if grouped else native_pv
+            native_pv_fallback = None
+            if not pv_entity_ids and native_state is not None:
+                grouped, group_pv = self._native_group_pv_power()
+                native_pv_fallback = group_pv if grouped else native_pv
+            pv_measurement = resolve_pv_measurement(
+                tuple(zip(pv_entity_ids, pv_raw_values)),
+                native_power_w=native_pv_fallback,
+            )
+            pv = pv_measurement.power_w
 
             if soc is not None and (
                 not math.isfinite(float(soc))
@@ -7727,7 +7769,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         },
                     )
 
-            manual_action = str(self.runtime_mode.get("manual_action", MANUAL_STANDBY))
+            manual_action = effective_manual_action(
+                ai_mode, self.runtime_mode.get("manual_action")
+            )
 
             if soc_sensor_gap_fallback:
                 soc_accounting = SocAccountingDecision(
@@ -8552,6 +8596,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 grid_sensor_configured=bool(grid_sensor_configured),
                 grid_sensor_valid=bool(grid_sensor_valid),
                 pv_sensor_valid=bool(pv_sensor_valid),
+                pv_partial_w=pv_measurement.partial_power_w,
                 soc_limits_valid=bool(soc_limits_valid),
                 power_limits_valid=bool(power_limits_valid),
             )
@@ -11182,6 +11227,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 grid_sensor_configured=bool(grid_sensor_configured),
                 grid_sensor_valid=bool(grid_sensor_valid),
                 pv_sensor_valid=bool(pv_sensor_valid),
+                pv_partial_w=pv_measurement.partial_power_w,
                 soc_limits_valid=bool(soc_limits_valid),
                 power_limits_valid=bool(power_limits_valid),
             )
@@ -11217,6 +11263,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "soc_accounting_outlier_pending_count": soc_accounting.pending_count,
                 "pv_w": pv_w,
                 "pv_sensor_valid": bool(pv_sensor_valid),
+                "pv_measurement_source": pv_measurement.source,
+                "pv_partial_w": pv_measurement.partial_power_w,
+                "pv_source_readings": list(pv_measurement.readings),
                 "native_pv_w": native_pv_w,
                 "native_pv_configured": native_pv_configured,
                 "native_pv_sensor_valid": native_pv_sensor_valid,
@@ -12324,6 +12373,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 discharge_power_w=float(out_w or 0.0),
                 soc_min=float(soc_min),
                 soc_max=float(soc_max),
+            )
+            details["group_control_diagnostics"] = getattr(
+                self, "_last_group_control_diagnostics", {}
             )
             details["shadow_allocation_status"] = details[
                 "shadow_allocation"

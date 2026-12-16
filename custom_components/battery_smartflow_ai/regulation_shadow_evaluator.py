@@ -168,7 +168,6 @@ def _direction_sample_quality(
         if direction == "charge" and (
             sample.get("strategy_intent") != "pv_charge"
             or sample.get("ai_mode") not in {"automatic", "summer"}
-            or sample.get("manual_action") != "standby"
             or sample.get("strategy_force") is not False
         ):
             rejected_context_count += 1
@@ -671,8 +670,6 @@ def _reversal_ineligibility_reason(
         and sample.get("profile_signature") != expected_profile_signature
     ):
         return "profile_changed"
-    if sample.get("manual_action") != "standby":
-        return "manual_action"
     if sample.get("strategy_intent") not in {"pv_charge", "cover_deficit"}:
         return "strategy_not_pv_or_load"
     if sample.get("strategy_force") is not False:
@@ -972,7 +969,6 @@ def evaluate_training_sessions(sessions: list[Mapping[str, Any]]) -> dict[str, A
                 item.get("direction") == "charge"
                 and item.get("strategy_intent") == "pv_charge"
                 and item.get("ai_mode") in {"automatic", "summer"}
-                and item.get("manual_action") == "standby"
                 and item.get("strategy_force") is False
                 for item in profile_samples
             ),
@@ -981,7 +977,6 @@ def evaluate_training_sessions(sessions: list[Mapping[str, Any]]) -> dict[str, A
                 and not (
                     item.get("strategy_intent") == "pv_charge"
                     and item.get("ai_mode") in {"automatic", "summer"}
-                    and item.get("manual_action") == "standby"
                     and item.get("strategy_force") is False
                 )
                 for item in profile_samples

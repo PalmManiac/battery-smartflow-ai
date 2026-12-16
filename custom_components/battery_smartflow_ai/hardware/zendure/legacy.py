@@ -126,12 +126,16 @@ class ZendureLegacyCloudBridge:
         *,
         session_factory: Callable[[CloudMqttCredentials], PahoReadOnlyMqttSession]
         | None = None,
+        excluded_device_ids: frozenset[str] = frozenset(),
     ) -> None:
         self._bootstrap = bootstrap
         self._publish_local = publish_local
         self._session_factory = session_factory or _LegacyDeviceCloudSession
         self._connections: dict[str, _BridgeConnection] = {}
-        self._routes = dict(_legacy_routes(bootstrap))
+        self._routes = {
+            device_id: product_id for device_id, product_id in _legacy_routes(bootstrap)
+            if device_id not in excluded_device_ids
+        }
         self._loop: asyncio.AbstractEventLoop | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         self._cloud_to_local: Counter[tuple[str, bytes]] = Counter()

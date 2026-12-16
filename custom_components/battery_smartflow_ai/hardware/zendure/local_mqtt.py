@@ -124,6 +124,8 @@ class ZendureLocalMqttTransport(ZendureCloudMqttTransport):
         reconnect_delays=(1.0, 2.0, 5.0, 15.0, 30.0),
         max_messages=10_000,
         bridge_factory=None,
+        enable_cloud_bridge: bool = True,
+        cloud_bridge_excluded_device_ids: frozenset[str] = frozenset(),
         initial_refresh_seconds=_LEGACY_INITIAL_REFRESH_SECONDS,
         periodic_refresh_seconds=_LEGACY_PERIODIC_REFRESH_SECONDS,
     ) -> None:
@@ -163,6 +165,8 @@ class ZendureLocalMqttTransport(ZendureCloudMqttTransport):
         self._cloud_bootstrap = bootstrap
         self._local_adapter: ZendureLocalMqttCommandAdapter | None = None
         self._bridge_factory = bridge_factory or ZendureLegacyCloudBridge
+        self._enable_cloud_bridge = enable_cloud_bridge
+        self._cloud_bridge_excluded_device_ids = cloud_bridge_excluded_device_ids
         self._legacy_bridge: ZendureLegacyCloudBridge | None = None
         self._bridge_disabled_reason: str | None = None
         self._initial_refresh_seconds = float(initial_refresh_seconds)
@@ -210,6 +214,9 @@ class ZendureLocalMqttTransport(ZendureCloudMqttTransport):
     async def async_start(self, *, timeout: float = 15.0) -> None:
         await super().async_start(timeout=timeout)
         self._refresh_task = asyncio.create_task(self._async_refresh_legacy_state())
+        if not self._enable_cloud_bridge:
+            self._bridge_disabled_reason = "disabled_offline"
+            return
         if _same_mqtt_endpoint(
             self._cloud_bootstrap.mqtt.url,
             self._bootstrap.mqtt.url,
@@ -226,6 +233,8 @@ class ZendureLocalMqttTransport(ZendureCloudMqttTransport):
         bridge = self._bridge_factory(
             self._cloud_bootstrap,
             self._publish_bridged_local,
+            **({"excluded_device_ids": self._cloud_bridge_excluded_device_ids}
+               if self._cloud_bridge_excluded_device_ids else {}),
         )
         try:
             await bridge.async_start(timeout=timeout)

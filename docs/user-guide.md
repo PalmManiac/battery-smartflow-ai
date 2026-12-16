@@ -1523,11 +1523,16 @@ price must be before it is considered a peak.
 Formula:
 
 ```text
-Peak threshold = max(
-  Average price × (1 + peak price markup / 100),
-  Average price + €0.03
+Peak threshold = average price + max(
+  abs(average price) × peak price markup / 100,
+  (maximum price − minimum price) × 0.10
 )
 ```
+
+The average, minimum and maximum come from the price series used for the
+calculation. The minimum separation is 10% of the observed price range. For an
+average of €0.28/kWh, prices from €0.23 to €0.35/kWh and a 10% markup, the peak
+threshold is €0.308/kWh.
 
 Default value:
 

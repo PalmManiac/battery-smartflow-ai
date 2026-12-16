@@ -71,10 +71,10 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const query = search.value.trim().toLocaleLowerCase();
       const searchFirst = picker?.dataset.searchFirst === "true";
       let visibleChoices = 0;
-      picker?.querySelectorAll("[data-entity-choice]").forEach((choice) => {
+      picker?.querySelectorAll("label[data-entity-choice]").forEach((choice) => {
         const checkbox = choice.querySelector('input[type="checkbox"]');
         const matches = query
-          ? choice.dataset.entityChoice.toLocaleLowerCase().includes(query)
+          ? this._matchesEntitySearch(choice.dataset.entityChoice, query)
           : !searchFirst || Boolean(checkbox?.checked);
         choice.hidden = !matches;
         if (matches) visibleChoices += 1;
@@ -82,12 +82,9 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const hint = picker?.querySelector("[data-entity-search-hint]");
       if (hint) hint.hidden = !searchFirst || Boolean(query);
       const noResults = picker?.querySelector("[data-entity-no-results]");
-      if (noResults) noResults.hidden = !searchFirst || !query || visibleChoices > 0;
+      if (noResults) noResults.hidden = !query || visibleChoices > 0;
       const select = picker?.querySelector("select[data-option-field]");
-      if (select && query) {
-        const exact = [...select.options].find((option) => option.value.toLocaleLowerCase() === query);
-        if (exact) select.value = exact.value;
-      }
+      if (select) this._filterEntitySelect(select, query, picker);
     });
     this.shadowRoot.addEventListener("change", (event) => {
       const picker = event.target.closest?.("[data-option-multi]");
@@ -598,6 +595,11 @@ class BatterySmartFlowDashboard extends HTMLElement {
       return language === "de" ? "Der Dialog konnte nicht geöffnet werden. Technische Meldung:" : "The dialog could not be opened. Technical message:";
     }
     const energyMappingLabels = {
+      training_exclusion_grid: { de: "Netzsensor", en: "Grid sensor", fr: "Capteur réseau", nl: "Netmetersensor" },
+      training_exclusion_error: { de: "Fehlender Regelabweichungswert", en: "Missing control error", fr: "Écart de régulation manquant", nl: "Ontbrekende regelafwijking" },
+      training_exclusion_command: { de: "Nicht auswertbarer Befehl", en: "Unusable command", fr: "Commande inexploitable", nl: "Onbruikbaar commando" },
+      training_exclusion_context: { de: "Regelungskontext", en: "Regulation context", fr: "Contexte de régulation", nl: "Regelcontext" },
+      training_exclusion_profile: { de: "Anderes Profil", en: "Different profile", fr: "Profil différent", nl: "Ander profiel" },
       control_enabled_status: { de: "Steuerung aktiviert", en: "Control enabled", fr: "Commande activée", nl: "Besturing ingeschakeld" },
       actively_controlled_status: { de: "Wird aktiv geregelt", en: "Actively controlled", fr: "Régulation active", nl: "Actief geregeld" },
       eligible_for_control_status: { de: "Steuerungsbereit", en: "Ready for control", fr: "Prêt pour la commande", nl: "Gereed voor besturing" },
@@ -1347,7 +1349,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
         const grid = (scope.grid_entities || []).length ? scope.grid_entities.join(", ") : this._t("scope_no_grid");
         const phases = (scope.grid_phase_entities || []).map((entityId) => `${this._escape(this._hass?.states?.[entityId]?.attributes?.friendly_name || entityId)}: ${this._escape(this._value(this._hass?.states?.[entityId]))}`).join(" · ");
         const pvSources = (scope.pv_sources || []).map((source) => `${this._escape(source.name)} · ${this._escape(this._selectorText(source.mode))} · ${Number(source.power_entities.length)} ${this._t("scope_power_sensors")} · ${Number(source.forecast_count)} ${this._t("scope_forecasts")}`).join("<br>");
-        return `<article class="group-summary-card" style="padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:10px"><div class="system-head"><strong>${this._escape(scope.name)}</strong><span>${this._escape(this._t("scope_groups"))}: ${this._escape(groupNames)}</span></div><div class="device-meta">${this._escape(this._t("grid_mode"))}: ${this._escape(this._selectorText(scope.grid_mode))} · ${this._escape(this._t("scope_grid_sensors"))}: ${this._escape(grid)}</div>${phases ? `<div class="device-meta">${this._escape(this._t("scope_phase_sensors"))}: ${phases}</div>` : ""}<div class="device-meta">${pvSources || this._escape(this._t("scope_no_pv"))}</div></article>`;
+        return `<article class="group-summary-card" style="padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:10px"><div class="system-head"><strong>${this._escape(scope.name)}</strong><span>${this._escape(this._t("scope_groups"))}: ${this._escape(groupNames)}</span></div><div class="device-meta">${this._escape(this._t("grid_mode"))}: ${this._escape(this._selectorText(scope.grid_mode))} · ${this._escape(this._t("scope_grid_sensors"))}: ${this._escape(grid)}</div>${phases ? `<div class="device-meta">${this._escape(this._t("scope_phase_sensors"))}: ${phases}</div>` : ""}<div class="device-meta">${pvSources || this._escape(this._t("scope_no_pv"))}</div>${this._pvScopeStatus(scope.pv_sources || [])}</article>`;
       }).join("");
       const scopeEmpty = scopes ? "" : `<p class="muted">${this._escape(this._t("scope_none"))}</p>`;
       const topology = entry.electrical_topology || {};
@@ -1647,7 +1649,12 @@ class BatterySmartFlowDashboard extends HTMLElement {
       }
       const flowUrl = `config/config_entries/options/flow/${flow.flow_id}`;
       let step;
-      if (["systems_groups", "group_create", "group_edit_select", "group_remove"].includes(stepId)) {
+      // These editors are intentionally absent from the Home Assistant options
+      // start menu. Open them through the dashboard form's portal dispatcher.
+      if ([
+        "systems_groups", "group_create", "group_edit_select", "group_remove",
+        "energy_scopes", "electrical_topology",
+      ].includes(stepId)) {
         await this._hass.callApi("POST", flowUrl, { next_step_id: "dashboard" });
         step = await this._hass.callApi("POST", flowUrl, { _portal_action: stepId });
       } else {
@@ -1824,8 +1831,63 @@ class BatterySmartFlowDashboard extends HTMLElement {
       split: {de: "Getrennte Sensoren für Bezug und Einspeisung", en: "Separate import and export sensors", fr: "Capteurs distincts d’import et d’injection", nl: "Afzonderlijke sensoren voor afname en teruglevering"},
       aggregate: {de: "Ein Gesamtsensor", en: "One total sensor", fr: "Un capteur total", nl: "Eén totaalsensor"},
       components: {de: "Getrennte Komponentensensoren", en: "Separate component sensors", fr: "Capteurs de composants distincts", nl: "Afzonderlijke componentsensoren"},
+      pvSources: {de: "PV-Quellen", en: "PV sources", fr: "Sources photovoltaïques", nl: "PV-bronnen"},
+      pvPartial: {de: "PV-Messung teilweise verfügbar", en: "PV measurement partially available", fr: "Mesure PV partiellement disponible", nl: "PV-meting gedeeltelijk beschikbaar"},
+      pvUnavailable: {de: "PV-Messung nicht verfügbar", en: "PV measurement unavailable", fr: "Mesure PV indisponible", nl: "PV-meting niet beschikbaar"},
+      pvKnown: {de: "Bekannte PV-Teilsumme", en: "Known PV subtotal", fr: "Sous-total PV connu", nl: "Bekend PV-subtotaal"},
+      pvMissing: {de: "Sensor nicht verfügbar", en: "Sensor unavailable", fr: "Capteur indisponible", nl: "Sensor niet beschikbaar"},
     };
     return labels[key]?.[language] || labels[key]?.en || key;
+  }
+
+  _pvScopeStatus(sources) {
+    let known = 0;
+    let knownCount = 0;
+    const missing = [];
+    for (const source of sources) {
+      const absent = [];
+      for (const id of source.power_entities || []) {
+        const entity = this._hass?.states?.[id];
+        const value = typeof entity?.state === "string" && entity.state.trim() !== "" ? this._powerWatts(entity) : null;
+        if (value !== null && Number.isFinite(value)) {
+          known += value;
+          knownCount += 1;
+        } else {
+          absent.push(id);
+        }
+      }
+      if (absent.length) missing.push(source.name);
+    }
+    if (!missing.length) return "";
+    const language = String(this._hass?.locale?.language || "en").toLowerCase().split(/[-_]/)[0];
+    const subtotal = knownCount && Number.isFinite(known)
+      ? `<div>${this._escape(this._selectorText("pvKnown"))}: ${this._escape(new Intl.NumberFormat(language, {maximumFractionDigits: 1}).format(known))} W</div>`
+      : "";
+    return `<div class="device-meta" role="status"><strong>${this._escape(this._selectorText(knownCount ? "pvPartial" : "pvUnavailable"))}</strong>${subtotal}<div>${this._escape(this._selectorText("pvMissing"))}: ${missing.map((name) => this._escape(name)).join(", ")}</div></div>`;
+  }
+
+  _matchesEntitySearch(text, query) {
+    const normalize = (value) => String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
+    const haystack = normalize(text);
+    return normalize(query).trim().split(/\s+/).every((part) => haystack.includes(part));
+  }
+
+  _filterEntitySelect(select, query, picker) {
+    // Keep an unfiltered copy so clearing the search restores every option.
+    if (!select._entitySearchOptions) {
+      select._entitySearchOptions = [...select.options].map((option) => option.cloneNode(true));
+    }
+    const options = select._entitySearchOptions;
+    const previous = select.value;
+    const exact = query && options.find((option) => option.value && option.value.toLocaleLowerCase() === query);
+    const selected = exact ? exact.value : previous;
+    const matches = options.filter((option) => option.value && this._matchesEntitySearch(option.dataset.entityChoice || option.textContent, query));
+    // Keep the current selection available even when it does not match the search.
+    const visible = options.filter((option) => !option.value || !query || option.value === selected || matches.includes(option));
+    select.replaceChildren(...visible.map((option) => option.cloneNode(true)));
+    select.value = selected;
+    const hint = picker?.querySelector("[data-entity-no-results]");
+    if (hint) hint.hidden = !query || matches.length > 0;
   }
 
   _searchableMulti(name, choices, selectedValues) {
@@ -1840,7 +1902,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const selectedLabels = allChoices.filter((choice) => selectedValues.includes(String(choice.value))).map((choice) => choice.label);
     const searchLabel = this._selectorText(name.endsWith("entities") ? "search" : "searchChoices");
     const accessibleLabel = `${searchLabel} · ${this._optionsFieldLabel(name, "energy_scope_create")}`;
-    const searchHint = searchFirst ? `<p class="entity-search-hint" data-entity-search-hint>${this._escape(this._selectorText("searchPowerSensors"))}</p><p class="entity-search-hint" data-entity-no-results hidden>${this._escape(this._selectorText("noSearchResults"))}</p>` : "";
+    const searchHint = `${searchFirst ? `<p class="entity-search-hint" data-entity-search-hint>${this._escape(this._selectorText("searchPowerSensors"))}</p>` : ""}<p class="entity-search-hint" data-entity-no-results hidden>${this._escape(this._selectorText("noSearchResults"))}</p>`;
     return `<details class="entity-picker" data-option-multi="${this._escape(name)}" data-search-first="${searchFirst}"><summary data-selection-count>${this._escape(this._selectionSummary(selectedLabels))}</summary><input type="search" data-entity-search placeholder="${this._escape(searchLabel)}" aria-label="${this._escape(accessibleLabel)}">${searchHint}<div class="entity-choices">${rows}</div></details>`;
   }
 
@@ -1957,9 +2019,9 @@ class BatterySmartFlowDashboard extends HTMLElement {
         try { sensors = JSON.parse(step.description_placeholders?.grid_sensors || "[]"); } catch { /* Ignore malformed optional preview data. */ }
         try { pvSources = JSON.parse(step.description_placeholders?.pv_sources || "[]"); } catch { /* Ignore malformed optional preview data. */ }
         const memberCards = members.map((member, index) => `<article class="group-review-member"><span>${index + 1}</span><strong>${this._escape(member)}</strong></article>`).join("");
-        const sensorList = sensors.length ? sensors.map((sensor) => this._escape(sensor)).join(" · ") : this._escape(this._t("scope_no_grid"));
-        const pvList = pvSources.length ? pvSources.map((source) => this._escape(source)).join(" · ") : this._escape(this._t("scope_no_pv"));
-        preview = `<section class="topology-review-card group-wizard-review"><h3>${this._escape(this._t("group_wizard_review"))}</h3><div class="group-review-summary"><strong>${this._escape(name)}</strong><span>${this._escape(count)} ${this._escape(this._t("group_wizard_system_count"))}</span></div><div class="group-review-members">${memberCards || `<p class="muted">${this._escape(this._t("no_group_members"))}</p>`}</div><div class="group-review-strategy">${this._escape(this._t("group_objective"))}: ${this._escape(this._t(`group_objective_${step.description_placeholders?.objective || "near_zero"}`))} · ${this._escape(this._t("energy_scopes"))}: ${this._escape(step.description_placeholders?.scope_name || "")}</div><div class="group-review-sensors"><strong>${this._escape(this._t("grid_mode"))}: ${this._escape(this._selectorText(step.description_placeholders?.grid_mode || "none"))}</strong><small>${sensorList}</small><small>${pvList}</small></div>`;
+        const sensorList = sensors.length ? sensors.map((sensor) => `<li>${this._escape(sensor)}</li>`).join("") : `<li>${this._escape(this._t("scope_no_grid"))}</li>`;
+        const pvList = pvSources.length ? pvSources.map((source) => `<li>${this._escape(source)}</li>`).join("") : `<li>${this._escape(this._t("scope_no_pv"))}</li>`;
+        preview = `<section class="topology-review-card group-wizard-review"><h3>${this._escape(this._t("group_wizard_review"))}</h3><div class="group-review-summary"><strong>${this._escape(name)}</strong><span>${this._escape(count)} ${this._escape(this._t("group_wizard_system_count"))}</span></div><div class="group-review-members">${memberCards || `<p class="muted">${this._escape(this._t("no_group_members"))}</p>`}</div><div class="group-review-strategy">${this._escape(this._t("group_objective"))}: ${this._escape(this._t(`group_objective_${step.description_placeholders?.objective || "near_zero"}`))} · ${this._escape(this._t("energy_scopes"))}: ${this._escape(step.description_placeholders?.scope_name || "")}</div><div class="group-review-sensors"><strong>${this._escape(this._t("grid_mode"))}: ${this._escape(this._selectorText(step.description_placeholders?.grid_mode || "none"))}</strong><div><strong>${this._escape(this._t("scope_grid_sensors"))}</strong><ul>${sensorList}</ul></div><div><strong>${this._escape(this._selectorText("pvSources"))}</strong><ul>${pvList}</ul></div></div>`;
         if (step.description_placeholders?.objective === "ups_price_arbitrage") {
           preview += `<p class="group-review-strategy">${this._escape(this._t("ups_charge_target_soc_pct"))}: ${this._escape(step.description_placeholders.ups_charge_target_soc_pct)} % · ${this._escape(this._t("ups_reserve_soc_pct"))}: ${this._escape(step.description_placeholders.ups_reserve_soc_pct)} %</p>`;
         }
@@ -2035,7 +2097,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
             if (multiple) return `<div class="option-field"><span>${label}${help ? `<small class="option-help">${this._escape(help)}</small>` : ""}</span>${this._searchableMulti(field.name, choices, selectedValues)}</div>`;
             if (value && !entities.includes(String(value))) choices.unshift({value: String(value), label: String(value)});
             const options = [`<option value="">—</option>`, ...choices.map(({value: id, label: friendly}) => `<option data-entity-choice="${this._escape(`${friendly} ${id}`)}" value="${this._escape(id)}" ${selectedValues.includes(id) ? "selected" : ""}>${this._escape(`${friendly} · ${id}`)}</option>`)].join("");
-            return `<div class="option-field"><span>${label}${help ? `<small class="option-help">${this._escape(help)}</small>` : ""}</span><div class="entity-picker"><input type="search" data-entity-search placeholder="${this._escape(this._selectorText("search"))}" aria-label="${this._escape(`${this._selectorText("search")} · ${this._optionsFieldLabel(field.name, step.step_id)}`)}"><select data-option-field="${name}" data-option-required="${required}" aria-label="${label}">${options}</select></div></div>`;
+            return `<div class="option-field"><span>${label}${help ? `<small class="option-help">${this._escape(help)}</small>` : ""}</span><div class="entity-picker"><input type="search" data-entity-search placeholder="${this._escape(this._selectorText("search"))}" aria-label="${this._escape(`${this._selectorText("search")} · ${this._optionsFieldLabel(field.name, step.step_id)}`)}"><select data-option-field="${name}" data-option-required="${required}" aria-label="${label}">${options}</select><p class="entity-search-hint" data-entity-no-results hidden>${this._escape(this._selectorText("noSearchResults"))}</p></div></div>`;
           }
           const options = [...(multiple ? [] : [`<option value="">—</option>`]), ...entities.map((entityId) => `<option value="${this._escape(entityId)}" ${selectedValues.includes(entityId) ? "selected" : ""}>${this._escape(this._hass.states[entityId]?.attributes?.friendly_name || entityId)}</option>`)].join("");
           const help = ["energy_scope_create", "energy_scope_edit"].includes(step.step_id) ? this._gridSensorHelp(field.name) : "";
@@ -2283,9 +2345,16 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const contextSummary = direction === "charge" && chargeContextCounts
       ? `<small>${this._escape(this._t("training_charge_context"))}: ${this._escape(formatCount(chargeContextCounts.pv_regulation || 0))} / ${this._escape(formatCount(chargeContextCounts.fixed_or_other || 0))}</small>`
       : "";
+    const exclusionSummary = [
+      ["training_exclusion_grid", result?.rejected_invalid_grid_count],
+      ["training_exclusion_error", result?.rejected_missing_error_count],
+      ["training_exclusion_command", result?.rejected_command_skip_count],
+      ["training_exclusion_context", result?.rejected_context_count],
+      ["training_exclusion_profile", result?.rejected_profile_mismatch_count],
+    ].map(([key, count]) => this._escape(this._t(key)) + ": " + this._escape(formatCount(count || 0))).join(" · ");
     const qualitySummary = validRatio === null
       ? ""
-      : `${contextSummary}<small>${this._escape(this._t("training_sample_coverage"))}: ${this._escape(formatCount(sampleCount))} / ${this._escape(formatCount(directionSampleCount))} (${this._escape(`${(validRatio * 100).toLocaleString(locale, { maximumFractionDigits: 1 })} %`)})</small><small>${this._escape(this._t("training_unchanged_commands"))}: ${this._escape(formatCount(result.unchanged_command_sample_count || 0))}</small><small>${this._escape(this._t("training_sample_exclusions"))}: ${this._escape(formatCount(result.rejected_invalid_grid_count || 0))} / ${this._escape(formatCount(result.rejected_missing_error_count || 0))} / ${this._escape(formatCount(result.rejected_command_skip_count || 0))} / ${this._escape(formatCount(result.rejected_context_count || 0))} / ${this._escape(formatCount(result.rejected_profile_mismatch_count || 0))}</small>${observedConfidence !== null && minimumConfidence !== null ? `<small>${this._escape(this._t("training_confidence_summary"))}: ${this._escape(`${(observedConfidence * 100).toLocaleString(locale, { maximumFractionDigits: 1 })} % / ${(minimumConfidence * 100).toLocaleString(locale, { maximumFractionDigits: 0 })} %`)}</small>` : ""}`;
+      : `${contextSummary}<small>${this._escape(this._t("training_sample_coverage"))}: ${this._escape(formatCount(sampleCount))} / ${this._escape(formatCount(directionSampleCount))} (${this._escape(`${(validRatio * 100).toLocaleString(locale, { maximumFractionDigits: 1 })} %`)})</small><small>${this._escape(this._t("training_unchanged_commands"))}: ${this._escape(formatCount(result.unchanged_command_sample_count || 0))}</small><small>${exclusionSummary}</small>${observedConfidence !== null && minimumConfidence !== null ? `<small>${this._escape(this._t("training_confidence_summary"))}: ${this._escape(`${(observedConfidence * 100).toLocaleString(locale, { maximumFractionDigits: 1 })} % / ${(minimumConfidence * 100).toLocaleString(locale, { maximumFractionDigits: 0 })} %`)}</small>` : ""}`;
     const responseLatency = Number.isFinite(Number(result?.command_to_effect_p95_seconds))
       ? `${Number(result.command_to_effect_p95_seconds).toLocaleString(locale, { maximumFractionDigits: 1 })} s`
       : "—";
@@ -3411,6 +3480,20 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .topology-form-errors{margin:0 0 12px;padding:10px 13px;border:1px solid #8b4848;border-left:4px solid #ec7777;border-radius:8px;background:#382426;color:#ffdede}.topology-form-errors p{margin:0;line-height:1.45}.topology-form-errors p+p{margin-top:6px}
         .group-wizard-actions{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 22px;padding:14px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(135deg,rgba(20,183,213,.08),rgba(34,46,54,.34))}.group-wizard-actions .apply{margin:0;min-width:150px}.group-wizard-actions .apply:first-child{border-color:var(--cyan);background:#123d4b}.group-wizard-actions .apply:last-child{border-color:#6a5151;background:#33282a}
         .options-modal-backdrop{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;padding:clamp(12px,4vw,36px);overflow:auto;background:rgba(5,8,10,.76);backdrop-filter:blur(5px)}.options-modal{box-sizing:border-box;display:flex;flex-direction:column;width:min(100%,720px);max-height:min(90vh,900px);min-width:0;overflow:hidden;padding:22px;border:1px solid #3c6877;border-top:3px solid #35bddc;border-radius:14px;background:#1b1e21;color:#e7e9eb;box-shadow:0 24px 80px #000a;animation:settings-dialog-enter .18s ease-out}.options-modal-wide{width:min(100%,1080px)}.options-modal-topology{width:min(100%,1160px)}.options-modal .option-editor-body{box-sizing:border-box;width:100%;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:0 4px 4px 0}.options-modal-sensors .option-field{box-sizing:border-box;width:100%;display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.5fr);align-items:start;gap:12px;min-width:0;margin:8px 0;padding:12px}.options-modal-sensors .option-field>span{min-width:0;overflow-wrap:anywhere}.options-modal-sensors .option-field>.entity-picker,.options-modal-sensors .option-field>select,.options-modal-sensors .option-field>input:not([type=checkbox]){box-sizing:border-box;width:100%;min-width:0;max-width:100%}.options-modal-sensors .entity-picker{display:grid;gap:8px;min-width:0;max-width:100%;overflow:hidden}.options-modal-sensors details.entity-picker{display:block}.options-modal-sensors .entity-picker input[type=search]{box-sizing:border-box;width:100%;min-width:0;max-width:100%}.options-modal-sensors .entity-search-hint{margin:0;color:var(--muted);font-size:12px;line-height:1.4}.options-modal-sensors .entity-picker summary{min-width:0;overflow-wrap:anywhere;cursor:pointer;padding:10px 12px;border:1px solid #3d7888;border-radius:7px;background:#17323d;color:#e4f6fa}.options-modal-sensors .entity-choices{max-height:min(230px,32vh);min-width:0;overflow-x:hidden;overflow-y:auto;margin-top:8px;border:1px solid #35464e;border-radius:7px;background:#131c22}.options-modal-sensors .entity-choice{display:flex;align-items:flex-start;gap:10px;width:100%;min-width:0;box-sizing:border-box;padding:9px 11px;cursor:pointer;border-bottom:1px solid #2c383e}.options-modal-sensors .entity-choice[hidden]{display:none}.options-modal-sensors .entity-choice input{flex:none;width:18px;height:18px;margin-top:2px}.options-modal-sensors .entity-choice span{flex:1;min-width:0;overflow-wrap:anywhere}.options-modal-sensors .entity-choice small{display:block;color:var(--muted);font-size:11px;overflow-wrap:anywhere}.options-modal-header{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #343a40}.options-modal-header h2{margin:0;font-size:19px}.options-modal-header small{display:block;margin-top:6px;color:var(--muted);line-height:1.45}.options-modal-close{flex:none;width:38px;height:38px;border:1px solid #4b535a;border-radius:8px;background:#25292d;color:#eef0f1;font-size:25px;line-height:1;cursor:pointer}.options-modal-close:hover{border-color:var(--cyan);background:#183847}.options-modal-cancel{flex:none;margin-top:12px}@keyframes settings-dialog-enter{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}@media(max-width:700px){.options-modal-sensors .option-field{grid-template-columns:minmax(0,1fr);gap:8px}}@media(max-width:520px){.group-wizard-actions{display:grid;grid-template-columns:1fr}.group-wizard-actions .apply{width:100%}.options-modal-backdrop{place-items:end center;padding:0}.options-modal{width:100%;max-height:92vh;padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-radius:16px 16px 0 0}.options-modal .options-field input:not([type=checkbox]),.options-modal .options-field select{max-width:65%}}@media(prefers-reduced-motion:reduce){.options-modal{animation:none}}
+        .option-editor .entity-picker{display:grid;gap:8px;min-width:0;width:100%}
+        .option-editor details.entity-picker{display:block}
+        .option-editor details.entity-picker summary{cursor:pointer;overflow-wrap:anywhere;padding:10px 12px;border:1px solid #3d7888;border-radius:7px;background:#17323d;color:#e4f6fa}
+        .option-editor details.entity-picker[open] summary{margin-bottom:8px}
+        .option-editor .entity-picker input[type=search],.option-editor .entity-picker select{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+        .option-editor .entity-picker .entity-choices{max-height:230px;overflow:auto;overscroll-behavior:contain}
+        .option-editor .entity-choice{display:flex;align-items:flex-start;gap:10px;padding:8px;min-width:0;border-bottom:1px solid var(--line);cursor:pointer}
+        .option-editor .entity-choice[hidden],.entity-search-hint[hidden]{display:none}
+        .option-editor .entity-choice input{flex:none}
+        .option-editor .entity-choice span,.group-review-sensors li{min-width:0;overflow-wrap:anywhere}
+        .option-editor .entity-choice small{display:block;color:var(--muted)}
+        .group-review-sensors{display:grid;gap:12px;padding:12px 0;min-width:0}
+        .group-review-sensors ul{margin:5px 0 0;padding-inline-start:20px;display:grid;gap:4px}
+        @media(max-width:700px){.option-editor .option-field:has(.entity-picker){flex-direction:column;align-items:stretch}}
       </style>
       <main class="shell">
         <header><div><p class="sub">${this._escape(this._t("subtitle"))}</p><small class="versionline">${this._escape(this._t("version"))} ${this._escape(this._panel?.config?.integration_version || "—")} · ${this._escape(this._t("dashboard_version"))} ${this._escape(this._panel?.config?.dashboard_version || "—")}</small><a class="home-link" href="/" data-home>← ${this._escape(this._t("home_assistant"))}</a></div><div class="badge">● ${this._escape(this._t("live"))} ${this._escape(updated)}</div></header>

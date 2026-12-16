@@ -124,6 +124,7 @@ class RuntimeSnapshot:
     grid_sensor_configured: bool = True
     grid_sensor_valid: bool = True
     pv_sensor_valid: bool = True
+    pv_partial_w: float | None = None
     soc_limits_valid: bool = True
     power_limits_valid: bool = True
 

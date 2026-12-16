@@ -1,4 +1,4 @@
-"""Rebuild a verified local ZenSDK inventory when Cloud is unavailable."""
+"""Rebuild configured local inventories when Cloud is unavailable."""
 
 from __future__ import annotations
 
@@ -23,6 +23,25 @@ def cached_zensdk_bootstrap(
     required_members: frozenset[str],
 ) -> ZendureCloudBootstrap | None:
     """Use only configured ZenSDK records with full, matching identities."""
+    return _cached_bootstrap(records, selected_device, required_members, allow_mqtt=False)
+
+
+def cached_local_bootstrap(
+    records: Mapping[str, Any],
+    selected_device: str | None,
+    required_members: frozenset[str],
+) -> ZendureCloudBootstrap | None:
+    """Restore explicitly configured local devices, pending live verification."""
+    return _cached_bootstrap(records, selected_device, required_members, allow_mqtt=True)
+
+
+def _cached_bootstrap(
+    records: Mapping[str, Any],
+    selected_device: str | None,
+    required_members: frozenset[str],
+    *,
+    allow_mqtt: bool,
+) -> ZendureCloudBootstrap | None:
 
     if not selected_device or not records:
         return None
@@ -32,8 +51,11 @@ def cached_zensdk_bootstrap(
             return None
         if record.get("setup_status") != "configured":
             continue
-        # A mixed Cloud or legacy setup must still have its account bootstrap.
-        if record.get("transport") != ZendureTransport.ZENSDK.value:
+        transport = record.get("transport")
+        allowed = {ZendureTransport.ZENSDK.value}
+        if allow_mqtt:
+            allowed.add(ZendureTransport.LOCAL_MQTT.value)
+        if transport not in allowed:
             return None
         prefix = f"{ZendureTransport.CLOUD_MQTT.value}:"
         serial = record.get("serial_number")
@@ -54,9 +76,11 @@ def cached_zensdk_bootstrap(
             product_id=record.get("product_id") or None,
             product_model=model,
         )
+        expected = ZendureTransport(transport)
         if (
             resolve_zendure_device(identity) is None
-            or preferred_local_transport(identity) is not ZendureTransport.ZENSDK
+            or preferred_local_transport(identity) is not expected
+            or (expected is ZendureTransport.LOCAL_MQTT and not identity.product_id)
         ):
             return None
         candidate = DiscoveryCandidate(

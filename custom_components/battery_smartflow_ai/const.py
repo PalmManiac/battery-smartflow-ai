@@ -39,7 +39,7 @@ def virtual_device_model(language: str | None) -> str:
 
 INTEGRATION_MANUFACTURER = "PalmManiac"
 INTEGRATION_MODEL = "Home Assistant Integration"
-INTEGRATION_VERSION = "6.1.0-beta3"
+INTEGRATION_VERSION = "6.1.0-beta8"
 
 # V5 native Zendure discovery is observation-only in the first development
 # build. The App Token is account discovery material and must never be copied
@@ -280,6 +280,14 @@ MANUAL_ACTIONS = [
     MANUAL_DISCHARGE,
     MANUAL_CONST_DISCHARGE,
 ]
+
+
+def effective_manual_action(ai_mode: str | None, stored_action: str | None) -> str:
+    """Apply the saved action only while manual mode is selected."""
+
+    if normalize_ai_mode(ai_mode) != AI_MODE_MANUAL:
+        return MANUAL_STANDBY
+    return stored_action if stored_action in MANUAL_ACTIONS else MANUAL_STANDBY
 
 # ==================================================
 # Settings (Number entities) – entity keys

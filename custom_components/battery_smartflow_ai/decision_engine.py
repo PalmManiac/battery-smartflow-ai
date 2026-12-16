@@ -849,7 +849,13 @@ class ReserveChargeRule(BaseRule):
 
 class PvRule(BaseRule):
     def evaluate(self, engine, ctx):
-        if not bool(ctx.pv_sensor_valid):
+        # A known partial PV reading can support surplus charging only when
+        # the grid meter independently confirms export without battery output.
+        if not bool(ctx.pv_sensor_valid) and not (
+            ctx.grid_sensor_valid
+            and float(ctx.pv_partial_w or 0.0) > 0.0
+            and engine._pv_attributable_export_w(ctx) > 0.0
+        ):
             return None
 
         planning = engine._evaluate_adaptive_planning(ctx)
