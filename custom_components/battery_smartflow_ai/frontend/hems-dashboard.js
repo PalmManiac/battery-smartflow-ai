@@ -3277,7 +3277,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const history = entity
         ? ` data-history-entity="${this._escape(entity.entity_id)}" role="button" tabindex="0" aria-label="${this._escape(`${label} · ${display} · ${this._t("show_history")}`)}"`
         : "";
-      return `<article class="autarky-gauge-card${entity ? " history-card" : ""}${percentage === null ? " gauge-unavailable" : ""}" data-render-key="autarky:${key}"${history}><div class="autarky-gauge"><svg viewBox="0 0 176 108" role="img" aria-label="${this._escape(`${label}: ${display}`)}"><path class="autarky-gauge-track" d="M 12 94 A 76 76 0 0 1 164 94" pathLength="239"/><path class="autarky-gauge-fill" d="M 12 94 A 76 76 0 0 1 164 94" pathLength="239" stroke-dasharray="${dash}"/></svg><strong>${this._escape(display)}</strong></div><span>${this._escape(label)}</span></article>`;
+      return `<article class="autarky-gauge-card${entity ? " history-card" : ""}${percentage === null ? " gauge-unavailable" : ""}" data-render-key="autarky:${key}"${history}><div class="autarky-gauge"><svg viewBox="0 0 176 108" role="img" aria-label="${this._escape(`${label}: ${display}`)}"><path class="autarky-gauge-track" d="M 16 94 A 72 72 0 0 1 160 94" pathLength="239"/><path class="autarky-gauge-fill" d="M 16 94 A 72 72 0 0 1 160 94" pathLength="239" style="stroke-dasharray:${dash}"/></svg><strong>${this._escape(display)}</strong></div><span>${this._escape(label)}</span></article>`;
     }).join("");
     return `<section class="autarky-panel"><div class="autarky-panel-head"><h3>${this._escape(this._t("autarky_title"))}</h3></div><div class="autarky-gauges">${gauges}</div></section>`;
   }
@@ -3495,7 +3495,8 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .group-review-sensors ul{margin:5px 0 0;padding-inline-start:20px;display:grid;gap:4px}
         @media(max-width:700px){.option-editor .option-field:has(.entity-picker){flex-direction:column;align-items:stretch}}
         .autarky-gauge-card>span{font-size:clamp(13px,1.05vw,16px);font-weight:500;line-height:1.35}
-        .autarky-gauge-track,.autarky-gauge-fill{stroke-width:17}
+        .autarky-gauge-track,.autarky-gauge-fill{stroke-width:24}
+        .autarky-gauge>strong{font-size:clamp(26px,2.5vw,36px);font-weight:650;top:67%}
         .autarky-gauge-fill{transition:stroke-dasharray .7s ease-in-out}
         .gauge-unavailable .autarky-gauge-fill{transition:none}
         @media(prefers-reduced-motion:reduce){.autarky-gauge-fill{transition:none}}
