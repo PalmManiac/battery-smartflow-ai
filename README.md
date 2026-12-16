@@ -522,10 +522,15 @@ price and influences the detection of price peaks.
 
 Formula:
 
-Peak threshold = max(
-Average price × (1 + peak price markup / 100),
-Average price + €0.03
+Peak threshold = average price + max(
+  abs(average price) × peak price markup / 100,
+  (maximum price − minimum price) × 0.10
 )
+
+The average, minimum and maximum come from the price series used for the
+calculation. The observed price range provides a minimum separation of 10% of
+that range. For example, with an average of €0.28/kWh, a range from €0.23 to
+€0.35/kWh and a 10% markup, the threshold is €0.308/kWh.
 
 Default: **35%**
 
@@ -1137,10 +1142,15 @@ Durchschnitt liegen muss, und beeinflusst so die Erkennung von Preisspitzen.
 
 Formel:
 
-Peak-Schwelle = max(
-Durchschnittspreis × (1 + Peakpreis-Aufschlag / 100),
-Durchschnittspreis + 0,03 €
+Peak-Schwelle = Durchschnittspreis + max(
+  abs(Durchschnittspreis) × Peakpreis-Aufschlag / 100,
+  (Höchstpreis − Mindestpreis) × 0,10
 )
+
+Durchschnitt, Mindest- und Höchstpreis stammen aus der für die Berechnung
+verwendeten Preisreihe. Als Mindestabstand dienen 10 % der beobachteten
+Preisspanne. Bei 0,28 €/kWh Durchschnitt, 0,23 bis 0,35 €/kWh Preisspanne und
+10 % Aufschlag ergibt sich beispielsweise eine Schwelle von 0,308 €/kWh.
 
 Standard: **35 %**
 
