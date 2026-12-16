@@ -3496,7 +3496,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
         @media(max-width:700px){.option-editor .option-field:has(.entity-picker){flex-direction:column;align-items:stretch}}
         .autarky-gauge-card>span{font-size:clamp(13px,1.05vw,16px);font-weight:500;line-height:1.35}
         .autarky-gauge-track,.autarky-gauge-fill{stroke-width:24}
-        .autarky-gauge>strong{font-size:clamp(26px,2.5vw,36px);font-weight:650;top:67%}
+        .autarky-gauge>strong{font-size:clamp(24px,2.25vw,32px);font-weight:650;top:67%}
         .autarky-gauge-fill{transition:stroke-dasharray .7s ease-in-out}
         .gauge-unavailable .autarky-gauge-fill{transition:none}
         @media(prefers-reduced-motion:reduce){.autarky-gauge-fill{transition:none}}
