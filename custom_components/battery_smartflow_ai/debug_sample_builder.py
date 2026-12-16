@@ -18,6 +18,7 @@ _RAW_VALUE_KEYS = (
     "pv_w",
     "pv_sensor_valid",
     "pv_measurement_source",
+    "pv_partial_w",
     "pv_source_readings",
     "native_pv_w",
     "native_pv_configured",

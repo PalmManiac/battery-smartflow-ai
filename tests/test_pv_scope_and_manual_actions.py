@@ -10,6 +10,7 @@ from custom_components.battery_smartflow_ai.const import (
     effective_manual_action,
 )
 from custom_components.battery_smartflow_ai.pv_measurements import (
+    normalize_pv_reading,
     resolve_pv_measurement,
 )
 
@@ -52,6 +53,22 @@ class PVScopeAndManualActionTests(unittest.TestCase):
                 self.assertIsNone(result.power_w)
                 self.assertEqual(result.source, "external_incomplete")
                 self.assertEqual(result.readings[1]["status"], status)
+                self.assertEqual(result.partial_power_w, 500)
+
+    def test_partial_subtotal_distinguishes_zero_from_no_readings(self) -> None:
+        zero = resolve_pv_measurement([("sensor.a", "0"), ("sensor.b", None)], native_power_w=90)
+        absent = resolve_pv_measurement([("sensor.a", None)], native_power_w=90)
+        complete = resolve_pv_measurement([("sensor.a", "0")], native_power_w=90)
+        self.assertEqual(zero.partial_power_w, 0)
+        self.assertIsNone(absent.partial_power_w)
+        self.assertIsNone(complete.partial_power_w)
+
+    def test_pv_readings_are_normalized_to_watts(self) -> None:
+        self.assertEqual(normalize_pv_reading("1.4", "kW"), 1400)
+        self.assertEqual(normalize_pv_reading("35", "W"), 35)
+        self.assertEqual(normalize_pv_reading("unavailable", "kW"), "unavailable")
+        result = resolve_pv_measurement([("sensor.a", normalize_pv_reading("7", "kWh"))], native_power_w=None)
+        self.assertEqual(result.readings[0]["status"], "invalid")
 
     def test_native_fallback_only_without_configured_external_sources(self) -> None:
         self.assertEqual(resolve_pv_measurement([], native_power_w=61).power_w, 61)

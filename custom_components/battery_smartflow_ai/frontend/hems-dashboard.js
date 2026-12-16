@@ -1349,7 +1349,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
         const grid = (scope.grid_entities || []).length ? scope.grid_entities.join(", ") : this._t("scope_no_grid");
         const phases = (scope.grid_phase_entities || []).map((entityId) => `${this._escape(this._hass?.states?.[entityId]?.attributes?.friendly_name || entityId)}: ${this._escape(this._value(this._hass?.states?.[entityId]))}`).join(" · ");
         const pvSources = (scope.pv_sources || []).map((source) => `${this._escape(source.name)} · ${this._escape(this._selectorText(source.mode))} · ${Number(source.power_entities.length)} ${this._t("scope_power_sensors")} · ${Number(source.forecast_count)} ${this._t("scope_forecasts")}`).join("<br>");
-        return `<article class="group-summary-card" style="padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:10px"><div class="system-head"><strong>${this._escape(scope.name)}</strong><span>${this._escape(this._t("scope_groups"))}: ${this._escape(groupNames)}</span></div><div class="device-meta">${this._escape(this._t("grid_mode"))}: ${this._escape(this._selectorText(scope.grid_mode))} · ${this._escape(this._t("scope_grid_sensors"))}: ${this._escape(grid)}</div>${phases ? `<div class="device-meta">${this._escape(this._t("scope_phase_sensors"))}: ${phases}</div>` : ""}<div class="device-meta">${pvSources || this._escape(this._t("scope_no_pv"))}</div></article>`;
+        return `<article class="group-summary-card" style="padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:10px"><div class="system-head"><strong>${this._escape(scope.name)}</strong><span>${this._escape(this._t("scope_groups"))}: ${this._escape(groupNames)}</span></div><div class="device-meta">${this._escape(this._t("grid_mode"))}: ${this._escape(this._selectorText(scope.grid_mode))} · ${this._escape(this._t("scope_grid_sensors"))}: ${this._escape(grid)}</div>${phases ? `<div class="device-meta">${this._escape(this._t("scope_phase_sensors"))}: ${phases}</div>` : ""}<div class="device-meta">${pvSources || this._escape(this._t("scope_no_pv"))}</div>${this._pvScopeStatus(scope.pv_sources || [])}</article>`;
       }).join("");
       const scopeEmpty = scopes ? "" : `<p class="muted">${this._escape(this._t("scope_none"))}</p>`;
       const topology = entry.electrical_topology || {};
@@ -1832,8 +1832,38 @@ class BatterySmartFlowDashboard extends HTMLElement {
       aggregate: {de: "Ein Gesamtsensor", en: "One total sensor", fr: "Un capteur total", nl: "Eén totaalsensor"},
       components: {de: "Getrennte Komponentensensoren", en: "Separate component sensors", fr: "Capteurs de composants distincts", nl: "Afzonderlijke componentsensoren"},
       pvSources: {de: "PV-Quellen", en: "PV sources", fr: "Sources photovoltaïques", nl: "PV-bronnen"},
+      pvPartial: {de: "PV-Messung teilweise verfügbar", en: "PV measurement partially available", fr: "Mesure PV partiellement disponible", nl: "PV-meting gedeeltelijk beschikbaar"},
+      pvUnavailable: {de: "PV-Messung nicht verfügbar", en: "PV measurement unavailable", fr: "Mesure PV indisponible", nl: "PV-meting niet beschikbaar"},
+      pvKnown: {de: "Bekannte PV-Teilsumme", en: "Known PV subtotal", fr: "Sous-total PV connu", nl: "Bekend PV-subtotaal"},
+      pvMissing: {de: "Sensor nicht verfügbar", en: "Sensor unavailable", fr: "Capteur indisponible", nl: "Sensor niet beschikbaar"},
     };
     return labels[key]?.[language] || labels[key]?.en || key;
+  }
+
+  _pvScopeStatus(sources) {
+    let known = 0;
+    let knownCount = 0;
+    const missing = [];
+    for (const source of sources) {
+      const absent = [];
+      for (const id of source.power_entities || []) {
+        const entity = this._hass?.states?.[id];
+        const value = typeof entity?.state === "string" && entity.state.trim() !== "" ? this._powerWatts(entity) : null;
+        if (value !== null && Number.isFinite(value)) {
+          known += value;
+          knownCount += 1;
+        } else {
+          absent.push(id);
+        }
+      }
+      if (absent.length) missing.push(source.name);
+    }
+    if (!missing.length) return "";
+    const language = String(this._hass?.locale?.language || "en").toLowerCase().split(/[-_]/)[0];
+    const subtotal = knownCount && Number.isFinite(known)
+      ? `<div>${this._escape(this._selectorText("pvKnown"))}: ${this._escape(new Intl.NumberFormat(language, {maximumFractionDigits: 1}).format(known))} W</div>`
+      : "";
+    return `<div class="device-meta" role="status"><strong>${this._escape(this._selectorText(knownCount ? "pvPartial" : "pvUnavailable"))}</strong>${subtotal}<div>${this._escape(this._selectorText("pvMissing"))}: ${missing.map((name) => this._escape(name)).join(", ")}</div></div>`;
   }
 
   _matchesEntitySearch(text, query) {

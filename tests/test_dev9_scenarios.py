@@ -24,6 +24,7 @@ from custom_components.battery_smartflow_ai.decision_engine import (  # noqa: E4
     DecisionEngine,
     LearnedPlanningRule,
     PvHouseLoadPassthroughRule,
+    PvRule,
     PricePoint,
 )
 from custom_components.battery_smartflow_ai.learned_planning import (  # noqa: E402
@@ -708,6 +709,30 @@ class Dev9OptionalDataScenarios(unittest.TestCase):
         )
 
         self.assertNotEqual(result.reason, "pv_surplus_charge")
+
+    def test_partial_pv_requires_independent_export_evidence(self) -> None:
+        base = context(
+            pv_sensor_valid=False,
+            pv_partial_w=1460.0,
+            pv_w=0.0,
+            grid_import_w=0.0,
+            grid_export_w=500.0,
+            pv_charge_start_counter=10,
+            automatic_planning_allowed=False,
+        )
+        rule = PvRule()
+        result = rule.evaluate(DecisionEngine(), base)
+        self.assertIsNotNone(result)
+        self.assertEqual(result.reason, "pv_surplus_charge")
+        for changes in (
+            {"grid_sensor_valid": False},
+            {"grid_export_w": 0.0},
+            {"battery_discharge_w": 500.0},
+            {"pv_partial_w": None},
+            {"pv_partial_w": 0.0},
+        ):
+            with self.subTest(changes=changes):
+                self.assertIsNone(rule.evaluate(DecisionEngine(), replace(base, **changes)))
 
     def test_legacy_reasons_have_neutral_strategic_labels(self) -> None:
         autarky = DecisionEngine().evaluate(

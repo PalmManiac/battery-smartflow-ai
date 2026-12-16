@@ -171,7 +171,7 @@ from .hardware.shelly_3em import (
     Shelly3EMError,
     async_read_shelly_3em_power,
 )
-from .pv_measurements import resolve_pv_measurement
+from .pv_measurements import normalize_pv_reading, resolve_pv_measurement
 from .forecast import (
     async_build_forecast_summary,
     device_forecast_energy_until,
@@ -7429,7 +7429,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 else "home_assistant_entity"
             )
             pv_entity_ids = self._configured_pv_entities()
-            pv_raw_values = [self._state(entity_id) for entity_id in pv_entity_ids]
+            pv_raw_values = []
+            for entity_id in pv_entity_ids:
+                state = self.hass.states.get(entity_id)
+                unit = state.attributes.get("unit_of_measurement") if state else None
+                pv_raw_values.append(normalize_pv_reading(self._state(entity_id), unit))
             native_pv = _to_float(self._state(self.entities.native_pv), None)
             if native_state is not None:
                 native_pv = float(native_state.pv_power_w.value) if native_state.pv_power_w.valid else None
@@ -8546,6 +8550,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 grid_sensor_configured=bool(grid_sensor_configured),
                 grid_sensor_valid=bool(grid_sensor_valid),
                 pv_sensor_valid=bool(pv_sensor_valid),
+                pv_partial_w=pv_measurement.partial_power_w,
                 soc_limits_valid=bool(soc_limits_valid),
                 power_limits_valid=bool(power_limits_valid),
             )
@@ -11156,6 +11161,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 grid_sensor_configured=bool(grid_sensor_configured),
                 grid_sensor_valid=bool(grid_sensor_valid),
                 pv_sensor_valid=bool(pv_sensor_valid),
+                pv_partial_w=pv_measurement.partial_power_w,
                 soc_limits_valid=bool(soc_limits_valid),
                 power_limits_valid=bool(power_limits_valid),
             )
@@ -11192,6 +11198,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "pv_w": pv_w,
                 "pv_sensor_valid": bool(pv_sensor_valid),
                 "pv_measurement_source": pv_measurement.source,
+                "pv_partial_w": pv_measurement.partial_power_w,
                 "pv_source_readings": list(pv_measurement.readings),
                 "native_pv_w": native_pv_w,
                 "native_pv_configured": native_pv_configured,
