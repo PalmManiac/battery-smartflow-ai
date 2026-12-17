@@ -12407,6 +12407,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     strategy_selection_override_reason
                 ),
                 "strategy_candidates": strategy_candidates,
+                "automatic_discharge_diagnostics": (
+                    self._engine.last_discharge_diagnostics
+                ),
                 "source_reason": source_reason,
                 "source_action": source_action,
                 "source_ac_mode": source_ac_mode,

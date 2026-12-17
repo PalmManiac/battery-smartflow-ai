@@ -1196,6 +1196,7 @@ class ManualRule(BaseRule):
 class DecisionEngine:
     def __init__(self):
         self._collecting_candidates = False
+        self.last_discharge_diagnostics: dict[str, Any] = {"status": "not_evaluated"}
         self._last_strategy_selection: dict[str, Any] = {
             "candidate_count": 0,
             "eligible_candidate_count": 0,
@@ -1434,6 +1435,40 @@ class DecisionEngine:
             and ctx.automatic_planning_allowed
         )
         
+    def _automatic_discharge_checks(self, ctx: DecisionContext) -> dict[str, Any]:
+        """Explain the gates used by the automatic peak and arbitrage rules.
+
+        A permitted automatic context alone does not produce a discharge
+        candidate. Keep these diagnostics separate from candidate selection.
+        """
+        if ctx.ai_mode != "automatic":
+            return {"status": "not_automatic"}
+
+        price = self._current_import_price(ctx)
+        effective = self._compute_effective_discharge_threshold(ctx)
+        checks = {
+            "price_available": price is not None,
+            "soc_above_minimum": ctx.soc > ctx.soc_min,
+            "grid_sensor_valid": bool(ctx.grid_sensor_valid),
+            "additional_battery_charging": float(ctx.additional_battery_charge_w or 0.0) > 0.0,
+            "discharge_protection_active": self._discharge_protection_active(ctx),
+            "automatic_context_allowed": self._automatic_discharge_context_allows(ctx),
+            "pv_surplus_blocks": self._pv_surplus_blocks_discharge(ctx),
+            "relative_price_reached": self._relative_discharge_price_reached(ctx),
+            "market_window_reached": self._is_market_discharge_window(ctx),
+            "effective_price_reached": self._is_effective_discharge_price_reached(ctx),
+            "adaptive_peak_detected": self._detect_adaptive_peak(ctx),
+            "very_expensive_reached": (
+                price is not None and price >= ctx.very_expensive_threshold
+            ),
+        }
+        return {
+            "status": "evaluated",
+            "current_price": price,
+            "effective_threshold": effective,
+            "checks": checks,
+        }
+
     def _automatic_discharge_context_allows(
         self,
         ctx: DecisionContext,
@@ -3060,6 +3095,7 @@ class DecisionEngine:
         decides which strategy wins before the V4.3 priority model is applied.
         """
 
+        self.last_discharge_diagnostics = {"status": "invalid_context"}
         context_error = self._context_validation_reason(ctx)
         if context_error is not None:
             selected = self._context_error_candidate(ctx, context_error)
@@ -3077,4 +3113,8 @@ class DecisionEngine:
         )
         selected, eligible = self._select_candidate(ctx, evaluated)
         self._record_strategy_selection(evaluated, eligible, selected)
+        if selected["result"].action == "idle":
+            self.last_discharge_diagnostics = self._automatic_discharge_checks(ctx)
+        else:
+            self.last_discharge_diagnostics = {"status": "active_decision"}
         return selected["result"]
