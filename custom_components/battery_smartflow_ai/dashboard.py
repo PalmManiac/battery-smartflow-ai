@@ -251,6 +251,7 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     "grid_mode": scope["grid_mode"],
                     "grid_entities": grid_entities,
                     "grid_phase_entities": scope["grid_phase_power_entities"],
+                    "phase_export_limits": scope.get("phase_export_limits", []),
                     "pv_sources": [
                         {
                             "name": source["name"],
@@ -301,6 +302,11 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     "sensor",
                     DOMAIN,
                     f"{DOMAIN}_{entry.entry_id}_shadow_allocation_status",
+                ),
+                "phase_export_limit_entity": entity_registry.async_get_entity_id(
+                    "sensor",
+                    DOMAIN,
+                    f"{DOMAIN}_{entry.entry_id}_phase_export_limit_status",
                 ),
                 "groups": group_summaries,
                 "ungrouped": ungrouped,

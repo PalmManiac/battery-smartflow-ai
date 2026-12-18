@@ -1,0 +1,439 @@
+"""Optional per-phase export limit enforced as a discharge cap.
+
+Some installations connect the battery inverter to a single phase. A
+net-metering meter only sees the sum of all phases, so with heavy loads on
+the other phases the battery phase may export far more than allowed (e.g.
+800 W for plug-in systems) while the total grid power is still around 0 W.
+
+All measurements (grid import/export, PV surplus, house load) stay real. The
+limit is enforced only on the device command: the output limit is capped to
+
+    cap = base_output + (allowed_export - measured_phase_export)
+
+with ``allowed_export = limit - buffer`` and ``base_output`` the last commanded
+output (or the measured output, once the command has settled). Applied every cycle this converges
+like an integral controller: as long as the battery phase exports less than
+``allowed_export`` the cap stays above the requested output and nothing
+changes; above that, the output is reduced by the excess. Because the cap is
+applied as the last step before the command, it holds in every operating
+mode (automatic, manual, planned, constant discharge).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+LIMITED_PHASES = ("l1", "l2", "l3")
+DEFAULT_LIMIT_W = 800.0
+DEFAULT_BUFFER_W = 100.0
+DEFAULT_FALLBACK_OUTPUT_W = 800.0
+PHASE_EXPORT_CIRCUIT_PREFIX = "__phase_export_limit_"
+# A phase reading older than this is treated like a missing one. Meters
+# report every few seconds; two minutes tolerates slow cloud meters while
+# still catching a frozen sensor.
+PHASE_SENSOR_MAX_AGE_S = 120.0
+
+
+def phase_reading_is_stale(age_s: Any, max_age_s: Any = PHASE_SENSOR_MAX_AGE_S) -> bool:
+    """Return True if a phase reading is too old to be trusted.
+
+    An unknown age (``None``) is not stale: the reading is then judged by its
+    value alone.
+    """
+
+    age = _finite(age_s)
+    limit = _finite(max_age_s)
+    return age is not None and limit is not None and limit > 0 and age > limit
+
+
+def _finite(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def allowed_phase_export_w(limit_w: Any, buffer_w: Any = 0.0) -> float | None:
+    """Return ``limit - buffer`` (>= 0) or ``None`` when the limit is disabled."""
+
+    limit = _finite(limit_w)
+    if limit is None or limit <= 0.0:
+        return None
+    buffer = max(0.0, _finite(buffer_w) or 0.0)
+    return max(0.0, limit - buffer)
+
+
+def compute_phase_export_cap_w(
+    *,
+    phase_power_w: Any,
+    last_output_w: Any,
+    limit_w: Any,
+    buffer_w: Any = 0.0,
+    fallback_output_w: Any = 800.0,
+    measured_output_w: Any = None,
+    phase_pv_power_w: Any = None,
+    phase_pv_valid: bool = True,
+) -> float | None:
+    """Return the maximum output limit for this cycle, or ``None`` if disabled.
+
+    ``phase_power_w`` is the signed power of the battery phase
+    (positive = import, negative = export). If the phase reading is invalid,
+    no calculation is done and the output is capped to the user-defined
+    ``fallback_output_w`` (default 800 W) minus ``phase_pv_power_w``, the
+    summed power of other PV sources on the same phase (if configured). A
+    fixed output alone cannot keep the export limit while other PV exports
+    on that phase. If one of those PV sensors has no valid value either
+    (``phase_pv_valid`` is False), the export cannot be bounded and the
+    output is capped to 0 W.
+
+    ``measured_output_w`` is the optional measured output of the device or
+    group. If given, the lower of commanded and measured output is the base,
+    so headroom is not overstated while the device delivers less than
+    commanded (SoC or PV limits). Device telemetry is usually slower than the
+    phase meter, so callers must pass it only once the command has settled
+    (see ``PhaseExportCommandTracker``); otherwise the cap would collapse
+    during ramp-up.
+    """
+
+    allowed = allowed_phase_export_w(limit_w, buffer_w)
+    if allowed is None:
+        return None
+    phase = _finite(phase_power_w)
+    if phase is None:
+        if not phase_pv_valid:
+            return 0.0
+        fallback = _finite(fallback_output_w)
+        other_pv = max(0.0, _finite(phase_pv_power_w) or 0.0)
+        return max(0.0, (fallback if fallback is not None else 800.0) - other_pv)
+    base_output = max(0.0, _finite(last_output_w) or 0.0)
+    measured = _finite(measured_output_w)
+    if measured is not None:
+        base_output = min(base_output, max(0.0, measured))
+    # phase < 0 is export; headroom = allowed - export = allowed + phase.
+    return max(0.0, base_output + allowed + phase)
+
+
+class PhaseExportCommandTracker:
+    """Tell whether the commanded output has been stable long enough.
+
+    Measured device output may only be trusted as the base of the cap after
+    the command stayed unchanged for ``settle_cycles`` consecutive cycles.
+    """
+
+    def __init__(self, settle_cycles: int = 2, tolerance_w: float = 10.0) -> None:
+        self._settle_cycles = max(1, int(settle_cycles))
+        self._tolerance_w = max(0.0, float(tolerance_w))
+        self._previous_w: float | None = None
+        self._stable_cycles = 0
+
+    def observe(self, commanded_output_w: Any) -> bool:
+        """Record this cycle's last command; return True when settled."""
+
+        commanded = _finite(commanded_output_w)
+        if commanded is None:
+            self._previous_w = None
+            self._stable_cycles = 0
+            return False
+        if (
+            self._previous_w is not None
+            and abs(commanded - self._previous_w) <= self._tolerance_w
+        ):
+            self._stable_cycles += 1
+        else:
+            self._stable_cycles = 0
+        self._previous_w = commanded
+        return self._stable_cycles >= self._settle_cycles
+
+
+PHASE_EXPORT_STATE_DISABLED = "disabled"
+PHASE_EXPORT_STATE_OK = "ok"
+PHASE_EXPORT_STATE_LIMITING = "limiting"
+PHASE_EXPORT_STATE_FALLBACK = "fallback"
+
+
+def build_phase_export_status(
+    *,
+    entity_id: str | None,
+    phase_power_w: Any,
+    limit_w: Any,
+    buffer_w: Any,
+    fallback_output_w: Any,
+    cap_w: float | None,
+    requested_max_output_w: Any,
+    measured_output_used: bool = False,
+    phase_pv_power_w: Any = None,
+    phase: str | None = None,
+    phase_pv_valid: bool = True,
+) -> dict[str, Any]:
+    """Return a diagnostics record for sensors, the portal and debug exports."""
+
+    power = _finite(phase_power_w)
+    requested = _finite(requested_max_output_w)
+    if not entity_id or cap_w is None:
+        state = PHASE_EXPORT_STATE_DISABLED
+    elif power is None:
+        state = PHASE_EXPORT_STATE_FALLBACK
+    elif requested is not None and cap_w < requested:
+        state = PHASE_EXPORT_STATE_LIMITING
+    else:
+        state = PHASE_EXPORT_STATE_OK
+    return {
+        "state": state,
+        "phase": phase,
+        "entity_id": entity_id or None,
+        "limit_w": _finite(limit_w),
+        "buffer_w": _finite(buffer_w),
+        "fallback_output_w": _finite(fallback_output_w),
+        "phase_pv_power_w": _finite(phase_pv_power_w),
+        "phase_pv_valid": bool(phase_pv_valid),
+        "phase_power_w": power,
+        "phase_export_w": None if power is None else max(0.0, -power),
+        "cap_w": None if cap_w is None else round(float(cap_w), 1),
+        "measured_output_used": bool(measured_output_used),
+    }
+
+
+def normalize_phase_export_limits(value: Any) -> list[dict[str, Any]]:
+    """Validate the per-phase export limits stored on an EnergyScope.
+
+    Each record binds one physical phase to its measurement point (a signed
+    phase power sensor) and its limit. Only one record per phase is allowed.
+    """
+
+    if value in (None, ""):
+        return []
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        raise TypeError("phase_export_limits must be a list")
+    result: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in value:
+        if not isinstance(raw, Mapping):
+            raise TypeError("Each phase export limit must be a mapping")
+        phase = str(raw.get("phase") or "").strip().lower()
+        if phase not in LIMITED_PHASES:
+            raise ValueError("invalid_phase_export_limit_phase")
+        if phase in seen:
+            raise ValueError("duplicate_phase_export_limit")
+        entity_id = str(raw.get("power_entity") or "").strip()
+        if not entity_id:
+            raise ValueError("phase_export_limit_sensor_required")
+
+        def _number(key: str, default: float) -> float:
+            raw_value = raw.get(key)
+            if raw_value in (None, ""):
+                return default
+            number = _finite(raw_value)
+            if number is None or isinstance(raw_value, bool) or number < 0:
+                raise ValueError("invalid_phase_export_limit_value")
+            return number
+
+        raw_pv = raw.get("pv_entities") or ()
+        if isinstance(raw_pv, str):
+            raw_pv = (raw_pv,)
+        if not isinstance(raw_pv, Sequence):
+            raise TypeError("pv_entities must be a list")
+        pv_entities = list(
+            dict.fromkeys(
+                str(item).strip()
+                for item in raw_pv
+                if isinstance(item, str) and item.strip()
+            )
+        )
+        if entity_id in pv_entities:
+            raise ValueError("phase_export_limit_sensor_conflict")
+        seen.add(phase)
+        result.append(
+            {
+                "phase": phase,
+                "power_entity": entity_id,
+                "limit_w": _number("limit_w", DEFAULT_LIMIT_W),
+                "buffer_w": _number("buffer_w", DEFAULT_BUFFER_W),
+                "fallback_output_w": _number(
+                    "fallback_output_w", DEFAULT_FALLBACK_OUTPUT_W
+                ),
+                "pv_entities": pv_entities,
+            }
+        )
+    result.sort(key=lambda item: item["phase"])
+    return result
+
+
+def device_phases(
+    topology: Mapping[str, Any] | None, device_id: str
+) -> set[str]:
+    """Return the phases of the grid circuits a device feeds into."""
+
+    if not isinstance(topology, Mapping):
+        return set()
+    circuits = topology.get("circuits", {})
+    phases: set[str] = set()
+    for connection in topology.get("connections", ()) or ():
+        if (
+            not isinstance(connection, Mapping)
+            or connection.get("device_id") != device_id
+            or connection.get("kind") != "grid"
+        ):
+            continue
+        circuit = (
+            circuits.get(connection.get("circuit_id"))
+            if isinstance(circuits, Mapping)
+            else None
+        )
+        phase = (
+            str(circuit.get("phase") or "").lower()
+            if isinstance(circuit, Mapping)
+            else ""
+        )
+        if phase in LIMITED_PHASES:
+            phases.add(phase)
+    return phases
+
+
+def topology_with_phase_export_caps(
+    topology: Mapping[str, Any], caps_by_phase: Mapping[str, float]
+) -> dict[str, Any]:
+    """Return a topology copy in which each capped phase is one shared circuit.
+
+    The topmost circuits of a capped phase (those whose parent is not on the
+    same phase) get a synthetic parent circuit whose power limit is the phase
+    cap. The group allocator already enforces upstream circuit limits on the
+    combined allocation, so several batteries on one phase share the export
+    headroom instead of each using it fully. Use this for discharge only.
+    """
+
+    circuits = {
+        circuit_id: dict(circuit)
+        for circuit_id, circuit in (topology.get("circuits") or {}).items()
+        if isinstance(circuit, Mapping)
+    }
+
+    def _phase(circuit_id: Any) -> str:
+        circuit = circuits.get(circuit_id)
+        return str(circuit.get("phase") or "").lower() if circuit else ""
+
+    for phase, cap_w in caps_by_phase.items():
+        cap = _finite(cap_w)
+        if phase not in LIMITED_PHASES or cap is None:
+            continue
+        tops = [
+            circuit_id
+            for circuit_id, circuit in list(circuits.items())
+            if _phase(circuit_id) == phase
+            and _phase(circuit.get("parent_circuit_id")) != phase
+        ]
+        if not tops:
+            continue
+        parents = {circuits[circuit_id].get("parent_circuit_id") for circuit_id in tops}
+        # One shared circuit if all branches join the same upstream circuit.
+        # Otherwise split the cap evenly so headroom is never counted twice.
+        shared = len(parents) == 1
+        for index, circuit_id in enumerate(tops):
+            synthetic_id = (
+                f"{PHASE_EXPORT_CIRCUIT_PREFIX}{phase}__"
+                if shared
+                else f"{PHASE_EXPORT_CIRCUIT_PREFIX}{phase}_{index}__"
+            )
+            circuits[synthetic_id] = {
+                "name": f"Phase export limit {phase.upper()}",
+                "phase": phase,
+                "max_current_a": None,
+                # The allocator ignores non-positive limits, so a fully used
+                # headroom is expressed as a negligible positive cap.
+                "max_power_w": max(
+                    0.001, cap if shared else cap / len(tops)
+                ),
+                "parent_circuit_id": circuits[circuit_id].get("parent_circuit_id"),
+            }
+            circuits[circuit_id]["parent_circuit_id"] = synthetic_id
+    return {**topology, "circuits": circuits}
+
+
+def evaluate_phase_export_limit(
+    config: Mapping[str, Any],
+    *,
+    phase_power_w: Any,
+    last_output_w: Any,
+    measured_output_w: Any = None,
+    phase_pv_power_w: Any = None,
+    phase_pv_valid: bool = True,
+    requested_max_output_w: Any = None,
+    phase_power_age_s: Any = None,
+) -> tuple[float | None, dict[str, Any]]:
+    """Return ``(cap_w, status)`` for one configured phase limit record.
+
+    A stale phase reading (``phase_power_age_s`` above
+    ``PHASE_SENSOR_MAX_AGE_S``) is handled like a missing one: the frozen
+    value must not be used to calculate headroom.
+    """
+
+    stale = phase_reading_is_stale(phase_power_age_s)
+    if stale:
+        phase_power_w = None
+
+    cap_w = compute_phase_export_cap_w(
+        phase_power_w=phase_power_w,
+        last_output_w=last_output_w,
+        limit_w=config.get("limit_w"),
+        buffer_w=config.get("buffer_w"),
+        fallback_output_w=config.get("fallback_output_w"),
+        measured_output_w=measured_output_w,
+        phase_pv_power_w=phase_pv_power_w,
+        phase_pv_valid=phase_pv_valid,
+    )
+    status = build_phase_export_status(
+        entity_id=config.get("power_entity"),
+        phase_power_w=phase_power_w,
+        limit_w=config.get("limit_w"),
+        buffer_w=config.get("buffer_w"),
+        fallback_output_w=config.get("fallback_output_w"),
+        cap_w=cap_w,
+        requested_max_output_w=requested_max_output_w,
+        measured_output_used=_finite(measured_output_w) is not None,
+        phase_pv_power_w=phase_pv_power_w,
+        phase=config.get("phase"),
+        phase_pv_valid=phase_pv_valid,
+    )
+    status["phase_sensor_stale"] = stale
+    age = _finite(phase_power_age_s)
+    status["phase_power_age_s"] = None if age is None else round(age, 1)
+    return cap_w, status
+
+
+def select_phase_limits_for_device(
+    limits: Sequence[Mapping[str, Any]], phases: set[str]
+) -> list[Mapping[str, Any]]:
+    """Return the limit records that apply to a device on ``phases``.
+
+    Without a known phase (no electrical topology) a single configured limit
+    is applied; with several limits the phase must be known.
+    """
+
+    if phases:
+        return [limit for limit in limits if limit.get("phase") in phases]
+    return list(limits) if len(limits) == 1 else []
+
+
+def resolve_phase_pv_power(
+    values: Sequence[Any], *, sun_below_horizon: bool = False
+) -> tuple[float, bool]:
+    """Return ``(summed PV power, valid)`` for the other PV sensors of a phase.
+
+    A PV sensor without a valid value is ambiguous: the inverter may sleep
+    (0 W) or only its connection may be lost while it still exports. At
+    night no PV can export, so such a sensor counts as 0 W. During the day
+    the sum is reported as not valid, which stops the fallback output.
+    """
+
+    total = 0.0
+    valid = True
+    for value in values:
+        number = _finite(value)
+        if number is None:
+            if not sun_below_horizon:
+                valid = False
+            continue
+        total += max(0.0, number)
+    return total, valid
