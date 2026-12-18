@@ -281,6 +281,7 @@
       "surplus_device_missing": "Geen geschikt apparaat gevonden"
     },
     "error": {
+      "invalid_cell_protection_dependencies": "Schakel eerst de expertmodus en celspanningsbeveiliging in. Celspanningsbeveiliging vereist de expertmodus.",
       "invalid_energy_scope": "De sensortoewijzing kon niet worden opgeslagen. Controleer de meetmethode van het net en of PV- of prognosebronnen dubbel zijn toegewezen.",
       "invalid_surplus_load": "Kies een unieke schakelaar en geldige waarden voor vermogen en prioriteit.",
       "duplicate_pv_source_name": "Deze PV-naam wordt al voor dit apparaat gebruikt. Kies een ander apparaat of een unieke naam.",
@@ -299,6 +300,7 @@
         "menu_options": {
           "general": "Algemeen",
           "dashboard": "HEMS-dashboard",
+          "cell_protection_settings": "Celbeveiliging",
           "expert": "Expertmodus",
           "smart_mode": "Zendure Smart Mode",
           "native_zendure": "Native Zendure-test",
@@ -419,11 +421,13 @@
         }
       },
       "cell_protection_settings": {
-        "title": "Acties voor accubeveiliging",
-        "description": "Deze opties gelden voor deze BSFAI-configuratie. Adaptieve beveiliging vereist de expertenmodus, celspanningsbeveiliging en native besturing. Onderhoud kan laden tot 100% aanvragen.",
+        "title": "Celbeveiliging",
+        "description": "Schakel de expertmodus en celspanningsbeveiliging in voor adaptieve bescherming. Native aansturing en actuele metingen zijn nodig. Onderhoud kan netladen tot 100% aanvragen. Stel drempels en optionele sensoren in via de expertmodus.",
         "data": {
-          "adaptive_cell_protection": "Adaptieve beveiliging inschakelen",
-          "full_charge_maintenance_enabled": "Periodiek volledig laden inschakelen"
+          "expert_mode_enabled": "Expertmodus inschakelen",
+          "cell_voltage_protection_enabled": "Celspanningsbeveiliging inschakelen",
+          "adaptive_cell_protection": "Adaptieve celbeveiliging inschakelen",
+          "full_charge_maintenance_enabled": "Periodiek volledig opladen inschakelen"
         }
       },
       "expert_cell_voltage": {

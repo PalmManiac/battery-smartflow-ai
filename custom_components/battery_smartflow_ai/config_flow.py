@@ -1562,6 +1562,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             menu_options=[
                 "general",
                 "expert",
+                "cell_protection_settings",
                 "dashboard",
                 "smart_mode",
                 "native_zendure",
@@ -4067,19 +4068,31 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
         )
 
     async def async_step_cell_protection_settings(self, user_input=None):
-        """Review entry-wide protection and full-charge maintenance explicitly."""
+        """Configure protection from the portal or the integration options menu."""
         options = dict(self.config_entry.options)
+        errors = {}
         if user_input is not None:
-            options[CONF_ADAPTIVE_CELL_PROTECTION] = bool(
-                user_input.get(CONF_ADAPTIVE_CELL_PROTECTION, False)
-            )
-            options[SETTING_FULL_CHARGE_MAINTENANCE_ENABLED] = bool(
-                user_input.get(SETTING_FULL_CHARGE_MAINTENANCE_ENABLED, False)
-            )
-            return self.async_create_entry(title="", data=options)
+            expert = bool(user_input.get(CONF_EXPERT_MODE_ENABLED, False))
+            voltage = bool(user_input.get(CONF_CELL_VOLTAGE_PROTECTION_ENABLED, False))
+            adaptive = bool(user_input.get(CONF_ADAPTIVE_CELL_PROTECTION, False))
+            if (voltage and not expert) or (adaptive and not (expert and voltage)):
+                errors["base"] = "invalid_cell_protection_dependencies"
+                options.update(user_input)
+            else:
+                for key in (CONF_EXPERT_MODE_ENABLED, CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
+                            CONF_ADAPTIVE_CELL_PROTECTION, SETTING_FULL_CHARGE_MAINTENANCE_ENABLED):
+                    options[key] = bool(user_input.get(key, False))
+                return self.async_create_entry(title="", data=options)
         return self.async_show_form(
             step_id="cell_protection_settings",
+            errors=errors,
             data_schema=vol.Schema({
+                vol.Required(CONF_EXPERT_MODE_ENABLED, default=bool(
+                    options.get(CONF_EXPERT_MODE_ENABLED, DEFAULT_EXPERT_MODE_ENABLED)
+                )): selector.BooleanSelector(),
+                vol.Required(CONF_CELL_VOLTAGE_PROTECTION_ENABLED, default=bool(
+                    options.get(CONF_CELL_VOLTAGE_PROTECTION_ENABLED, DEFAULT_CELL_VOLTAGE_PROTECTION_ENABLED)
+                )): selector.BooleanSelector(),
                 vol.Required(CONF_ADAPTIVE_CELL_PROTECTION, default=bool(
                     options.get(CONF_ADAPTIVE_CELL_PROTECTION, False)
                 )): selector.BooleanSelector(),

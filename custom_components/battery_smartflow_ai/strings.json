@@ -298,6 +298,7 @@
       "topology_record_missing": "The selected topology item no longer exists."
     },
     "error": {
+      "invalid_cell_protection_dependencies": "Enable expert mode and cell-voltage protection before enabling adaptive protection. Cell-voltage protection also requires expert mode.",
       "invalid_zensdk_ip": "Enter a private IPv4 address for the Zendure device.",
       "zensdk_ip_unsupported": "This Zendure model does not support direct ZenSDK readings.",
       "zensdk_ip_clear_conflict": "Enter an address or select automatic discovery, not both.",
@@ -313,6 +314,7 @@
         "description": "Select the settings area you want to edit. Device-specific control values are managed automatically by the selected device profile.",
         "menu_options": {
           "general": "General",
+          "cell_protection_settings": "Cell protection",
           "expert": "Expert mode",
           "dashboard": "HEMS dashboard",
           "smart_mode": "Zendure Smart Mode",
@@ -577,9 +579,11 @@
         }
       },
       "cell_protection_settings": {
-        "title": "Battery protection actions",
-        "description": "These options apply to this BSFAI entry. Adaptive protection requires expert mode, cell-voltage protection and native control. Full-charge maintenance may request charging to 100%.",
+        "title": "Cell protection",
+        "description": "Enable expert mode and cell-voltage protection to use adaptive protection. Native control and fresh cell readings are required. Full-charge maintenance may request grid charging to 100%. Configure thresholds and optional sensors under Expert mode.",
         "data": {
+          "expert_mode_enabled": "Enable expert mode",
+          "cell_voltage_protection_enabled": "Enable cell-voltage protection",
           "adaptive_cell_protection": "Enable adaptive protection",
           "full_charge_maintenance_enabled": "Enable periodic full-charge maintenance"
         }

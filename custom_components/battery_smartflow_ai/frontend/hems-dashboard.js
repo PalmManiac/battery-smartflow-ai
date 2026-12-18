@@ -2012,6 +2012,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     this._optionsRevision = (this._optionsRevision || 0) + 1;
       const title = step.step_id === "general" ? this._t("general_settings")
       : step.step_id === "smart_mode" ? this._t("smart_mode_settings")
+        : step.step_id === "cell_protection_settings" ? this._t("cell_protection_settings")
         : step.step_id.startsWith("native_zendure") ? this._t(step.step_id === "native_zendure_controller" ? "native_zendure_controller" : "native_zendure_settings")
         : step.step_id.startsWith("surplus_load") ? this._t("surplus_loads")
         : step.step_id === "systems_groups" || step.step_id.startsWith("group_") ? this._t("systems_groups")
@@ -2273,7 +2274,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const debugSamples = entry.debug_samples_entity && this._hass.states[entry.debug_samples_entity]?.state || "0";
       const debugEnds = entry.debug_ends_entity && this._hass.states[entry.debug_ends_entity]?.state || "—";
       settingsCards.push(
-        `<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="settings-actions"><button class="apply" type="button" data-dashboard-setting="general" data-entry-id="${entryId}">${this._escape(this._t("general_settings"))}</button><button class="apply" type="button" data-dashboard-setting="expert" data-entry-id="${entryId}">${this._escape(this._t("expert_settings"))}</button><button class="apply" type="button" data-dashboard-setting="smart_mode" data-entry-id="${entryId}">${this._escape(this._t("smart_mode_settings"))}</button><button class="apply" type="button" data-dashboard-setting="surplus_loads" data-entry-id="${entryId}">${this._escape(this._t("surplus_loads"))}</button></div></article>`
+        `<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="settings-actions"><button class="apply" type="button" data-dashboard-setting="general" data-entry-id="${entryId}">${this._escape(this._t("general_settings"))}</button><button class="apply" type="button" data-dashboard-setting="expert" data-entry-id="${entryId}">${this._escape(this._t("expert_settings"))}</button><button class="apply" type="button" data-dashboard-setting="smart_mode" data-entry-id="${entryId}">${this._escape(this._t("smart_mode_settings"))}</button><button class="apply" type="button" data-dashboard-setting="surplus_loads" data-entry-id="${entryId}">${this._escape(this._t("surplus_loads"))}</button><button class="apply" type="button" data-dashboard-setting="cell_protection_settings" data-entry-id="${entryId}">${this._escape(this._t("cell_protection_settings"))}</button></div></article>`
       );
       const surplusState = entry.surplus_load_preview_entity && this._hass.states[entry.surplus_load_preview_entity];
       const surplusStatus = surplusState?.state || "not_configured";

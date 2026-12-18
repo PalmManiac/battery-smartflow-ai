@@ -281,6 +281,7 @@
       "surplus_device_missing": "Aucun appareil adapté trouvé"
     },
     "error": {
+      "invalid_cell_protection_dependencies": "Activez d’abord le mode expert et la protection par tension. La protection par tension nécessite le mode expert.",
       "invalid_energy_scope": "L’affectation de capteurs n’a pas pu être enregistrée. Vérifiez le mode de mesure réseau et les éventuelles affectations multiples des sources PV ou de prévision.",
       "invalid_surplus_load": "Choisissez un interrupteur unique, une puissance et une priorité valides.",
       "duplicate_pv_source_name": "Ce nom PV est déjà utilisé pour cet appareil. Choisissez un autre appareil ou un nom distinct.",
@@ -299,6 +300,7 @@
         "menu_options": {
           "general": "Général",
           "dashboard": "Tableau de bord HEMS",
+          "cell_protection_settings": "Protection des cellules",
           "expert": "Mode expert",
           "smart_mode": "Mode Smart Zendure",
           "native_zendure": "Test Zendure natif",
@@ -419,11 +421,13 @@
         }
       },
       "cell_protection_settings": {
-        "title": "Actions de protection de la batterie",
-        "description": "Ces options concernent cette entrée BSFAI. La protection adaptative nécessite le mode expert, la protection des cellules et la commande native. La maintenance peut demander une charge à 100 %.",
+        "title": "Protection des cellules",
+        "description": "Activez le mode expert et la protection par tension pour utiliser la protection adaptative. Une commande native et des mesures récentes sont nécessaires. La maintenance peut demander une charge réseau à 100 %. Configurez les seuils et capteurs facultatifs dans le mode expert.",
         "data": {
+          "expert_mode_enabled": "Activer le mode expert",
+          "cell_voltage_protection_enabled": "Activer la protection par tension des cellules",
           "adaptive_cell_protection": "Activer la protection adaptative",
-          "full_charge_maintenance_enabled": "Activer la maintenance de charge complète"
+          "full_charge_maintenance_enabled": "Activer la maintenance de charge complète périodique"
         }
       },
       "expert_cell_voltage": {

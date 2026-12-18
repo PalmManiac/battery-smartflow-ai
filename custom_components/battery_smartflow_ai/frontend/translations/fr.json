@@ -641,6 +641,8 @@
   "cell_notice_voltage": "Tension minimale de cellule signalée",
   "cell_notice_floor": "SoC minimal temporaire pour la décharge en raison de mesures inhabituelles",
   "cell_notice_advice": "Vérifiez les tensions, la température et les journaux. Une charge complète peut aider à vérifier le SoC. Vous pouvez activer la maintenance dans les actions de protection.",
+  "cell_protection_settings": "Protection des cellules",
+  "invalid_cell_protection_dependencies": "Activez d’abord le mode expert et la protection par tension. La protection par tension nécessite le mode expert.",
   "cell_notice_settings": "Configurer les actions de protection",
   "cell_notice_later": "Voir plus tard",
   "cell_notice_ack": "Confirmer l’alerte",

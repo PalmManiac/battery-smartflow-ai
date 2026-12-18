@@ -281,6 +281,7 @@
       "surplus_device_missing": "Kein geeignetes Gerät gefunden"
     },
     "error": {
+      "invalid_cell_protection_dependencies": "Bitte zuerst Expertenmodus und Zellspannungsschutz aktivieren. Der Zellspannungsschutz benötigt den Expertenmodus.",
       "invalid_zensdk_ip": "Gib eine private IPv4-Adresse des Zendure-Geräts ein.",
       "invalid_surplus_load": "Wähle einen eindeutigen Schalter und gib gültige Werte für Leistung und Priorität ein.",
       "zensdk_ip_unsupported": "Dieses Zendure-Modell unterstützt keine direkten ZenSDK-Messwerte.",
@@ -298,6 +299,7 @@
         "description": "Wähle den Einstellungsbereich aus. Gerätespezifische Regelwerte werden automatisch durch das ausgewählte Geräteprofil verwaltet.",
         "menu_options": {
           "general": "Allgemein",
+          "cell_protection_settings": "Zellschutz",
           "expert": "Expertenmodus",
           "dashboard": "HEMS-Dashboard",
           "smart_mode": "Zendure-SmartMode",
@@ -419,10 +421,12 @@
         }
       },
       "cell_protection_settings": {
-        "title": "Maßnahmen zum Batterieschutz",
-        "description": "Die Optionen gelten für diesen BSFAI-Eintrag. Der adaptive Schutz benötigt Expertenmodus, Zellspannungsschutz und native Steuerung. Die Vollladungswartung kann eine Ladung auf 100 % anfordern.",
+        "title": "Zellschutz",
+        "description": "Für den adaptiven Schutz Expertenmodus und Zellspannungsschutz aktivieren. Native Steuerung und aktuelle Zellspannungswerte sind erforderlich. Die Vollladungswartung kann Netzladung bis 100 % anfordern. Schwellen und optionale Sensoren unter Expertenmodus konfigurieren.",
         "data": {
-          "adaptive_cell_protection": "Adaptiven Schutz aktivieren",
+          "expert_mode_enabled": "Expertenmodus aktivieren",
+          "cell_voltage_protection_enabled": "Zellspannungs-Schutz aktivieren",
+          "adaptive_cell_protection": "Adaptiven Zellschutz aktivieren",
           "full_charge_maintenance_enabled": "Regelmäßige Vollladungswartung aktivieren"
         }
       },
