@@ -144,6 +144,29 @@ class BatterySmartFlowDashboard extends HTMLElement {
         );
         return;
       }
+      const cellNoticeAction = nodeFor("[data-cell-notice-action]");
+      if (cellNoticeAction) {
+        const { cellNoticeAction: action, entryId, noticeId } = cellNoticeAction.dataset;
+        if (action === "settings") {
+          this._cellNoticeMinimized = noticeId;
+          this._openOptionsFlow(entryId, "cell_protection_settings");
+        } else if (action === "minimize" || action === "show") {
+          this._cellNoticeMinimized = action === "minimize" ? noticeId : null;
+          this._scheduleRender();
+        } else if (action === "acknowledge") {
+          cellNoticeAction.disabled = true;
+          this._hass.callService("battery_smartflow_ai", "acknowledge_cell_notice", {
+            entry_id: entryId, notice_id: noticeId,
+          }).then(() => {
+            this._cellNoticeMinimized = null;
+            this._scheduleRender();
+          }).catch((error) => {
+            cellNoticeAction.disabled = false;
+            this._showNotice(String(error));
+          });
+        }
+        return;
+      }
       const dashboardSetting = nodeFor("[data-dashboard-setting]");
       if (dashboardSetting) {
         const entryId = dashboardSetting.dataset.entryId;
@@ -1634,7 +1657,8 @@ class BatterySmartFlowDashboard extends HTMLElement {
       this._optionsOpeningStepId = stepId;
       this._optionsFlowTitle = this._t(
         this._groupWizardActive ? "systems_groups"
-          : stepId.startsWith("topology_") || stepId === "electrical_topology" ? "electrical_topology"
+          : stepId === "cell_protection_settings" ? "cell_notice_settings"
+            : stepId.startsWith("topology_") || stepId === "electrical_topology" ? "electrical_topology"
             : stepId.startsWith("energy_scope") || stepId === "energy_scopes" ? "energy_scopes"
               : "settings_shortcuts",
       );
@@ -1653,7 +1677,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       // start menu. Open them through the dashboard form's portal dispatcher.
       if ([
         "systems_groups", "group_create", "group_edit_select", "group_remove",
-        "energy_scopes", "electrical_topology",
+        "energy_scopes", "electrical_topology", "cell_protection_settings",
       ].includes(stepId)) {
         await this._hass.callApi("POST", flowUrl, { next_step_id: "dashboard" });
         step = await this._hass.callApi("POST", flowUrl, { _portal_action: stepId });
@@ -2110,10 +2134,12 @@ class BatterySmartFlowDashboard extends HTMLElement {
         ? step.step_id.endsWith("_add") ? "topology_add_to_draft"
           : step.step_id.endsWith("_edit") ? "topology_apply_draft"
             : step.step_id.endsWith("_remove") ? "topology_remove_from_draft" : "options_continue"
-        : ["general", "smart_mode", "expert_cell_voltage_config", "group_edit", "group_remove", "surplus_load_add", "surplus_load_device_entities", "surplus_load_edit", "surplus_load_remove", "native_zendure_controller"].includes(step.step_id) ? "options_save" : "options_continue";
+        : ["general", "smart_mode", "expert_cell_voltage_config", "cell_protection_settings", "group_edit", "group_remove", "surplus_load_add", "surplus_load_device_entities", "surplus_load_edit", "surplus_load_remove", "native_zendure_controller"].includes(step.step_id) ? "options_save" : "options_continue";
       const groupBack = step.step_id === "group_wizard_strategy" ? `<button class="apply options-wizard-back" type="button" data-options-next="group_wizard_back_systems">${this._escape(this._t("group_wizard_back_systems"))}</button>` : "";
       const surplusHelp = step.step_id === "surplus_load_device_entities" ? `<p class="training-muted">${this._escape(this._t("surplus_device_pending_help"))}</p>` : "";
-      content = `${this._groupWizardChrome(step.step_id)}${this._groupWizardActive ? "" : this._topologyWizardChrome(step.step_id)}${surplusHelp}${fields}${groupBack}<button class="apply" type="button" data-options-submit>${this._escape(this._t(topologyAction))}</button>`;
+      const cellHelp = step.step_id === "cell_protection_settings"
+        ? `<p class="training-muted">${this._escape(this._t("cell_notice_settings_help"))}</p>` : "";
+      content = `${this._groupWizardChrome(step.step_id)}${this._groupWizardActive ? "" : this._topologyWizardChrome(step.step_id)}${surplusHelp}${cellHelp}${fields}${groupBack}<button class="apply" type="button" data-options-submit>${this._escape(this._t(topologyAction))}</button>`;
     }
     const errors = Object.values(step.errors || {}).map((key) => this._t(key)).filter(Boolean);
     if (errors.length) content = `<div class="topology-form-errors" role="alert">${errors.map((message) => `<p>${this._escape(message)}</p>`).join("")}</div>${content}`;
@@ -2152,7 +2178,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     if (this._optionsFlowLoading) return true;
     const stepId = String(this._optionsStepId || "");
     return Boolean(this._optionsFlowId && (
-      ["general", "expert", "expert_cell_voltage", "expert_cell_voltage_config", "smart_mode", "native_zendure", "native_zendure_device", "native_zendure_controller", "systems_groups", "electrical_topology", "energy_scopes"].includes(stepId)
+      ["general", "expert", "expert_cell_voltage", "expert_cell_voltage_config", "smart_mode", "native_zendure", "native_zendure_device", "native_zendure_controller", "systems_groups", "electrical_topology", "energy_scopes", "cell_protection_settings"].includes(stepId)
       || stepId.startsWith("group_")
       || stepId.startsWith("topology_")
       || stepId.startsWith("energy_scope")
@@ -3320,6 +3346,37 @@ class BatterySmartFlowDashboard extends HTMLElement {
     return `<section class="autarky-panel"><div class="autarky-panel-head"><h3>${this._escape(this._t("autarky_title"))}</h3></div><div class="autarky-gauges">${gauges}</div></section>`;
   }
 
+  _cellNoticeView(entities) {
+    const notices = entities.flatMap((entity) =>
+      this._systemSignalSensorKey(entity) === "cell_voltage_soc_plausibility"
+        ? (entity.attributes?.adaptive_cell_notices || []).map((notice) => ({
+          ...notice, entryId: entity.attributes.entry_id,
+        })) : []
+    ).filter((notice) => notice.id && notice.entryId)
+      .sort((a, b) => b.at - a.at);
+    const notice = notices[0];
+    if (!notice || this._isOptionsDialogOpen()) return "";
+    const action = (name, label) => `<button class="apply" type="button" data-cell-notice-action="${name}" data-entry-id="${this._escape(notice.entryId)}" data-notice-id="${this._escape(notice.id)}">${this._escape(this._t(label))}</button>`;
+    if (this._cellNoticeMinimized === notice.id) {
+      return `<div class="settings-notice">${action("show", "cell_notice_show")}</div>`;
+    }
+    const number = (value, digits = 1) => Number(value).toLocaleString(this._hass?.locale?.language || "en", {maximumFractionDigits: digits});
+    const kind = notice.kind === "soc_drop" ? "cell_notice_soc_drop"
+      : notice.kind === "telemetry_missing" ? "cell_notice_telemetry"
+        : notice.kind === "bms_protection" ? "cell_notice_bms"
+          : notice.kind === "floor_released" ? "cell_notice_released"
+            : notice.kind === "cell_taper" ? "cell_notice_taper"
+              : notice.kind === "cell_cutoff" ? "cell_notice_cutoff" : "cell_notice_warning";
+    const detail = notice.kind === "soc_drop"
+      ? ` · ${number(notice.previous_soc)} % → ${number(notice.soc)} %`
+      : notice.cell_v != null ? ` · ${number(notice.cell_v, 3)} V` : "";
+    const voltage = notice.kind === "soc_drop" && notice.cell_v != null
+      ? `<p>${this._escape(this._t("cell_notice_voltage"))} ${number(notice.cell_v, 3)} V</p>` : "";
+    const floor = notice.floor != null
+      ? `<p><strong>${this._escape(this._t("cell_notice_floor"))} ${number(notice.floor)} %</strong></p>` : "";
+    return `<div class="options-modal-backdrop" role="presentation"><section class="options-modal" role="dialog" aria-modal="true" aria-labelledby="cell-notice-title"><div class="options-modal-header"><div><h2 id="cell-notice-title">${this._escape(this._t("cell_notice_title"))}</h2><small>${this._escape(notice.system)}</small></div></div><p><strong>${this._escape(this._t(kind))}${detail}</strong></p>${voltage}${floor}<p>${this._escape(this._t("cell_notice_advice"))}</p><div class="settings-actions">${action("settings", "cell_notice_settings")}${action("minimize", "cell_notice_later")}${action("acknowledge", "cell_notice_ack")}</div></section></div>`;
+  }
+
   _overviewMetrics(entities) {
     let flow = this._liveEnergyFlow(entities);
     if (!flow) {
@@ -3544,6 +3601,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
         <section class="section"><div class="section-head"><h2>${this._escape(this._t("energy_overview"))}</h2><small>${this._escape(this._t("live_values"))}</small></div><div class="metric-groups">${cards}</div></section>
         <nav aria-label="${this._escape(this._t("dashboard_views"))}"><button class="tab ${this._view === "overview" ? "active" : ""}" data-view="overview">${this._escape(this._t("overview"))}</button><button class="tab ${this._view === "energy" ? "active" : ""}" data-view="energy">${this._escape(this._t("energy"))}</button><button class="tab ${this._view === "economics" ? "active" : ""}" data-view="economics">${this._escape(this._t("economics"))}</button><button class="tab ${this._view === "groups" ? "active" : ""}" data-view="groups">${this._escape(this._t("systems_groups"))}</button><button class="tab ${this._view === "controls" ? "active" : ""}" data-view="controls">${this._escape(this._t("controls"))}</button><button class="tab ${this._view === "settings" ? "active" : ""}" data-view="settings">${this._escape(this._t("menu_settings"))}</button></nav>
         ${this._optionsFlowEditor()}
+        ${this._cellNoticeView(entities)}
         ${activeContent}
         <p class="footer">${this._escape(this._t("footer"))}</p>
       </main>`;

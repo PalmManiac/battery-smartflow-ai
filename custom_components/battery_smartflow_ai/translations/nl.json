@@ -418,14 +418,24 @@
           "native_capacity_override_kwh": "Unknown packs only: verified total capacity of all packs in this system. 0 disables the override. Missing measurements still block control."
         }
       },
+      "cell_protection_settings": {
+        "title": "Acties voor accubeveiliging",
+        "description": "Deze opties gelden voor deze BSFAI-configuratie. Adaptieve beveiliging vereist de expertenmodus, celspanningsbeveiliging en native besturing. Onderhoud kan laden tot 100% aanvragen.",
+        "data": {
+          "adaptive_cell_protection": "Adaptieve beveiliging inschakelen",
+          "full_charge_maintenance_enabled": "Periodiek volledig laden inschakelen"
+        }
+      },
       "expert_cell_voltage": {
         "title": "Regelprofiel bewerken – Celspanningsbescherming",
         "description": "Activeer optioneel de celspanningsbescherming. Wanneer deze wordt geactiveerd, volgt in de volgende stap de configuratie van celspanningssensoren en beschermingsdrempels.",
         "data": {
-          "cell_voltage_protection_enabled": "Celspanningsbescherming inschakelen"
+          "cell_voltage_protection_enabled": "Celspanningsbescherming inschakelen",
+          "adaptive_cell_protection": "Adaptieve celspanningsbeveiliging inschakelen"
         },
         "data_description": {
-          "cell_voltage_protection_enabled": "Activeert batterijbescherming op basis van celspanning. Daarna kunnen de sensoren voor de laagste celspanning per accupack en de beschermingsdrempels worden geconfigureerd."
+          "cell_voltage_protection_enabled": "Activeert batterijbescherming op basis van celspanning. Daarna kunnen de sensoren voor de laagste celspanning per accupack en de beschermingsdrempels worden geconfigureerd.",
+          "adaptive_cell_protection": "Beperkt ontladen op basis van recente native celspanningen en onthoudt afwijkende SoC-dalingen. Vereist celbeveiliging en native besturing."
         }
       },
       "expert_cell_voltage_config": {

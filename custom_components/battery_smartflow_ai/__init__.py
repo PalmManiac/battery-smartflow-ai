@@ -99,6 +99,15 @@ def _coordinator_for_call(hass: HomeAssistant, call: ServiceCall) -> ZendureSmar
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Set up the integration (YAML not supported)."""
+    if not hass.services.has_service(DOMAIN, "acknowledge_cell_notice"):
+        async def async_acknowledge_cell_notice(call: ServiceCall) -> None:
+            coordinator = _coordinator_for_call(hass, call)
+            await coordinator.async_acknowledge_cell_notice(call.data["notice_id"])
+
+        hass.services.async_register(
+            DOMAIN, "acknowledge_cell_notice", async_acknowledge_cell_notice,
+            schema=vol.Schema({vol.Optional("entry_id"): str, vol.Required("notice_id"): str}),
+        )
     if not hass.services.has_service(DOMAIN, SERVICE_START_SURPLUS_MEASUREMENT):
         async def async_start_surplus_measurement(call: ServiceCall) -> None:
             coordinator = _coordinator_for_call(hass, call)

@@ -418,14 +418,24 @@
           "native_capacity_override_kwh": "Nur bei unbekannten Packs: geprüfte Gesamtkapazität aller Packs dieses Systems. 0 deaktiviert die Ausnahme. Fehlende Messdaten werden damit nicht übergangen."
         }
       },
+      "cell_protection_settings": {
+        "title": "Maßnahmen zum Batterieschutz",
+        "description": "Die Optionen gelten für diesen BSFAI-Eintrag. Der adaptive Schutz benötigt Expertenmodus, Zellspannungsschutz und native Steuerung. Die Vollladungswartung kann eine Ladung auf 100 % anfordern.",
+        "data": {
+          "adaptive_cell_protection": "Adaptiven Schutz aktivieren",
+          "full_charge_maintenance_enabled": "Regelmäßige Vollladungswartung aktivieren"
+        }
+      },
       "expert_cell_voltage": {
         "title": "Regelprofil bearbeiten – Zellspannungs-Schutz",
         "description": "Aktiviere optional den Zellspannungs-Schutz. Wenn dieser aktiviert wird, folgt im nächsten Schritt die Konfiguration der Zellspannungssensoren und Schutzschwellen.",
         "data": {
-          "cell_voltage_protection_enabled": "Zellspannungs-Schutz aktivieren"
+          "cell_voltage_protection_enabled": "Zellspannungs-Schutz aktivieren",
+          "adaptive_cell_protection": "Adaptiven Zellspannungsschutz aktivieren"
         },
         "data_description": {
-          "cell_voltage_protection_enabled": "Aktiviert den zellspannungsbasierten Batterieschutz. Danach können die Sensoren für die niedrigste Zellspannung je Akku-Pack sowie die Schutzschwellen konfiguriert werden."
+          "cell_voltage_protection_enabled": "Aktiviert den zellspannungsbasierten Batterieschutz. Danach können die Sensoren für die niedrigste Zellspannung je Akku-Pack sowie die Schutzschwellen konfiguriert werden.",
+          "adaptive_cell_protection": "Begrenzt die Entladung anhand frischer nativer Zellspannungswerte und merkt sich auffällige SoC-Sprünge. Erfordert den Zellspannungsschutz und native Steuerung."
         }
       },
       "expert_cell_voltage_config": {
