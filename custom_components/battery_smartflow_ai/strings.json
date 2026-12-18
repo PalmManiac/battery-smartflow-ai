@@ -576,14 +576,24 @@
           "native_capacity_override_kwh": "Unknown packs only: verified total capacity of all packs in this system. 0 disables the override. Missing measurements still block control."
         }
       },
+      "cell_protection_settings": {
+        "title": "Battery protection actions",
+        "description": "These options apply to this BSFAI entry. Adaptive protection requires expert mode, cell-voltage protection and native control. Full-charge maintenance may request charging to 100%.",
+        "data": {
+          "adaptive_cell_protection": "Enable adaptive protection",
+          "full_charge_maintenance_enabled": "Enable periodic full-charge maintenance"
+        }
+      },
       "expert_cell_voltage": {
         "title": "Edit control profile – Cell-voltage protection",
         "description": "Optionally enable cell-voltage protection. When enabled, the next step configures the cell-voltage sensors and protection thresholds.",
         "data": {
-          "cell_voltage_protection_enabled": "Enable cell-voltage protection"
+          "cell_voltage_protection_enabled": "Enable cell-voltage protection",
+          "adaptive_cell_protection": "Enable adaptive cell-voltage protection"
         },
         "data_description": {
-          "cell_voltage_protection_enabled": "Enables cell-voltage-based battery protection. Afterwards you can configure the sensors for the lowest cell voltage per battery pack and the protection thresholds."
+          "cell_voltage_protection_enabled": "Enables cell-voltage-based battery protection. Afterwards you can configure the sensors for the lowest cell voltage per battery pack and the protection thresholds.",
+          "adaptive_cell_protection": "Limits discharge using fresh native cell readings and remembers unusual SoC drops. Requires cell protection and native control."
         }
       },
       "expert_cell_voltage_config": {

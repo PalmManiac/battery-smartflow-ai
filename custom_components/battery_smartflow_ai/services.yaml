@@ -123,3 +123,17 @@ reset_regulation_training_candidate:
       description: Explicitly confirms restoring the configured device profile.
       selector:
         boolean:
+
+acknowledge_cell_notice:
+  name: Acknowledge battery protection notice
+  description: Remove one acknowledged notice without changing protection settings or learned limits.
+  fields:
+    entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: battery_smartflow_ai
+    notice_id:
+      required: true
+      selector:
+        text:

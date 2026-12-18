@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 from .ai_status import map_ai_status
 from .surplus_loads import SurplusLoadPlanner, SurplusObservation, configured_surplus_loads, measured_rated_power
 from .cold_wakeup import cold_wakeup_50w_should_stop, cold_wakeup_evidence
+from .adaptive_cell_protection import discharge_limit, update_protection
 from .soc_plausibility import SocAccountingDecision, evaluate_soc_for_accounting
 from .const import (
     DOMAIN,
@@ -69,6 +70,7 @@ from .const import (
     CONF_EXPERT_MODE_ENABLED,
     CONF_FEED_IN_TARIFF,
     CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
+    CONF_ADAPTIVE_CELL_PROTECTION,
     CONF_OFFGRID_POWER_ENTITY,
     CONF_OFFGRID_MODE_ENTITY,
     LOWEST_CELL_VOLTAGE_CONFIG_KEYS,
@@ -1053,6 +1055,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     member_limit_w,
                     max(0.0, float(selected_max_output_w)),
                 )
+            if getattr(self, "runtime_mode", {}).get("ai_mode") != AI_MODE_MANUAL:
+                member_limit_w = self._adaptive_cell_limit(
+                    device_id, member_limit_w, reserve_soc_pct, maximum_soc_pct
+                )
             total_limit_w += max(0.0, member_limit_w)
         return total_limit_w
 
@@ -1518,6 +1524,14 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else grid_circuits_by_device
         )
         intent_metadata = getattr(strategy_intent, "metadata", {})
+        def protected_output(device_id):
+            maximum = float(snapshot_by_id[device_id]["max_discharge_w"])
+            if getattr(self, "runtime_mode", {}).get("ai_mode") != AI_MODE_MANUAL:
+                maximum = self._adaptive_cell_limit(
+                    device_id, maximum, base_reserve_soc, base_maximum_soc
+                )
+            return maximum
+
         selected_max_discharge_w = (
             _to_float(
                 intent_metadata.get("soc_min_discharge_taper_max_output_w"),
@@ -1542,12 +1556,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 max_charge_w=float(snapshot_by_id[device_id]["max_charge_w"]),
                 max_discharge_w=(
                     min(
-                        float(snapshot_by_id[device_id]["max_discharge_w"]),
+                        protected_output(device_id),
                         max(0.0, selected_max_discharge_w),
                     )
                     if device_id == selected_id
                     and selected_max_discharge_w is not None
-                    else float(snapshot_by_id[device_id]["max_discharge_w"])
+                    else protected_output(device_id)
                 ),
                 circuit_ids=tuple(device_circuits[device_id]),
                 block_reasons=(
@@ -4268,6 +4282,114 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 DEFAULT_EXPERT_MODE_ENABLED,
             )
         )
+
+    def _adaptive_cell_enabled(self) -> bool:
+        native = getattr(self, "native_zendure", None)
+        return bool(self.entry.options.get(CONF_ADAPTIVE_CELL_PROTECTION, False)
+                    and self._cell_voltage_protection_enabled()
+                    and native is not None and native.control_enabled)
+
+    def _adaptive_cell_limit(self, device_id: str | None, maximum_w: float,
+                             base_min: float, max_soc: float) -> float:
+        if not self._adaptive_cell_enabled() or not device_id:
+            return maximum_w
+        sample = getattr(self, "_adaptive_cell_samples", {}).get(device_id, {})
+        records = self._persist.get("adaptive_cell_records", {})
+        return discharge_limit(
+            records.get(device_id, {}), now=self._clock.utc_now().timestamp(),
+            soc=sample.get("soc"), soc_at=sample.get("soc_at"),
+            cell_v=sample.get("cell_v"), cell_at=sample.get("cell_at"),
+            warning_v=self._get_setting(SETTING_CELL_VOLTAGE_WARNING, DEFAULT_CELL_VOLTAGE_WARNING),
+            base_min=base_min, max_soc=max_soc, maximum_w=maximum_w,
+        )
+
+    def _update_adaptive_cell_protection(self, runtime: Any, *, base_min: float,
+                                         max_soc: float) -> None:
+        self._adaptive_cell_samples = {}
+        if (not self._adaptive_cell_enabled() or runtime is None
+            or not hasattr(runtime, "fresh_device_state_map")):
+            return
+        from hashlib import sha256
+        from uuid import uuid4
+        now = self._clock.utc_now().timestamp()
+        records = self._persist.setdefault("adaptive_cell_records", {})
+        notices = self._persist.setdefault("adaptive_cell_notices", [])
+        warning = self._get_setting(SETTING_CELL_VOLTAGE_WARNING, DEFAULT_CELL_VOLTAGE_WARNING)
+        cutoff = self._get_setting(SETTING_CELL_VOLTAGE_CUTOFF, DEFAULT_CELL_VOLTAGE_CUTOFF)
+
+        def reading(value):
+            if value is None or not value.valid or value.observed_at is None:
+                return None, None
+            return _to_float(value.value, None), value.observed_at.timestamp()
+
+        # Only learn for the selected controller and its explicitly controlled group.
+        from .battery_groups import reconcile_group_config
+        from .const import CONF_BATTERY_GROUPS
+        selected = getattr(runtime, "selected_device_id", None)
+        controlled = {selected} if selected else set()
+        try:
+            groups = reconcile_group_config(self.entry.options.get(CONF_BATTERY_GROUPS))["groups"]
+            for group in groups.values():
+                if group.get("control_enabled") and selected in group.get("members", ()):
+                    controlled.update(group["members"])
+        except (TypeError, ValueError):
+            pass
+        fresh_states = runtime.fresh_device_state_map()
+        for device_id, state in fresh_states.items():
+            if device_id not in controlled:
+                continue
+            soc_value, soc_at = reading(state.soc_pct)
+            discharge, discharge_at = reading(state.discharge_power_w)
+            if discharge_at is None or not 0 <= now - discharge_at <= 30:
+                discharge = None
+            cells = [reading(pack.cell_min_v) for pack in state.packs]
+            cells = [(v, t) for v, t in cells
+                     if v is not None and t is not None and 0 <= now - t <= 30
+                     and 0 < v < 5]
+            # A missing pack reading must not hide a potentially weaker pack.
+            cell_v, cell_at = (
+                min(cells, default=(None, None), key=lambda item: item[0])
+                if len(cells) == len(state.packs) else (None, None)
+            )
+            sample = dict(soc=soc_value, soc_at=soc_at, cell_v=cell_v, cell_at=cell_at)
+            self._adaptive_cell_samples[device_id] = sample
+            protection = state.protection_active
+            bms_protected = (
+                bool(protection.value) if protection.valid and protection.observed_at is not None
+                and 0 <= now - protection.observed_at.timestamp() <= 30 else None
+            )
+            record, events = update_protection(
+                records.get(device_id), now=now, **sample, discharge_w=discharge,
+                bms_protected=bms_protected,
+                warning_v=warning, cutoff_v=cutoff, base_min=base_min, max_soc=max_soc,
+            )
+            label = f"{state.model or 'Zendure'} · {sha256(device_id.encode()).hexdigest()[:6]}"
+            record["system_label"] = label
+            records[device_id] = record
+            for event in events:
+                notices.append({**event, "id": uuid4().hex, "system": label})
+        for device_id in controlled.difference(fresh_states):
+            previous = records.get(device_id, {})
+            record, events = update_protection(
+                previous, now=now, soc=None, soc_at=None, cell_v=None, cell_at=None,
+                discharge_w=None, warning_v=warning, cutoff_v=cutoff,
+                base_min=base_min, max_soc=max_soc,
+            )
+            records[device_id] = record
+            for event in events:
+                label = previous.get("system_label") or (
+                    "Zendure · " + sha256(device_id.encode()).hexdigest()[:6]
+                )
+                notices.append({**event, "id": uuid4().hex, "system": label})
+        self._persist["adaptive_cell_notices"] = notices[-8:]
+
+    async def async_acknowledge_cell_notice(self, notice_id: str) -> None:
+        notices = self._persist.get("adaptive_cell_notices", [])
+        self._persist["adaptive_cell_notices"] = [
+            item for item in notices if item.get("id") != notice_id
+        ]
+        await self._save()
+        await self.async_request_refresh()
 
     def _cell_voltage_protection_enabled(self) -> bool:
         if not self._expert_mode_enabled():
@@ -8256,6 +8378,17 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 },
             )
 
+            if ai_mode != AI_MODE_MANUAL:
+                self._update_adaptive_cell_protection(
+                    native_runtime, base_min=float(soc_min), max_soc=float(soc_max)
+                )
+            else:
+                self._adaptive_cell_samples = {}
+            if native_runtime is not None and ai_mode != AI_MODE_MANUAL:
+                max_discharge = self._adaptive_cell_limit(
+                    getattr(native_runtime, "selected_device_id", None),
+                    float(max_discharge), float(soc_min), float(soc_max)
+                )
             global_lowest_cell_voltage = self._get_global_lowest_cell_voltage()
             cell_voltage_by_device = self._get_cell_voltage_minimums_by_device()
             selected_native_id = getattr(native_runtime, "selected_device_id", None)
@@ -11348,6 +11481,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             details = {
                 **maintenance_status,
+                "adaptive_cell_notices": list(self._persist.get("adaptive_cell_notices", []))
+                    if self._adaptive_cell_enabled() else [],
                 "soc": soc,
                 "soc_accounting_value": accounting_soc,
                 "soc_accounting_status": soc_accounting.status,

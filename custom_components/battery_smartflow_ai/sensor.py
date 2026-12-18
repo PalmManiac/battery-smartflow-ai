@@ -2726,6 +2726,10 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
+        if self.entity_description.runtime_key == "cell_voltage_soc_plausibility":
+            details = (self.coordinator.data or {}).get("details") or {}
+            return {"adaptive_cell_notices": details.get("adaptive_cell_notices", []),
+                    "entry_id": self.coordinator.entry.entry_id}
         if self.entity_description.runtime_key == "shadow_allocation_status":
             details = (self.coordinator.data or {}).get("details") or {}
             return details.get("shadow_allocation")

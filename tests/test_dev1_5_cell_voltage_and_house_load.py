@@ -319,3 +319,34 @@ def test_native_pv_group_commands_are_bounded_by_each_system() -> None:
     assert coordinator._productive_group_targets(
         command, runtime, strategy_intent=intent
     ) == ("group_native_pv_unavailable", None)
+
+def test_adaptive_group_ceiling_is_limited_per_system() -> None:
+    from datetime import datetime, timezone
+
+    coordinator = ZendureSmartFlowCoordinator.__new__(ZendureSmartFlowCoordinator)
+    coordinator.entry = SimpleNamespace(options={
+        "expert_mode_enabled": True, "cell_voltage_protection_enabled": True,
+        "adaptive_cell_protection": True,
+        "battery_groups": {"version": 1, "groups": {
+            "home": {"name": "Home", "members": ["a", "b"], "control_enabled": True},
+        }},
+    })
+    now = datetime.now(timezone.utc)
+    coordinator._clock = SimpleNamespace(utc_now=lambda: now)
+    coordinator._persist = {"adaptive_cell_records": {"a": {"floor": 30}}}
+    coordinator._adaptive_cell_samples = {
+        "a": {"soc": 30, "soc_at": now.timestamp(), "cell_v": 3.3, "cell_at": now.timestamp()},
+        "b": {"soc": 60, "soc_at": now.timestamp(), "cell_v": 3.3, "cell_at": now.timestamp()},
+    }
+    coordinator.runtime_mode = {"ai_mode": "automatic"}
+    runtime = SimpleNamespace(
+        control_enabled=True, selected_device_id="a",
+        shadow_allocation_snapshots=lambda **_: [
+            {"device_id": "a", "max_discharge_w": 800},
+            {"device_id": "b", "max_discharge_w": 800},
+        ],
+    )
+    coordinator.native_zendure = runtime
+    assert coordinator._native_group_max_output_w(
+        runtime, selected_max_output_w=800, reserve_soc_pct=10, maximum_soc_pct=100,
+    ) == 800

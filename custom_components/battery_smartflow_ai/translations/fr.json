@@ -418,14 +418,24 @@
           "native_capacity_override_kwh": "Unknown packs only: verified total capacity of all packs in this system. 0 disables the override. Missing measurements still block control."
         }
       },
+      "cell_protection_settings": {
+        "title": "Actions de protection de la batterie",
+        "description": "Ces options concernent cette entrée BSFAI. La protection adaptative nécessite le mode expert, la protection des cellules et la commande native. La maintenance peut demander une charge à 100 %.",
+        "data": {
+          "adaptive_cell_protection": "Activer la protection adaptative",
+          "full_charge_maintenance_enabled": "Activer la maintenance de charge complète"
+        }
+      },
       "expert_cell_voltage": {
         "title": "Modifier le profil de régulation – Protection tension cellule",
         "description": "Activez optionnellement la protection par tension de cellule. Si elle est activée, l’étape suivante configure les capteurs de tension cellule et les seuils de protection.",
         "data": {
-          "cell_voltage_protection_enabled": "Activer la protection tension cellule"
+          "cell_voltage_protection_enabled": "Activer la protection tension cellule",
+          "adaptive_cell_protection": "Activer la protection adaptative par tension de cellule"
         },
         "data_description": {
-          "cell_voltage_protection_enabled": "Active la protection de batterie basée sur la tension des cellules. Ensuite, vous pouvez configurer les capteurs de tension minimale par pack et les seuils de protection."
+          "cell_voltage_protection_enabled": "Active la protection de batterie basée sur la tension des cellules. Ensuite, vous pouvez configurer les capteurs de tension minimale par pack et les seuils de protection.",
+          "adaptive_cell_protection": "Limite la décharge selon les tensions natives récentes et mémorise les chutes de SoC. Nécessite la protection des cellules et la commande native."
         }
       },
       "expert_cell_voltage_config": {
