@@ -2874,6 +2874,34 @@ class BatterySmartFlowDashboard extends HTMLElement {
       : null;
   }
 
+  _sumPowerEntities(ids, nonNegative = false) {
+    if (!Array.isArray(ids) || !ids.length) return null;
+    let total = 0;
+    for (const id of ids) {
+      const entity = this._hass?.states?.[id];
+      const watts = typeof entity?.state === "string" && entity.state.trim()
+        ? this._powerWatts(entity) : null;
+      if (watts === null || (nonNegative && watts < 0)) return null;
+      total += watts;
+    }
+    return total;
+  }
+
+  _scopedGridWatts(scope) {
+    if (scope.grid_mode === "signed") {
+      // The total sensor takes precedence over individual phases.
+      return this._sumPowerEntities(
+        scope.grid_power_entities?.length ? scope.grid_power_entities : scope.grid_phase_power_entities,
+      );
+    }
+    if (scope.grid_mode === "split") {
+      const imported = this._sumPowerEntities(scope.grid_import_entities, true);
+      const exported = this._sumPowerEntities(scope.grid_export_entities, true);
+      return imported === null || exported === null ? null : imported - exported;
+    }
+    return null;
+  }
+
   _nativePvPowerLane(source) {
     const systems = Array.isArray(source.native_pv_power) ? source.native_pv_power : [];
     if (!systems.length) return null;
@@ -3012,7 +3040,13 @@ class BatterySmartFlowDashboard extends HTMLElement {
 
       const nativePvEntityIds = new Set((source.native_pv_power || [])
         .map((system) => system?.pv_entity).filter(Boolean));
-      if (!source.pv || !nativePvEntityIds.has(source.pv)) {
+      if (Array.isArray(source.scoped_pv_entities) && source.scoped_pv_entities.length) {
+        lanes.push({
+          title: "pv_source", kind: "pv", nonNegative: true,
+          watts: this._sumPowerEntities(source.scoped_pv_entities, true),
+        });
+      }
+      if (!source.grid_scope && (!source.pv || !nativePvEntityIds.has(source.pv))) {
         add(source.pv, allowFallback ? ["pv power", "pv leistung", "solar power", "solarleistung"] : null, {
           title: "pv_source", kind: "pv", from: "node_pv", to: "node_bus", side: "left", nonNegative: true,
         });
@@ -3118,7 +3152,9 @@ class BatterySmartFlowDashboard extends HTMLElement {
       if (batteryLane) lanes.push(batteryLane);
 
       let gridLane = null;
-      if (source.grid_power) {
+      if (source.grid_scope) {
+        gridLane = { title: "grid_net", kind: "grid", watts: this._scopedGridWatts(source.grid_scope), signed: true };
+      } else if (source.grid_power) {
         const entity = resolve(source.grid_power, null);
         if (entity) gridLane = { title: "grid_net", kind: "grid", entity, signed: true };
       } else if (source.grid_import || source.grid_export) {
@@ -3158,7 +3194,9 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const batteryWatts = batteryLane ? wattsFor(batteryLane) : null;
       const gridWatts = gridLane ? wattsFor(gridLane) : null;
       const houseLane = lanes.find((lane) => lane.kind === "house");
-      const houseWatts = houseLane ? wattsFor(houseLane) : null;
+      // The house-load sensor is derived from grid power. Its numeric state
+      // can remain populated even when the required grid reading is missing.
+      const houseWatts = houseLane && gridWatts !== null ? wattsFor(houseLane) : null;
       const pvWatts = pvLane ? wattsFor(pvLane) : null;
       const nativeSocSummary = nativeBatterySocSummary();
       const configuredSocEntity = (source.soc && this._hass?.states?.[source.soc])
