@@ -7,6 +7,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+RECOVERY_CONFIRM_SECONDS = 30
+RECOVERY_RETRY_INTERVAL_SECONDS = 60
+RECOVERY_MAX_RETRIES = 3
+RECOVERY_HEALTHY_SECONDS = 60
+
 
 @dataclass
 class GroupAcRecoveryState:
@@ -16,6 +21,9 @@ class GroupAcRecoveryState:
     mismatch_since: float | None = None
     last_retry: float | None = None
     retries: int = 0
+    healthy_since: float | None = None
+    healthy_last_seen: float | None = None
+    reason: str = "not_evaluated"
 
 
 def _fresh_number(value: Any, now: datetime) -> float | None:
@@ -49,11 +57,14 @@ def group_ac_recovery_needed(
         recovery.direction = ""
         recovery.mismatch_since = recovery.last_retry = None
         recovery.retries = 0
+        recovery.healthy_since = recovery.healthy_last_seen = None
+        recovery.reason = "not_requested"
         return None
     if recovery.direction != direction:
         recovery.direction = direction
         recovery.mismatch_since = recovery.last_retry = None
         recovery.retries = 0
+        recovery.healthy_since = recovery.healthy_last_seen = None
     mode = state.mode
     expected_mode = "charge" if direction == "input" else "discharge"
     limit = _fresh_number(
@@ -91,23 +102,78 @@ def group_ac_recovery_needed(
         and soc is not None and bound is not None
         and (soc < bound if direction == "input" else soc > bound)
     )
-    if (
-        not safe or limit is None or abs(limit - target) > 1
-        or flow is None or flow > 30 or opposite_limit != 0
-        or opposite_flow is None or opposite_flow > 30
-    ):
+    if not safe or opposite_limit != 0 or opposite_flow is None or opposite_flow > 30:
         recovery.mismatch_since = None
+        recovery.healthy_since = recovery.healthy_last_seen = None
+        recovery.reason = "safety_or_telemetry_blocked"
         return None
+    if limit is None or abs(limit - target) > 1 or flow is None:
+        recovery.mismatch_since = None
+        recovery.healthy_since = recovery.healthy_last_seen = None
+        recovery.reason = "limit_or_flow_unavailable"
+        return None
+    tracking_floor = target - max(30.0, target * 0.1)
+    if flow > 30 and (direction == "input" or flow >= tracking_floor):
+        recovery.mismatch_since = None
+        # A small PV contribution alone must not replenish the retry budget.
+        # Require sustained flow close to the requested AC setpoint.
+        if flow < tracking_floor:
+            recovery.healthy_since = recovery.healthy_last_seen = None
+            recovery.reason = "partial_flow"
+            return None
+        if (
+            recovery.healthy_since is None
+            or recovery.healthy_last_seen is None
+            or not 0 <= monotonic_now - recovery.healthy_last_seen <= RECOVERY_CONFIRM_SECONDS
+        ):
+            recovery.healthy_since = monotonic_now
+        recovery.healthy_last_seen = monotonic_now
+        if monotonic_now - recovery.healthy_since >= RECOVERY_HEALTHY_SECONDS:
+            recovery.retries = 0
+            recovery.last_retry = None
+            recovery.reason = "flow_confirmed"
+        else:
+            recovery.reason = "confirming_flow"
+        return None
+    recovery.healthy_since = recovery.healthy_last_seen = None
     if recovery.mismatch_since is None:
         recovery.mismatch_since = monotonic_now
-    return (
-        monotonic_now - recovery.mismatch_since >= 30
-        and (recovery.last_retry is None or monotonic_now - recovery.last_retry >= 60)
-        and recovery.retries < 3
-    )
+    if recovery.retries >= RECOVERY_MAX_RETRIES:
+        recovery.reason = "retry_budget_exhausted"
+        return False
+    if monotonic_now - recovery.mismatch_since < RECOVERY_CONFIRM_SECONDS:
+        recovery.reason = "confirming_partial_flow" if flow > 30 else "confirming_missing_flow"
+        return False
+    if (
+        recovery.last_retry is not None
+        and monotonic_now - recovery.last_retry < RECOVERY_RETRY_INTERVAL_SECONDS
+    ):
+        recovery.reason = "retry_cooldown"
+        return False
+    recovery.reason = "retry_due"
+    return True
 
 
 def record_group_ac_retry(recovery: GroupAcRecoveryState, monotonic_now: float) -> None:
     """Count a transport attempt, including a failed send."""
     recovery.last_retry = monotonic_now
     recovery.retries += 1
+    recovery.reason = "retry_attempted"
+
+
+def group_ac_recovery_diagnostics(
+    recovery: GroupAcRecoveryState, monotonic_now: float
+) -> dict[str, Any]:
+    """Expose bounded recovery state without transport or device credentials."""
+    def elapsed(since: float | None) -> float | None:
+        return round(max(0.0, monotonic_now - since), 1) if since is not None else None
+
+    return {
+        "direction": recovery.direction,
+        "reason": recovery.reason,
+        "retries": recovery.retries,
+        "max_retries": RECOVERY_MAX_RETRIES,
+        "missing_flow_seconds": elapsed(recovery.mismatch_since),
+        "confirmed_flow_seconds": elapsed(recovery.healthy_since),
+        "last_retry_age_seconds": elapsed(recovery.last_retry),
+    }

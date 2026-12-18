@@ -1,5 +1,6 @@
 """Regression tests for per-device AC flow recovery in groups."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -14,6 +15,7 @@ from custom_components.battery_smartflow_ai.core.models import (
 )
 from custom_components.battery_smartflow_ai.group_ac_recovery import (
     GroupAcRecoveryState,
+    group_ac_recovery_diagnostics,
     group_ac_recovery_needed,
     record_group_ac_retry,
 )
@@ -73,7 +75,7 @@ def test_pv_charge_does_not_hide_missing_ac_and_retries_are_bounded():
 def test_other_device_flow_cannot_confirm_this_device():
     first, second = GroupAcRecoveryState(), GroupAcRecoveryState()
     assert check(first, command(), state(flow=0), 0) is False
-    assert check(second, command(), state(flow=781), 0) is None
+    assert check(second, command(), state(flow=1000), 0) is None
     assert check(first, command(), state(flow=0), 31) is True
 
 
@@ -97,9 +99,63 @@ def test_reported_limit_must_match_and_flow_resets_confirmation():
     recovery = GroupAcRecoveryState()
     device = state()
     assert check(recovery, command(), device, 0) is False
-    assert check(recovery, command(), state(flow=100), 20) is None
+    assert check(recovery, command(), state(flow=1000), 20) is None
     assert check(recovery, command(), device, 31) is False
     device.setpoints = ReportedDeviceSetpoints(
         value(500), value(0), value(1000), value(800), value(15), value(90),
     )
     assert check(recovery, command(), device, 62) is None
+
+
+def test_stable_recovery_replenishes_budget_for_later_fault():
+    recovery = GroupAcRecoveryState()
+    cmd, device = command("output"), state("output")
+    assert check(recovery, cmd, device, 0) is False
+    for when in (30, 90, 150):
+        assert check(recovery, cmd, device, when) is True
+        record_group_ac_retry(recovery, when)
+    assert check(recovery, cmd, device, 151) is False
+    assert recovery.reason == "retry_budget_exhausted"
+
+    device.ac_output_power_w = value(800)
+    for when in (160, 190, 220):
+        assert check(recovery, cmd, device, when) is None
+    assert recovery.reason == "flow_confirmed"
+    assert recovery.retries == 0
+    device.ac_output_power_w = value(0)
+    assert check(recovery, cmd, device, 221) is False
+    assert check(recovery, cmd, device, 251) is True
+
+
+def test_partial_or_interrupted_flow_does_not_replenish_budget():
+    recovery = GroupAcRecoveryState()
+    cmd, device = command("output"), state("output")
+    check(recovery, cmd, device, 0)
+    record_group_ac_retry(recovery, 30)
+    device.ac_output_power_w = value(58)
+    assert check(recovery, cmd, device, 40) is False
+    assert recovery.reason == "retry_cooldown"
+    assert check(recovery, cmd, device, 100) is True
+    assert recovery.retries == 1
+    device.ac_output_power_w = value(800)
+    check(recovery, cmd, device, 110)
+    check(recovery, cmd, device, 180)  # No observations during the gap.
+    assert recovery.retries == 1
+    device.protection_active = value(True)
+    check(recovery, cmd, device, 190)
+    assert recovery.reason == "safety_or_telemetry_blocked"
+    assert recovery.retries == 1
+    assert group_ac_recovery_diagnostics(recovery, 200)["last_retry_age_seconds"] == 170
+
+
+def test_stable_tracking_can_replenish_budget_while_target_changes():
+    recovery = GroupAcRecoveryState(retries=3)
+    cmd, device = command("output"), state("output", flow=800)
+    check(recovery, cmd, device, 0)
+    for when, target in ((30, 700), (60, 650)):
+        cmd = replace(cmd, output_limit_w=target)
+        device.setpoints = replace(device.setpoints, output_limit_w=value(target))
+        device.ac_output_power_w = value(target)
+        check(recovery, cmd, device, when)
+    assert recovery.retries == 0
+    assert recovery.reason == "flow_confirmed"

@@ -31,6 +31,7 @@ from .core.models import (
 )
 from .group_ac_recovery import (
     GroupAcRecoveryState,
+    group_ac_recovery_diagnostics,
     group_ac_recovery_needed,
     record_group_ac_retry,
 )
@@ -71,7 +72,7 @@ from .hardware.zendure.local_mqtt import (
     ZendureLocalMqttTransport,
 )
 from .hardware.zendure.local_mqtt_commands import LocalMqttCommandStatus
-from .hardware.zendure.privacy import ZendureDiagnosticSanitizer
+from .hardware.zendure.privacy import ZendureDiagnosticSanitizer, public_device_id
 from .hardware.zendure.zensdk import (
     ZenSdkReadResult,
     async_read_zensdk_reports,
@@ -1330,6 +1331,10 @@ class NativeZendureRuntime:
                     getattr(self._zensdk_command_adapter, "diagnostics", lambda: None)()
                     if self._zensdk_command_adapter is not None else None
                 ),
+                "zensdk_last_writes_by_device": (
+                    getattr(self._zensdk_command_adapter, "diagnostics_by_device", dict)()
+                    if self._zensdk_command_adapter is not None else {}
+                ),
                 "zensdk_read_write_path_comparison": (
                     _zensdk_read_write_path_comparison(
                         self._selected_device,
@@ -1353,6 +1358,12 @@ class NativeZendureRuntime:
                     if self._first_write_result is not None else None
                 ),
                 "command_verification": self._command_verification.diagnostics(),
+                "group_ac_recovery": {
+                    public_device_id(device_id): group_ac_recovery_diagnostics(
+                        recovery, time.monotonic()
+                    )
+                    for device_id, recovery in self._group_ac_recovery.items()
+                },
                 "transport_metrics": self._transport_metrics.export(
                     self._command_verification.measurements()
                 ),
@@ -3440,10 +3451,14 @@ def _skip_matching_writes(
         and charge_power.valid
         and float(charge_power.value) <= 0
     )
+    # AC can be supplied directly by PV while battery discharge remains zero.
+    # Prefer the physical AC measurement when available.
+    ac_output = getattr(state, "ac_output_power_w", None)
+    output_flow = ac_output if ac_output is not None and ac_output.valid else discharge_power
     output_is_inactive = bool(
         float(command.output_limit_w) > 0
-        and discharge_power.valid
-        and float(discharge_power.value) <= 0
+        and output_flow.valid
+        and float(output_flow.value) <= 0
     )
     force_input_write = bool(
         command.ac_mode == "input"

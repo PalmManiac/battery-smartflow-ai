@@ -389,6 +389,11 @@ class NativePowerControllerTests(unittest.IsolatedAsyncioTestCase):
             devices=(*target._inventory.devices.values(), second_device)
         )
         target._states[second_id] = state()
+        target._transport.device_states[second_id] = SimpleNamespace(
+            last_message_at=NOW,
+            online=True,
+            property_updated_at={"electricLevel": NOW},
+        )
         target._device_setups[second_id] = {
             "setup_status": "configured",
             "transport": ZendureTransport.CLOUD_MQTT.value,
@@ -1103,6 +1108,32 @@ class NativePowerControllerTests(unittest.IsolatedAsyncioTestCase):
         command = target._zensdk_command_adapter.commands[-1].command
         self.assertTrue(command.should_write_output)
         self.assertFalse(command.skipped)
+
+    async def test_pv_ac_output_does_not_repeat_matching_limit(self):
+        current = state(output_w=600, charge_w=58, discharge_w=0)
+        current.ac_output_power_w = measured(600)
+        current.ac_input_power_w = measured(0)
+        target = runtime(current_state=current)
+        command = DeviceCommand(
+            "output", input_limit_w=0, output_limit_w=600,
+            should_write_mode=True, should_write_input=True, should_write_output=True,
+            metadata={"group_allocation": True},
+        )
+        for _ in range(3):
+            result = await target.async_execute_device_command(command)
+            self.assertEqual(result.status, CommandExecutionStatus.SKIPPED)
+        self.assertEqual(target._zensdk_command_adapter.commands, [])
+
+    def test_missing_ac_output_is_not_hidden_by_battery_discharge(self):
+        current = state(output_w=600, discharge_w=100)
+        current.ac_output_power_w = measured(0)
+        command = DeviceCommand(
+            "output", input_limit_w=0, output_limit_w=600,
+            should_write_mode=False, should_write_input=False,
+            should_write_output=False, skipped=True,
+        )
+        result = _skip_matching_writes(command, current)
+        self.assertTrue(result.should_write_output)
 
     async def test_confirmed_inactive_hems_remains_usable_after_quiet_window(self):
         current = state(output_w=250, discharge_w=0)

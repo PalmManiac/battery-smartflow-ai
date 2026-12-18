@@ -16,6 +16,7 @@ from ...native_command_verification import (
 from ...native_device_command_gate import AuthorizedNativeCommand
 from .cloud import ZendureCloudBootstrap
 from .device_matrix import VerificationLevel, resolve_zendure_device
+from .privacy import public_device_id
 from .zensdk import GetJson, async_write_zensdk_properties
 
 
@@ -155,11 +156,19 @@ class ZendureZenSdkCommandAdapter:
         self._address_overrides = dict(address_overrides or {})
         self._request_id = 0
         self._last_diagnostics: dict[str, object] | None = None
+        self._last_diagnostics_by_device: dict[str, dict[str, object]] = {}
 
     def diagnostics(self) -> dict[str, object] | None:
         """Return the latest payload-free, privacy-safe ZenSDK write result."""
 
         return dict(self._last_diagnostics) if self._last_diagnostics else None
+
+    def diagnostics_by_device(self) -> dict[str, dict[str, object]]:
+        """Return the latest write for each device using public diagnostic IDs."""
+        return {
+            public_device_id(device_id): dict(details)
+            for device_id, details in self._last_diagnostics_by_device.items()
+        }
 
     async def execute(
         self, authorized: AuthorizedNativeCommand
@@ -215,12 +224,14 @@ class ZendureZenSdkCommandAdapter:
             "recorded_at": self._clock(),
             "device_id": authorized.device_id,
             "properties": sorted(write.properties),
+            "requested_properties": dict(write.properties),
             "result": outcome.result,
             "http_status": outcome.http_status,
             "address_source": outcome.address_source,
             "error_type": outcome.error_type,
             "elapsed_seconds": outcome.elapsed_seconds,
         }
+        self._last_diagnostics_by_device[authorized.device_id] = self._last_diagnostics
         for _property_name, _value, command_id in prepared:
             self._verification.transport_result(
                 command_id,
