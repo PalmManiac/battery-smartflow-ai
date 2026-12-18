@@ -12,7 +12,7 @@ vm.runInNewContext(frontend, {
 });
 
 const startMenu = new Set(["general", "expert", "dashboard", "smart_mode", "native_zendure", "surplus_loads", "training", "debug"]);
-const portalActions = new Set(["systems_groups", "group_create", "group_edit_select", "group_remove", "energy_scopes", "electrical_topology"]);
+const portalActions = new Set(["systems_groups", "group_create", "group_edit_select", "group_remove", "energy_scopes", "electrical_topology", "cell_protection_settings"]);
 
 async function openDialog(stepId, expectedPortalAction) {
   const calls = [];

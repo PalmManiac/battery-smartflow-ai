@@ -2,6 +2,10 @@
 
 Der adaptive Schutz ist standardmäßig ausgeschaltet. Er setzt den Expertenmodus,
 den bestehenden Zellspannungsschutz und native Zendure-Steuerung voraus.
+Die Einstellungen sind jederzeit im Portal unter **Einstellungen & Training →
+Zellschutz** und im Home-Assistant-Zahnradmenü unter **Zellschutz** erreichbar.
+Der Dialog zeigt die benötigten Schalter gemeinsam an. Die Schutzschwellen und
+optionale Zellspannungssensoren lassen sich weiterhin im Expertenmodus einstellen.
 Er wirkt in den automatisch geregelten Betriebsarten für das ausgewählte
 System und die Mitglieder seiner aktiv geregelten Gruppe. Im manuellen Modus
 bleibt das bisherige Verhalten erhalten.

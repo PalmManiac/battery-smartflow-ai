@@ -24,10 +24,12 @@ def test_dashboard_dispatches_portal_editors_without_saving_settings():
         "group_remove": "async_step_group_remove",
         "energy_scopes": "async_step_energy_scopes",
         "electrical_topology": "async_step_electrical_topology",
+        "cell_protection_settings": "async_step_cell_protection_settings",
     }
 
     menu = asyncio.run(flow.async_step_init())["menu_options"]
     assert "dashboard" in menu
+    assert "cell_protection_settings" in menu
     assert "energy_scopes" not in menu
     assert "electrical_topology" not in menu
     form = asyncio.run(flow.async_step_dashboard())
@@ -43,6 +45,26 @@ def test_dashboard_dispatches_portal_editors_without_saving_settings():
         "abort": "invalid_portal_action"
     }
     assert flow.config_entry.options == {"hems_dashboard_enabled": True}
+
+
+def test_cell_protection_settings_require_prerequisites_and_preserve_other_options():
+    flow = load_flow_namespace()["ZendureSmartFlowOptionsFlow"]()
+    flow.config_entry = SimpleNamespace(options={"other_option": 42})
+    initial = asyncio.run(flow.async_step_cell_protection_settings())
+    assert initial["step_id"] == "cell_protection_settings"
+    invalid = asyncio.run(flow.async_step_cell_protection_settings({
+        "adaptive_cell_protection": True,
+    }))
+    assert invalid["errors"] == {"base": "invalid_cell_protection_dependencies"}
+    result = asyncio.run(flow.async_step_cell_protection_settings({
+        "expert_mode_enabled": True,
+        "cell_voltage_protection_enabled": True,
+        "adaptive_cell_protection": True,
+        "full_charge_maintenance_enabled": False,
+    }))
+    assert result["data"]["other_option"] == 42
+    assert result["data"]["adaptive_cell_protection"] is True
+    assert result["data"]["full_charge_maintenance_enabled"] is False
 
 
 def test_portal_navigation_uses_valid_home_assistant_flow_routes():
