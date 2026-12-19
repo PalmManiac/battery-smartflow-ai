@@ -150,8 +150,9 @@ class StaleReadingTest(unittest.TestCase):
     def test_age_threshold(self):
         self.assertFalse(phase_reading_is_stale(None))
         self.assertFalse(phase_reading_is_stale(5.0))
-        self.assertFalse(phase_reading_is_stale(30.0))
-        self.assertTrue(phase_reading_is_stale(30.1))
+        self.assertFalse(phase_reading_is_stale(30.1))
+        self.assertFalse(phase_reading_is_stale(45.0))
+        self.assertTrue(phase_reading_is_stale(45.1))
         self.assertFalse(phase_reading_is_stale(float("nan")))
 
     def test_fresh_reading_is_used(self):

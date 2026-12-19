@@ -37,7 +37,10 @@ PHASE_EXPORT_CIRCUIT_PREFIX = "__phase_export_limit_"
 # so "last reported" never gets old. A live power reading changes every few
 # seconds; a meter that is really constant for this long only loses the
 # calculated headroom and gets the fixed fallback cap instead.
-PHASE_SENSOR_MAX_AGE_S = 30.0
+# The Shelly Pro 3EM repeats an unchanged value after about 30 s (23.5 h of
+# recorder data: gaps pile up at 29.98 to 30.04 s, none above 30.5 s), so
+# the limit needs a margin above that.
+PHASE_SENSOR_MAX_AGE_S = 45.0
 # After a command change the phase meter shows the new output only once the
 # device has ramped and the meter has reported. During this time the actual
 # output lies somewhere between the commands of that window.
