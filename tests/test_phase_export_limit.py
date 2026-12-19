@@ -12,12 +12,14 @@ bootstrap()
 from custom_components.battery_smartflow_ai.phase_export_limit import (  # noqa: E402
     PhaseExportCommandHistory,
     PhaseExportCommandTracker,
+    PhaseExportUrgentTrigger,
     allowed_phase_export_w,
     build_phase_export_status,
     compute_phase_export_cap_w,
     device_phases,
     evaluate_phase_export_limit,
     normalize_phase_export_limits,
+    phase_export_exceeds_limit,
     phase_reading_is_stale,
     resolve_phase_pv_power,
     select_phase_limits_for_device,
@@ -462,6 +464,69 @@ class PhaseExportSettleTests(unittest.TestCase):
             recent_output_range_w=(1200.0, 1500.0),
         )
         self.assertTrue(status["settling"])
+
+
+class PhaseExportUrgentTriggerTests(unittest.TestCase):
+    def test_only_export_above_the_limit_counts(self):
+        self.assertTrue(phase_export_exceeds_limit("-1700.5", 800.0))
+        self.assertFalse(phase_export_exceeds_limit(-800.0, 800.0))
+        # Regular operation settles at limit - buffer.
+        self.assertFalse(phase_export_exceeds_limit(-600.0, 800.0))
+        self.assertFalse(phase_export_exceeds_limit(1700.0, 800.0))
+
+    def test_invalid_reading_or_disabled_limit_never_counts(self):
+        for raw in ("unavailable", "unknown", None, "nan", "inf"):
+            self.assertFalse(phase_export_exceeds_limit(raw, 800.0))
+        self.assertFalse(phase_export_exceeds_limit(-1700.0, 0.0))
+        self.assertFalse(phase_export_exceeds_limit(-1700.0, None))
+
+    def test_violation_while_discharging_triggers_immediately(self):
+        trigger = PhaseExportUrgentTrigger()
+        self.assertTrue(
+            trigger.should_refresh(
+                now_s=100.0, phase_power_w=-1700.0, limit_w=800.0, last_output_w=2400.0
+            )
+        )
+
+    def test_no_trigger_without_output_command(self):
+        trigger = PhaseExportUrgentTrigger()
+        for last_output_w in (0.0, None):
+            self.assertFalse(
+                trigger.should_refresh(
+                    now_s=100.0,
+                    phase_power_w=-1700.0,
+                    limit_w=800.0,
+                    last_output_w=last_output_w,
+                )
+            )
+
+    def test_one_violation_is_answered_once_per_interval(self):
+        trigger = PhaseExportUrgentTrigger(min_interval_s=5.0)
+        kwargs = {"phase_power_w": -1700.0, "limit_w": 800.0, "last_output_w": 2400.0}
+        self.assertTrue(trigger.should_refresh(now_s=100.0, **kwargs))
+        # Meter updates every second while the device still ramps down.
+        for now_s in (101.0, 102.0, 104.9):
+            self.assertFalse(trigger.should_refresh(now_s=now_s, **kwargs))
+        self.assertTrue(trigger.should_refresh(now_s=105.0, **kwargs))
+
+    def test_rejected_reading_does_not_start_the_interval(self):
+        trigger = PhaseExportUrgentTrigger(min_interval_s=5.0)
+        self.assertFalse(
+            trigger.should_refresh(
+                now_s=100.0, phase_power_w=-600.0, limit_w=800.0, last_output_w=2400.0
+            )
+        )
+        self.assertTrue(
+            trigger.should_refresh(
+                now_s=100.5, phase_power_w=-1700.0, limit_w=800.0, last_output_w=2400.0
+            )
+        )
+
+    def test_clock_reset_does_not_block(self):
+        trigger = PhaseExportUrgentTrigger(min_interval_s=5.0)
+        kwargs = {"phase_power_w": -1700.0, "limit_w": 800.0, "last_output_w": 2400.0}
+        self.assertTrue(trigger.should_refresh(now_s=100.0, **kwargs))
+        self.assertTrue(trigger.should_refresh(now_s=3.0, **kwargs))
 
 
 if __name__ == "__main__":

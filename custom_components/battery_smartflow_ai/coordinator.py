@@ -270,6 +270,7 @@ from .phase_export_limit import (
     PHASE_EXPORT_STATE_LIMITING,
     PhaseExportCommandHistory,
     PhaseExportCommandTracker,
+    PhaseExportUrgentTrigger,
     device_phases,
     evaluate_phase_export_limit,
     resolve_phase_pv_power,
@@ -1840,6 +1841,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._grid_refresh_cancel = None
         self._grid_refresh_pending = False
         self._grid_last_refresh_monotonic: float | None = None
+        self._phase_export_urgent_trigger = PhaseExportUrgentTrigger()
+        self._phase_export_urgent_in_progress = False
 
         self.runtime_mode: dict[str, Any] = {
             "ai_mode": AI_MODE_AUTOMATIC,
@@ -2107,9 +2110,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         else:
             # Direct Shelly measurements are polled through their own timer.
             entity_ids = ()
-        phase_limit_entity = self._phase_export_limit_entity()
-        if phase_limit_entity:
-            entity_ids = (*entity_ids, phase_limit_entity)
+        entity_ids = (*entity_ids, *self._phase_export_limit_w_by_entity())
         return tuple(dict.fromkeys(str(entity_id) for entity_id in entity_ids if entity_id))
 
     def async_start_grid_event_refresh(self):
@@ -2153,12 +2154,69 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         data = getattr(event, "data", {})
         old_state = data.get("old_state")
         new_state = data.get("new_state")
+        if self._phase_export_urgent_refresh_due(
+            data.get("entity_id"), getattr(new_state, "state", None)
+        ):
+            # Thread-safe scheduling, see _flush_grid_event_refresh.
+            self.hass.add_job(self._async_phase_export_urgent_refresh)
+            return
         if not grid_value_changed(
             getattr(old_state, "state", None),
             getattr(new_state, "state", None),
         ):
             return
         self._queue_grid_event_refresh()
+
+    def _phase_export_limit_w_by_entity(self) -> dict[str, float]:
+        """Return the export limit of every configured phase power sensor."""
+
+        limits: dict[str, float] = {}
+        configs, _ = self._phase_export_limit_configs()
+        for config in configs:
+            entity_id = config.get("power_entity")
+            limit_w = _to_float(config.get("limit_w"), None)
+            if entity_id and limit_w is not None:
+                limits[str(entity_id)] = float(limit_w)
+        return limits
+
+    def _phase_export_urgent_refresh_due(self, entity_id: Any, raw_state: Any) -> bool:
+        """Return whether this phase reading needs a control cycle right now."""
+
+        if not entity_id or self._phase_export_urgent_in_progress:
+            return False
+        limit_w = self._phase_export_limit_w_by_entity().get(str(entity_id))
+        if limit_w is None:
+            return False
+        return self._phase_export_urgent_trigger.should_refresh(
+            now_s=self._clock.monotonic(),
+            phase_power_w=raw_state,
+            limit_w=limit_w,
+            last_output_w=max(
+                _to_float(self._persist.get("last_set_output_w"), 0.0) or 0.0,
+                sum(
+                    _to_float(value, 0.0) or 0.0
+                    for value in getattr(
+                        self, "_phase_export_group_outputs", {}
+                    ).values()
+                ),
+            ),
+        )
+
+    async def _async_phase_export_urgent_refresh(self) -> None:
+        """Run one control cycle now, without the request-refresh cooldown.
+
+        ``async_request_refresh`` is debounced by Home Assistant (10 s
+        cooldown), so a load drop on the limited phase could stay unanswered
+        for a full cycle while the device keeps exporting.
+        """
+
+        if self._phase_export_urgent_in_progress:
+            return
+        self._phase_export_urgent_in_progress = True
+        try:
+            await self.async_refresh()
+        finally:
+            self._phase_export_urgent_in_progress = False
 
     def _flush_grid_event_refresh(self, _now) -> None:
         """Run one coalesced refresh for the latest grid reading."""

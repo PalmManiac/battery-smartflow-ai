@@ -202,6 +202,70 @@ class PhaseExportCommandHistory:
         return min(values), max(values)
 
 
+# A phase meter update that shows the limit being exceeded may start a control
+# cycle right away instead of waiting for the next regular one. This is the
+# shortest time between two such cycles; it must cover the time the device
+# needs to follow a command, so one violation is not answered twice.
+PHASE_EXPORT_URGENT_MIN_INTERVAL_S = 5.0
+
+
+def phase_export_exceeds_limit(phase_power_w: Any, limit_w: Any) -> bool:
+    """Return whether a phase reading exports more than the configured limit.
+
+    Compares against the limit itself, not ``limit - buffer``: regular
+    operation settles at ``limit - buffer`` and must not count as urgent.
+    """
+
+    limit = _finite(limit_w)
+    if limit is None or limit <= 0.0:
+        return False
+    try:
+        phase = _finite(float(phase_power_w))
+    except (TypeError, ValueError):
+        return False
+    return phase is not None and -phase > limit
+
+
+class PhaseExportUrgentTrigger:
+    """Decide whether a phase meter update should start a cycle right away.
+
+    The regular cycle and the coalesced grid refresh can take several seconds
+    to act on a load drop; until then the device keeps feeding the phase.
+    Only readings above the limit while the device is commanded to deliver
+    power qualify, and at most one cycle per ``min_interval_s`` is started.
+    """
+
+    def __init__(
+        self, min_interval_s: float = PHASE_EXPORT_URGENT_MIN_INTERVAL_S
+    ) -> None:
+        self._min_interval_s = max(0.0, float(min_interval_s))
+        self._last_s: float | None = None
+
+    def should_refresh(
+        self,
+        *,
+        now_s: Any,
+        phase_power_w: Any,
+        limit_w: Any,
+        last_output_w: Any,
+    ) -> bool:
+        now = _finite(now_s)
+        if now is None:
+            return False
+        if (_finite(last_output_w) or 0.0) <= 0.0:
+            # Nothing to reduce: the export is not caused by this device.
+            return False
+        if not phase_export_exceeds_limit(phase_power_w, limit_w):
+            return False
+        if (
+            self._last_s is not None
+            and 0.0 <= now - self._last_s < self._min_interval_s
+        ):
+            return False
+        self._last_s = now
+        return True
+
+
 class PhaseExportCommandTracker:
     """Tell whether the commanded output has been stable long enough.
 
