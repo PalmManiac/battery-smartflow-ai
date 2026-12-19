@@ -618,7 +618,7 @@
       "native_hardware_heating": {"name":"Batterieheizung","state":{"on":"Ein","off":"Aus"}},
       "native_hardware_setpoint_storage": {"name": "Sollwert-Speicherung", "state": {"persistent_storage": "Dauerhafte Speicherung", "temporary_control": "Temporäre Regelung", "unknown": "Unbekannt"}},
       "native_hardware_data_ready": {"name": "Gerätedaten", "state": {"not_ready": "Noch nicht bereit", "ready": "Bereit", "unknown": "Unbekannt"}},
-      "native_hardware_grid_connection": {"name": "Netzverbindung", "state": {"disconnected": "Getrennt", "connected": "Verbunden", "unknown": "Unbekannt"}},
+      "native_hardware_grid_connection": {"name": "Verbindung zum Stromnetz", "state": {"disconnected": "Vom Stromnetz getrennt", "connected": "Mit dem Stromnetz verbunden", "unknown": "Unbekannt"}},
       "native_hardware_pv_status": {"name": "PV-Status", "state": {"inactive": "Inaktiv", "active": "Aktiv", "unknown": "Unbekannt"}},
       "native_hardware_soc_calibration": {"name": "SoC-Kalibrierung", "state": {"normal": "Normal", "calibrating": "Kalibrierung läuft", "unknown": "Unbekannt"}},
       "native_hardware_passthrough": {"name": "Durchleitung", "state": {"inactive": "Inaktiv", "active": "Aktiv", "unknown": "Unbekannt"}},

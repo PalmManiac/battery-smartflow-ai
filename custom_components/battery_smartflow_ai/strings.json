@@ -809,7 +809,7 @@
       "native_hardware_profile": {"name": "Device profile"},
       "native_hardware_setpoint_storage": {"name": "Setpoint storage", "state": {"persistent_storage": "Persistent storage", "temporary_control": "Temporary control", "unknown": "Unknown"}},
       "native_hardware_data_ready": {"name": "Device data", "state": {"not_ready": "Not ready", "ready": "Ready", "unknown": "Unknown"}},
-      "native_hardware_grid_connection": {"name": "Grid connection", "state": {"disconnected": "Disconnected", "connected": "Connected", "unknown": "Unknown"}},
+      "native_hardware_grid_connection": {"name": "Electricity grid connection", "state": {"disconnected": "Disconnected from the electricity grid", "connected": "Connected to the electricity grid", "unknown": "Unknown"}},
       "native_hardware_pv_status": {"name": "PV status", "state": {"inactive": "Inactive", "active": "Active", "unknown": "Unknown"}},
       "native_hardware_soc_calibration": {"name": "SoC calibration", "state": {"normal": "Normal", "calibrating": "Calibrating", "unknown": "Unknown"}},
       "native_hardware_passthrough": {"name": "Pass-through", "state": {"inactive": "Inactive", "active": "Active", "unknown": "Unknown"}},
