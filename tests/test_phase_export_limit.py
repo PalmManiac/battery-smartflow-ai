@@ -12,6 +12,7 @@ bootstrap()
 from custom_components.battery_smartflow_ai.phase_export_limit import (  # noqa: E402
     PhaseExportCommandHistory,
     PhaseExportCommandTracker,
+    PhaseExportReadingGuard,
     PhaseExportUrgentTrigger,
     allowed_phase_export_w,
     build_phase_export_status,
@@ -148,9 +149,9 @@ class StaleReadingTest(unittest.TestCase):
 
     def test_age_threshold(self):
         self.assertFalse(phase_reading_is_stale(None))
+        self.assertFalse(phase_reading_is_stale(5.0))
         self.assertFalse(phase_reading_is_stale(30.0))
-        self.assertFalse(phase_reading_is_stale(120.0))
-        self.assertTrue(phase_reading_is_stale(120.1))
+        self.assertTrue(phase_reading_is_stale(30.1))
         self.assertFalse(phase_reading_is_stale(float("nan")))
 
     def test_fresh_reading_is_used(self):
@@ -527,6 +528,61 @@ class PhaseExportUrgentTriggerTests(unittest.TestCase):
         kwargs = {"phase_power_w": -1700.0, "limit_w": 800.0, "last_output_w": 2400.0}
         self.assertTrue(trigger.should_refresh(now_s=100.0, **kwargs))
         self.assertTrue(trigger.should_refresh(now_s=3.0, **kwargs))
+
+
+class PhaseExportSameReadingTests(unittest.TestCase):
+    """Without a new phase reading the cap must not rise."""
+
+    CONFIG = {"power_entity": "sensor.l2", "limit_w": 800, "buffer_w": 200}
+
+    def test_cap_does_not_rise_on_the_same_reading(self):
+        cap_w, status = evaluate_phase_export_limit(
+            self.CONFIG, phase_power_w=-436.0, last_output_w=2400.0,
+            same_reading_cap_w=2474.0,
+        )
+        self.assertEqual(cap_w, 2474.0)
+        self.assertTrue(status["held_for_new_reading"])
+
+    def test_cap_may_fall_on_the_same_reading(self):
+        cap_w, status = evaluate_phase_export_limit(
+            self.CONFIG, phase_power_w=-436.0, last_output_w=1000.0,
+            same_reading_cap_w=2474.0,
+        )
+        self.assertEqual(cap_w, 1164.0)
+        self.assertFalse(status["held_for_new_reading"])
+
+    def test_fallback_is_not_held(self):
+        cap_w, status = evaluate_phase_export_limit(
+            {**self.CONFIG, "fallback_output_w": 800},
+            phase_power_w=None, last_output_w=2400.0, same_reading_cap_w=300.0,
+        )
+        self.assertEqual(cap_w, 800.0)
+        self.assertFalse(status["held_for_new_reading"])
+
+    def test_frozen_reading_does_not_wind_up(self):
+        # Field test 19 Dec: reading frozen at -436 W, cap followed the
+        # command upwards (2474 -> 2564 W).
+        guard = PhaseExportReadingGuard()
+        last = 2310.0
+        caps = []
+        for _ in range(6):
+            cap_w, _status = evaluate_phase_export_limit(
+                self.CONFIG, phase_power_w=-436.0, last_output_w=last,
+                same_reading_cap_w=guard.previous_cap("t0"),
+            )
+            guard.record("t0", cap_w)
+            caps.append(cap_w)
+            last = min(cap_w, last + 50.0)
+        self.assertEqual(set(caps), {2474.0})
+
+    def test_guard_forgets_on_new_or_invalid_reading(self):
+        guard = PhaseExportReadingGuard()
+        guard.record("t0", 900.0)
+        self.assertEqual(guard.previous_cap("t0"), 900.0)
+        self.assertIsNone(guard.previous_cap("t1"))
+        self.assertIsNone(guard.previous_cap(None))
+        guard.record("t0", 800.0, valid=False)
+        self.assertIsNone(guard.previous_cap("t0"))
 
 
 if __name__ == "__main__":

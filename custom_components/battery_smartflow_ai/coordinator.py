@@ -270,6 +270,7 @@ from .phase_export_limit import (
     PHASE_EXPORT_STATE_LIMITING,
     PhaseExportCommandHistory,
     PhaseExportCommandTracker,
+    PhaseExportReadingGuard,
     PhaseExportUrgentTrigger,
     device_phases,
     evaluate_phase_export_limit,
@@ -5082,16 +5083,20 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         phase_state = self.hass.states.get(str(config.get("power_entity")))
         phase_power_age_s = None
+        phase_reading_id = None
         if phase_state is not None:
-            reported = getattr(phase_state, "last_reported", None) or getattr(
+            # Count from the last value change: integrations may write the
+            # last known value again while the device is offline, which
+            # renews last_reported without a new measurement.
+            changed = getattr(phase_state, "last_changed", None) or getattr(
                 phase_state, "last_updated", None
             )
-            if reported is not None:
+            if changed is not None:
+                phase_reading_id = dt_util.as_utc(changed)
                 phase_power_age_s = max(
                     0.0,
                     (
-                        dt_util.as_utc(self._clock.utc_now())
-                        - dt_util.as_utc(reported)
+                        dt_util.as_utc(self._clock.utc_now()) - phase_reading_id
                     ).total_seconds(),
                 )
         # The phase reading lags the command (device ramp + meter interval).
@@ -5106,8 +5111,15 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         recent_output_range_w = history.observe(
             self._clock.monotonic(), last_output_w or 0.0, phase_power_age_s
         )
-        return evaluate_phase_export_limit(
+        guards = getattr(self, "_phase_export_reading_guards", None)
+        if guards is None:
+            guards = self._phase_export_reading_guards = {}
+        guard = guards.setdefault(
+            f"{history_key}:{config.get('phase')}", PhaseExportReadingGuard()
+        )
+        cap_w, status = evaluate_phase_export_limit(
             config,
+            same_reading_cap_w=guard.previous_cap(phase_reading_id),
             recent_output_range_w=recent_output_range_w,
             phase_power_w=_to_float(
                 phase_state.state if phase_state is not None else None, None
@@ -5119,6 +5131,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             phase_pv_valid=phase_pv_valid,
             requested_max_output_w=requested_max_output_w,
         )
+        guard.record(
+            phase_reading_id,
+            cap_w,
+            valid=status.get("phase_power_w") is not None,
+        )
+        return cap_w, status
 
     def _phase_export_topology(self) -> dict[str, Any] | None:
         from .const import CONF_ELECTRICAL_TOPOLOGY

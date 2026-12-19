@@ -30,10 +30,14 @@ DEFAULT_LIMIT_W = 800.0
 DEFAULT_BUFFER_W = 100.0
 DEFAULT_FALLBACK_OUTPUT_W = 800.0
 PHASE_EXPORT_CIRCUIT_PREFIX = "__phase_export_limit_"
-# A phase reading older than this is treated like a missing one. Meters
-# report every few seconds; two minutes tolerates slow cloud meters while
-# still catching a frozen sensor.
-PHASE_SENSOR_MAX_AGE_S = 120.0
+# A phase reading whose value has not changed for this long is treated like
+# a missing one. The age must be counted from the last value change: some
+# integrations write the last known value again while the device is offline
+# (field test: Shelly Pro 3EM, about once a minute, 83 s until unavailable),
+# so "last reported" never gets old. A live power reading changes every few
+# seconds; a meter that is really constant for this long only loses the
+# calculated headroom and gets the fixed fallback cap instead.
+PHASE_SENSOR_MAX_AGE_S = 30.0
 # After a command change the phase meter shows the new output only once the
 # device has ramped and the meter has reported. During this time the actual
 # output lies somewhere between the commands of that window.
@@ -264,6 +268,33 @@ class PhaseExportUrgentTrigger:
             return False
         self._last_s = now
         return True
+
+
+class PhaseExportReadingGuard:
+    """Remember the cap that was calculated from the current phase reading.
+
+    ``previous_cap`` returns that cap while the reading is still the same one
+    (same change timestamp), otherwise ``None``. ``record`` stores the result
+    of this cycle; a cycle without a valid reading clears the memory.
+    """
+
+    def __init__(self) -> None:
+        self._reading_id: Any = None
+        self._cap_w: float | None = None
+
+    def previous_cap(self, reading_id: Any) -> float | None:
+        if reading_id is None or reading_id != self._reading_id:
+            return None
+        return self._cap_w
+
+    def record(self, reading_id: Any, cap_w: Any, valid: bool = True) -> None:
+        cap = _finite(cap_w)
+        if not valid or reading_id is None or cap is None:
+            self._reading_id = None
+            self._cap_w = None
+            return
+        self._reading_id = reading_id
+        self._cap_w = cap
 
 
 class PhaseExportCommandTracker:
@@ -512,12 +543,19 @@ def evaluate_phase_export_limit(
     requested_max_output_w: Any = None,
     phase_power_age_s: Any = None,
     recent_output_range_w: Sequence[Any] | None = None,
+    same_reading_cap_w: Any = None,
 ) -> tuple[float | None, dict[str, Any]]:
     """Return ``(cap_w, status)`` for one configured phase limit record.
 
     A stale phase reading (``phase_power_age_s`` above
     ``PHASE_SENSOR_MAX_AGE_S``) is handled like a missing one: the frozen
     value must not be used to calculate headroom.
+
+    ``same_reading_cap_w`` is the cap of the previous cycle if that cycle
+    already used this very reading (see ``PhaseExportReadingGuard``). The
+    reading then says nothing about the output commanded since, so the cap
+    must not rise: otherwise a frozen reading lets the cap follow the command
+    upwards cycle by cycle.
     """
 
     stale = phase_reading_is_stale(phase_power_age_s)
@@ -542,6 +580,15 @@ def evaluate_phase_export_limit(
         phase_pv_valid=phase_pv_valid,
         recent_output_range_w=recent_output_range_w,
     )
+    held_cap = _finite(same_reading_cap_w)
+    held = bool(
+        cap_w is not None
+        and held_cap is not None
+        and _finite(phase_power_w) is not None
+        and cap_w > max(0.0, held_cap)
+    )
+    if held:
+        cap_w = max(0.0, held_cap)
     status = build_phase_export_status(
         entity_id=config.get("power_entity"),
         phase_power_w=phase_power_w,
@@ -557,6 +604,7 @@ def evaluate_phase_export_limit(
         phase_pv_valid=phase_pv_valid,
     )
     status["settling"] = settling
+    status["held_for_new_reading"] = held
     status["phase_sensor_stale"] = stale
     age = _finite(phase_power_age_s)
     status["phase_power_age_s"] = None if age is None else round(age, 1)
