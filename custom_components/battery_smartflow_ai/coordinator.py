@@ -160,6 +160,7 @@ from .decision_engine import (
 )
 from .core.models.runtime import RuntimeSnapshot
 from .group_control_diagnostics import build_group_control_diagnostics
+from .group_delivery import GroupDeliveryMonitor, confirmed_ac_stop
 from .hardware.shelly_pro_3em import (
     ShellyDigestSession,
     ShellyPro3EMError,
@@ -1231,6 +1232,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         safe to control as a unit.
         """
 
+        self._group_delivery_caps = {}
         intent_metadata = getattr(strategy_intent, "metadata", {})
         native_pv_passthrough = (
             str(getattr(strategy_intent, "intent", "") or "") == "passthrough"
@@ -1524,6 +1526,17 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else grid_circuits_by_device
         )
         intent_metadata = getattr(strategy_intent, "metadata", {})
+        monitor = getattr(self, "_group_delivery_monitor", None)
+        if monitor is None:
+            monitor = self._group_delivery_monitor = GroupDeliveryMonitor()
+        direction = "charge" if target_w > 0 else "discharge" if target_w < 0 else "idle"
+        self._group_delivery_caps = monitor.evaluate(
+            selected_group_id, members, direction,
+            self._persist.get("group_control_last_targets", {}),
+            runtime.fresh_device_state_map(),
+            now=dt_util.as_utc(self._clock.utc_now()),
+            monotonic_now=self._clock.monotonic(),
+        )
         def protected_output(device_id):
             maximum = float(snapshot_by_id[device_id]["max_discharge_w"])
             if getattr(self, "runtime_mode", {}).get("ai_mode") != AI_MODE_MANUAL:
@@ -1553,15 +1566,19 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 reserve_soc_pct=float(snapshot_by_id[device_id]["reserve_soc_pct"]),
                 maximum_soc_pct=float(snapshot_by_id[device_id]["maximum_soc_pct"]),
                 capacity_kwh=snapshot_by_id[device_id]["capacity_kwh"],
-                max_charge_w=float(snapshot_by_id[device_id]["max_charge_w"]),
-                max_discharge_w=(
-                    min(
-                        protected_output(device_id),
-                        max(0.0, selected_max_discharge_w),
-                    )
-                    if device_id == selected_id
-                    and selected_max_discharge_w is not None
-                    else protected_output(device_id)
+                max_charge_w=min(
+                    float(snapshot_by_id[device_id]["max_charge_w"]),
+                    self._group_delivery_caps.get(device_id, float("inf"))
+                    if direction == "charge" else float("inf"),
+                ),
+                max_discharge_w=min(
+                    (
+                        min(protected_output(device_id), max(0.0, selected_max_discharge_w))
+                        if device_id == selected_id and selected_max_discharge_w is not None
+                        else protected_output(device_id)
+                    ),
+                    self._group_delivery_caps.get(device_id, float("inf"))
+                    if direction == "discharge" else float("inf"),
                 ),
                 circuit_ids=tuple(device_circuits[device_id]),
                 block_reasons=(
@@ -1977,6 +1994,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             version=STORE_VERSION,
             key=f"{DOMAIN}.{entry.entry_id}",
         )
+        self._group_delivery_monitor = GroupDeliveryMonitor()
+        self._group_delivery_caps: dict[str, float] = {}
         self._persist: dict[str, Any] = {
             "runtime_mode": dict(self.runtime_mode),
             "surplus_loads_managed_on": [],
@@ -4656,7 +4675,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     }
                     device_states = native_runtime.fresh_device_state_map()
                     self._last_group_control_diagnostics = build_group_control_diagnostics(
-                        target_commands, device_states, status=status
+                        target_commands, device_states, status=status,
+                        delivery_caps=self._group_delivery_caps,
                     )
 
                     def measured_flow(device_id: str) -> tuple[str | None, float, Any]:
@@ -4763,6 +4783,20 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 )
                                 if requested_at is not None:
                                     requested_at = dt_util.as_utc(requested_at)
+                                if pending_item.get("require_physical_zero"):
+                                    confirmed = bool(
+                                        requested_at is not None and confirmed_ac_stop(
+                                            device_states.get(str(device_id)),
+                                            now=dt_util.as_utc(self._clock.utc_now()),
+                                            requested_at=requested_at,
+                                        )
+                                    )
+                                    handover_observation[str(device_id)] = {
+                                        "physical_stop_confirmed": confirmed,
+                                    }
+                                    if not confirmed:
+                                        waiting_for_handover = True
+                                    continue
                                 # The handover threshold is measured in watts.
                                 # A detectable direction below that threshold
                                 # is already within the safe zero tolerance.
@@ -4846,7 +4880,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             ):
                                 reductions.add(device_id)
 
-                        if reductions and increases:
+                        quarantined = {
+                            device_id for device_id, cap in self._group_delivery_caps.items()
+                            if cap == 0
+                        }
+                        if reductions and (increases or reductions.intersection(quarantined)):
                             handover_ids = reductions
                             self._persist["group_control_handover_pending"] = {
                                 "group_id": active_group_id,
@@ -4854,7 +4892,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                     device_id: {
                                         "requested_at": dt_util.as_utc(
                                             self._clock.utc_now()
-                                        ).isoformat()
+                                        ).isoformat(),
+                                        "require_physical_zero": device_id in quarantined,
                                     }
                                     for device_id in reductions
                                 },
@@ -4884,6 +4923,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                     target_commands, device_states,
                                     status="group_handover_stop_failed",
                                     results=stop_results, phase="handover_stop",
+                                    delivery_caps=self._group_delivery_caps,
                                 )
                                 raise
                             stop_results.append((device_id, stop_result))
@@ -4930,6 +4970,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             status=result.reason,
                             results=stop_results,
                             phase="handover_stop",
+                            delivery_caps=self._group_delivery_caps,
                         )
                         self._persist.update(
                             confirmed_command_state_updates(command, result)
@@ -4969,6 +5010,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             self._last_group_control_diagnostics = build_group_control_diagnostics(
                                 target_commands, device_states,
                                 status="group_member_command_failed", results=results,
+                                delivery_caps=self._group_delivery_caps,
                             )
                             raise
                         results.append((device_id, member_result))
@@ -5053,7 +5095,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         )
                         self._persist["group_control_status"] = status
                     self._last_group_control_diagnostics = build_group_control_diagnostics(
-                        target_commands, device_states, status=result.reason, results=results
+                        target_commands, device_states, status=result.reason, results=results,
+                        delivery_caps=self._group_delivery_caps,
                     )
                 self._persist.update(
                     confirmed_command_state_updates(command, result)
