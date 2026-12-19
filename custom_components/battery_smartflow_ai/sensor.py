@@ -20,7 +20,7 @@ from homeassistant.const import (
     UnitOfPower,
     UnitOfTemperature,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
@@ -2338,6 +2338,7 @@ class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
         await super().async_added_to_hass()
         self.async_on_remove(self._cancel_display_grace_timer)
 
+    @callback
     def _handle_coordinator_update(self) -> None:
         super()._handle_coordinator_update()
         if self._display_value_is_stale:
@@ -2350,6 +2351,10 @@ class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
             now_monotonic=time.monotonic()
         )
         if remaining is None:
+            self._cancel_display_grace_timer()
+            if self._display_value_is_stale:
+                self._display_value_is_stale = False
+                self.async_write_ha_state()
             return
         self._cancel_display_grace_timer()
         self._display_grace_cancel = async_call_later(
@@ -2358,8 +2363,17 @@ class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
             self._handle_display_grace_expired,
         )
 
+    @callback
     def _handle_display_grace_expired(self, _now) -> None:
         self._display_grace_cancel = None
+        # A timer can fire slightly before the monotonic deadline.
+        remaining = self._display_value_grace.remaining_seconds(
+            now_monotonic=time.monotonic()
+        )
+        if remaining is not None:
+            self._schedule_display_grace_expiry()
+            return
+        self._display_value_is_stale = False
         self.async_write_ha_state()
 
     def _cancel_display_grace_timer(self) -> None:
@@ -2809,6 +2823,7 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
 
         return val
         
+    @callback
     def _handle_coordinator_update(self) -> None:
         """Keep recorder-facing entities attribute-free in normal operation."""
 

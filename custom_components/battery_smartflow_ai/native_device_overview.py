@@ -97,9 +97,9 @@ class NativeDisplayValueGrace:
         if not self._has_value or self._unavailable_since is None:
             return None
         elapsed = now_monotonic - self._unavailable_since
-        if elapsed < 0.0:
-            return 0.0
-        return max(0.0, self.grace_seconds - elapsed)
+        if elapsed < 0.0 or elapsed >= self.grace_seconds:
+            return None
+        return self.grace_seconds - elapsed
 
     def reset(self) -> None:
         """Forget the cached value and any active grace window."""
