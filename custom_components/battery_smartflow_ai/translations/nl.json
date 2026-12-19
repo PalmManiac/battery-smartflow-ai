@@ -604,7 +604,7 @@
       "native_hardware_heating": {"name":"Battery heating","state":{"on":"On","off":"Off"}},
       "native_hardware_setpoint_storage": {"name": "Opslag van instelwaarden", "state": {"persistent_storage": "Permanente opslag", "temporary_control": "Tijdelijke regeling", "unknown": "Onbekend"}},
       "native_hardware_data_ready": {"name": "Apparaatgegevens", "state": {"not_ready": "Niet gereed", "ready": "Gereed", "unknown": "Onbekend"}},
-      "native_hardware_grid_connection": {"name": "Netaansluiting", "state": {"disconnected": "Niet verbonden", "connected": "Verbonden", "unknown": "Onbekend"}},
+      "native_hardware_grid_connection": {"name": "Verbinding met het elektriciteitsnet", "state": {"disconnected": "Losgekoppeld van het elektriciteitsnet", "connected": "Verbonden met het elektriciteitsnet", "unknown": "Onbekend"}},
       "native_hardware_pv_status": {"name": "PV-status", "state": {"inactive": "Inactief", "active": "Actief", "unknown": "Onbekend"}},
       "native_hardware_soc_calibration": {"name": "SoC-kalibratie", "state": {"normal": "Normaal", "calibrating": "Kalibratie bezig", "unknown": "Onbekend"}},
       "native_hardware_passthrough": {"name": "Doorvoer", "state": {"inactive": "Inactief", "active": "Actief", "unknown": "Onbekend"}},

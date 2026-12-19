@@ -823,10 +823,10 @@
         }
       },
       "native_hardware_grid_connection": {
-        "name": "Grid connection",
+        "name": "Electricity grid connection",
         "state": {
-          "disconnected": "Disconnected",
-          "connected": "Connected",
+          "disconnected": "Disconnected from the electricity grid",
+          "connected": "Connected to the electricity grid",
           "unknown": "Unknown"
         }
       },
