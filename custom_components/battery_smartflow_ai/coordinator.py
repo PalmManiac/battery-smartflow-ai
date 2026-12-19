@@ -2182,7 +2182,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _phase_export_urgent_refresh_due(self, entity_id: Any, raw_state: Any) -> bool:
         """Return whether this phase reading needs a control cycle right now."""
 
-        if not entity_id or self._phase_export_urgent_in_progress:
+        if (
+            not entity_id
+            or self._phase_export_urgent_in_progress
+            or getattr(self, "_control_cycle_running", False)
+        ):
             return False
         limit_w = self._phase_export_limit_w_by_entity().get(str(entity_id))
         if limit_w is None:
@@ -7764,6 +7768,15 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     break
 
     async def _async_update_data(self) -> dict[str, Any]:
+        # An urgent phase export refresh must not start a second control
+        # cycle while this one is still writing device commands.
+        self._control_cycle_running = True
+        try:
+            return await self._async_run_control_cycle()
+        finally:
+            self._control_cycle_running = False
+
+    async def _async_run_control_cycle(self) -> dict[str, Any]:
         # Include periodic cycles in the same throttle so grid events cannot
         # cause a second control evaluation immediately after one just ran.
         await self._async_retry_pending_debug_export()
