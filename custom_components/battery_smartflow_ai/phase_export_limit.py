@@ -34,6 +34,11 @@ PHASE_EXPORT_CIRCUIT_PREFIX = "__phase_export_limit_"
 # report every few seconds; two minutes tolerates slow cloud meters while
 # still catching a frozen sensor.
 PHASE_SENSOR_MAX_AGE_S = 120.0
+# After a command change the phase meter shows the new output only once the
+# device has ramped and the meter has reported. During this time the actual
+# output lies somewhere between the commands of that window.
+PHASE_EXPORT_SETTLE_S = 12.0
+PHASE_EXPORT_SETTLE_TOLERANCE_W = 10.0
 
 
 def phase_reading_is_stale(age_s: Any, max_age_s: Any = PHASE_SENSOR_MAX_AGE_S) -> bool:
@@ -76,6 +81,7 @@ def compute_phase_export_cap_w(
     measured_output_w: Any = None,
     phase_pv_power_w: Any = None,
     phase_pv_valid: bool = True,
+    recent_output_range_w: Sequence[Any] | None = None,
 ) -> float | None:
     """Return the maximum output limit for this cycle, or ``None`` if disabled.
 
@@ -96,6 +102,16 @@ def compute_phase_export_cap_w(
     phase meter, so callers must pass it only once the command has settled
     (see ``PhaseExportCommandTracker``); otherwise the cap would collapse
     during ramp-up.
+
+    ``recent_output_range_w`` is the optional ``(lowest, highest)`` commanded
+    output of the settle window (see ``PhaseExportCommandHistory``). While
+    the two differ, the phase reading may still show an older command, so
+    the real output is only known to lie in that range. The cap then follows
+    the certain part only: the output may rise up to the cap of the lowest
+    command (never above the limit), is reduced to the cap of the highest
+    command (certainly required) and is otherwise held until the reading has
+    caught up. Without this, a meter that lags by two or more cycles makes
+    the cap oscillate around the limit.
     """
 
     allowed = allowed_phase_export_w(limit_w, buffer_w)
@@ -109,11 +125,81 @@ def compute_phase_export_cap_w(
         other_pv = max(0.0, _finite(phase_pv_power_w) or 0.0)
         return max(0.0, (fallback if fallback is not None else 800.0) - other_pv)
     base_output = max(0.0, _finite(last_output_w) or 0.0)
+    # phase < 0 is export; headroom = allowed - export = allowed + phase.
+    headroom = allowed + phase
+    output_range = _output_range(recent_output_range_w, base_output)
+    if output_range is not None:
+        low_cap = max(0.0, output_range[0] + headroom)
+        high_cap = max(0.0, output_range[1] + headroom)
+        if base_output <= low_cap:
+            return low_cap
+        if base_output > high_cap:
+            return high_cap
+        return base_output
     measured = _finite(measured_output_w)
     if measured is not None:
         base_output = min(base_output, max(0.0, measured))
-    # phase < 0 is export; headroom = allowed - export = allowed + phase.
-    return max(0.0, base_output + allowed + phase)
+    return max(0.0, base_output + headroom)
+
+
+def _output_range(value: Any, last_output_w: float) -> tuple[float, float] | None:
+    """Return ``(low, high)`` if the recent commands are not settled yet."""
+
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        return None
+    if len(value) != 2:
+        return None
+    low = _finite(value[0])
+    high = _finite(value[1])
+    if low is None or high is None:
+        return None
+    low = max(0.0, min(low, high, last_output_w))
+    high = max(0.0, high, last_output_w)
+    if high - low <= PHASE_EXPORT_SETTLE_TOLERANCE_W:
+        return None
+    return low, high
+
+
+class PhaseExportCommandHistory:
+    """Remember the commanded outputs of the settle window.
+
+    ``observe`` is called once per cycle with the last commanded output. It
+    returns the lowest and highest command that was in effect during the
+    last ``settle_s`` seconds (plus the age of the phase reading), including
+    the command that was active when the window started.
+    """
+
+    def __init__(self, settle_s: float = PHASE_EXPORT_SETTLE_S) -> None:
+        self._settle_s = max(0.0, float(settle_s))
+        self._entries: list[tuple[float, float]] = []
+
+    def observe(
+        self, now_s: Any, commanded_output_w: Any, reading_age_s: Any = None
+    ) -> tuple[float, float] | None:
+        now = _finite(now_s)
+        commanded = _finite(commanded_output_w)
+        if now is None or commanded is None:
+            self._entries = []
+            return None
+        commanded = max(0.0, commanded)
+        if self._entries and now < self._entries[-1][0]:
+            # Clock went backwards (restart): start over.
+            self._entries = []
+        if not self._entries:
+            # Unknown past: treat the first command as long established.
+            self._entries.append((now - self._settle_s - PHASE_SENSOR_MAX_AGE_S, commanded))
+        elif commanded != self._entries[-1][1]:
+            self._entries.append((now, commanded))
+        age = min(PHASE_SENSOR_MAX_AGE_S, max(0.0, _finite(reading_age_s) or 0.0))
+        window_start = now - self._settle_s - age
+        # Keep the command that was active at the window start and all later.
+        first = 0
+        for index, (changed_at, _) in enumerate(self._entries):
+            if changed_at <= window_start:
+                first = index
+        del self._entries[:first]
+        values = [value for _, value in self._entries]
+        return min(values), max(values)
 
 
 class PhaseExportCommandTracker:
@@ -361,6 +447,7 @@ def evaluate_phase_export_limit(
     phase_pv_valid: bool = True,
     requested_max_output_w: Any = None,
     phase_power_age_s: Any = None,
+    recent_output_range_w: Sequence[Any] | None = None,
 ) -> tuple[float | None, dict[str, Any]]:
     """Return ``(cap_w, status)`` for one configured phase limit record.
 
@@ -373,6 +460,13 @@ def evaluate_phase_export_limit(
     if stale:
         phase_power_w = None
 
+    settling = (
+        _finite(phase_power_w) is not None
+        and _output_range(
+            recent_output_range_w, max(0.0, _finite(last_output_w) or 0.0)
+        )
+        is not None
+    )
     cap_w = compute_phase_export_cap_w(
         phase_power_w=phase_power_w,
         last_output_w=last_output_w,
@@ -382,6 +476,7 @@ def evaluate_phase_export_limit(
         measured_output_w=measured_output_w,
         phase_pv_power_w=phase_pv_power_w,
         phase_pv_valid=phase_pv_valid,
+        recent_output_range_w=recent_output_range_w,
     )
     status = build_phase_export_status(
         entity_id=config.get("power_entity"),
@@ -391,11 +486,13 @@ def evaluate_phase_export_limit(
         fallback_output_w=config.get("fallback_output_w"),
         cap_w=cap_w,
         requested_max_output_w=requested_max_output_w,
-        measured_output_used=_finite(measured_output_w) is not None,
+        measured_output_used=_finite(measured_output_w) is not None
+        and not settling,
         phase_pv_power_w=phase_pv_power_w,
         phase=config.get("phase"),
         phase_pv_valid=phase_pv_valid,
     )
+    status["settling"] = settling
     status["phase_sensor_stale"] = stale
     age = _finite(phase_power_age_s)
     status["phase_power_age_s"] = None if age is None else round(age, 1)

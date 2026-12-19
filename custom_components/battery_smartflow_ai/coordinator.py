@@ -268,6 +268,7 @@ from .feedforward_shadow import evaluate_feedforward_shadow
 from .device_command import DeviceCommandBuilder
 from .phase_export_limit import (
     PHASE_EXPORT_STATE_LIMITING,
+    PhaseExportCommandHistory,
     PhaseExportCommandTracker,
     device_phases,
     evaluate_phase_export_limit,
@@ -4999,6 +5000,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         last_output_w: Any,
         measured_output_w: float | None = None,
         requested_max_output_w: float | None = None,
+        history_key: str = "single",
     ) -> tuple[float | None, dict[str, Any]]:
         """Read the sensors of one limit record and evaluate it."""
 
@@ -5030,8 +5032,21 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         - dt_util.as_utc(reported)
                     ).total_seconds(),
                 )
+        # The phase reading lags the command (device ramp + meter interval).
+        # Track the commands of the settle window so the cap does not act
+        # twice on a reading that still shows an older command.
+        histories = getattr(self, "_phase_export_command_histories", None)
+        if histories is None:
+            histories = self._phase_export_command_histories = {}
+        history = histories.setdefault(
+            f"{history_key}:{config.get('phase')}", PhaseExportCommandHistory()
+        )
+        recent_output_range_w = history.observe(
+            self._clock.monotonic(), last_output_w or 0.0, phase_power_age_s
+        )
         return evaluate_phase_export_limit(
             config,
+            recent_output_range_w=recent_output_range_w,
             phase_power_w=_to_float(
                 phase_state.state if phase_state is not None else None, None
             ),
@@ -5150,6 +5165,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     float(last_outputs.get(device_id, 0.0) or 0.0)
                     for device_id in phase_members
                 ),
+                history_key="group",
             )
             status["device_ids"] = phase_members
             statuses.append(status)
@@ -5187,6 +5203,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 config,
                 last_output_w=float(last_outputs.get(selected_id, 0.0) or 0.0),
                 requested_max_output_w=output_w,
+                history_key="group",
             )
             for config in configs
         ]

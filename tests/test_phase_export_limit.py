@@ -10,6 +10,7 @@ from support import bootstrap
 bootstrap()
 
 from custom_components.battery_smartflow_ai.phase_export_limit import (  # noqa: E402
+    PhaseExportCommandHistory,
     PhaseExportCommandTracker,
     allowed_phase_export_w,
     build_phase_export_status,
@@ -364,6 +365,103 @@ class SharedHeadroomTest(unittest.TestCase):
             if circuit_id.startswith("__phase_export_limit_l2")
         ]
         self.assertEqual(limits, [500.0, 500.0])
+
+
+class PhaseExportSettleTests(unittest.TestCase):
+    """The phase reading lags the command; the cap must not act twice."""
+
+    def _cap(self, phase, last, output_range):
+        return compute_phase_export_cap_w(
+            phase_power_w=phase,
+            last_output_w=last,
+            limit_w=800.0,
+            buffer_w=200.0,
+            recent_output_range_w=output_range,
+        )
+
+    def test_settled_range_behaves_like_before(self):
+        self.assertEqual(self._cap(-900.0, 1500.0, (1500.0, 1500.0)), 1200.0)
+        self.assertEqual(self._cap(-900.0, 1500.0, None), 1200.0)
+
+    def test_hold_while_reading_may_show_older_command(self):
+        # Command was already reduced 1500 -> 1200; the meter still shows the
+        # export of 1500 W. Reducing again would undershoot.
+        self.assertEqual(self._cap(-900.0, 1200.0, (1200.0, 1500.0)), 1200.0)
+
+    def test_certain_excess_is_still_reduced_while_settling(self):
+        # Even if the reading already showed the highest command, the export
+        # would be too high: reduce by the certain part.
+        self.assertEqual(self._cap(-1400.0, 1200.0, (1200.0, 1500.0)), 700.0)
+
+    def test_rise_only_up_to_the_safe_cap_while_settling(self):
+        # Ramp-up 550 -> 1100: actual output is at least 550 W.
+        self.assertEqual(self._cap(-250.0, 1100.0, (550.0, 1100.0)), 1100.0)
+        self.assertEqual(self._cap(300.0, 1100.0, (550.0, 1100.0)), 1450.0)
+
+    def test_measured_output_is_ignored_while_settling(self):
+        value = compute_phase_export_cap_w(
+            phase_power_w=-900.0,
+            last_output_w=1200.0,
+            limit_w=800.0,
+            buffer_w=200.0,
+            measured_output_w=100.0,
+            recent_output_range_w=(1200.0, 1500.0),
+        )
+        self.assertEqual(value, 1200.0)
+
+    def test_history_window(self):
+        history = PhaseExportCommandHistory(settle_s=12.0)
+        self.assertEqual(history.observe(0.0, 1500.0), (1500.0, 1500.0))
+        self.assertEqual(history.observe(3.0, 1200.0), (1200.0, 1500.0))
+        self.assertEqual(history.observe(9.0, 1200.0), (1200.0, 1500.0))
+        # 12 s after the change the old command has left the window.
+        self.assertEqual(history.observe(15.0, 1200.0), (1200.0, 1200.0))
+
+    def test_history_extends_window_by_reading_age(self):
+        history = PhaseExportCommandHistory(settle_s=12.0)
+        history.observe(0.0, 1500.0)
+        history.observe(3.0, 1200.0)
+        self.assertEqual(history.observe(15.0, 1200.0, 5.0), (1200.0, 1500.0))
+        self.assertEqual(history.observe(20.0, 1200.0, 5.0), (1200.0, 1200.0))
+
+    def test_history_resets_on_invalid_input_or_clock_jump(self):
+        history = PhaseExportCommandHistory(settle_s=12.0)
+        history.observe(100.0, 1500.0)
+        self.assertIsNone(history.observe(None, 1200.0))
+        self.assertEqual(history.observe(5.0, 900.0), (900.0, 900.0))
+
+    def test_lagging_meter_does_not_oscillate(self):
+        # Meter shows the command of two cycles ago (3 s cycle, ~6 s lag).
+        history = PhaseExportCommandHistory(settle_s=12.0)
+        commands = [0.0, 0.0, 0.0]
+        exports = []
+        for cycle in range(60):
+            now = cycle * 3.0
+            actual = commands[-3]
+            phase = 300.0 - actual
+            last = commands[-1]
+            value = compute_phase_export_cap_w(
+                phase_power_w=phase,
+                last_output_w=last,
+                limit_w=800.0,
+                buffer_w=200.0,
+                recent_output_range_w=history.observe(now, last),
+            )
+            requested = last + min(550.0, 3300.0 - actual)
+            commands.append(max(0.0, min(2400.0, requested, value)))
+            exports.append(-phase)
+        self.assertLessEqual(max(exports), 600.0)
+        self.assertEqual(commands[-1], 900.0)
+        self.assertEqual(set(commands[-10:]), {900.0})
+
+    def test_status_reports_settling(self):
+        _, status = evaluate_phase_export_limit(
+            {"power_entity": "sensor.l2", "limit_w": 800, "buffer_w": 200},
+            phase_power_w=-900.0,
+            last_output_w=1200.0,
+            recent_output_range_w=(1200.0, 1500.0),
+        )
+        self.assertTrue(status["settling"])
 
 
 if __name__ == "__main__":
