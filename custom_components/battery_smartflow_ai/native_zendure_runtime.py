@@ -35,6 +35,7 @@ from .group_ac_recovery import (
     group_ac_recovery_needed,
     record_group_ac_retry,
 )
+from .grid_connection_diagnostic import GridConnectionDiagnostic
 from .hardware.zendure.ace1500 import (
     ACE1500_DEFAULT_MODE,
     ACE1500_INPUT_WRITE_INTERVAL_SECONDS,
@@ -262,6 +263,7 @@ class NativeZendureRuntime:
         self._smart_mode_standby_task: asyncio.Task[None] | None = None
         self._command_verification = NativeCommandVerificationManager()
         self._group_ac_recovery: dict[str, GroupAcRecoveryState] = {}
+        self._grid_connection_diagnostics: dict[str, GridConnectionDiagnostic] = {}
         self._transport_metrics = NativeTransportMetrics()
         self._zensdk_command_adapter: ZendureZenSdkCommandAdapter | None = None
         self._last_command_result: dict[str, Any] | None = None
@@ -803,6 +805,11 @@ class NativeZendureRuntime:
                         data_age_seconds
                     ),
                     "telemetry_age_bucket": data_age_bucket,
+                    "grid_connection_warning": (
+                        self._grid_connection_diagnostics[system_id].is_active(state, now=now)
+                        if state is not None and system_id in self._grid_connection_diagnostics
+                        else False
+                    ),
                     "packs": [
                         {
                             "id": pack.public_id,
@@ -887,6 +894,7 @@ class NativeZendureRuntime:
             "zensdk_ip_address",
             "observed_transport",
             "telemetry_age_bucket",
+            "grid_connection_warning",
         )
         return {
             "systems": [
@@ -1000,6 +1008,7 @@ class NativeZendureRuntime:
     def remove_device_setup(self, system_id: str) -> None:
         """Forget a system explicitly removed from Home Assistant."""
 
+        self._grid_connection_diagnostics.pop(system_id, None)
         self._device_setups.pop(system_id, None)
         self._zensdk_address_overrides.pop(system_id, None)
         if self._selected_device == system_id:
@@ -1680,6 +1689,14 @@ class NativeZendureRuntime:
                         ACE1500_MODE_METADATA_KEY: ace1500_mode,
                     },
                 )
+            # Presentation-only diagnosis. It never changes the command or retry policy.
+            grid_diagnostic = self._grid_connection_diagnostics.setdefault(
+                target_device_id, GridConnectionDiagnostic()
+            )
+            was_active = grid_diagnostic.active
+            grid_diagnostic.observe(state, command_for_device, now=datetime.now(timezone.utc))
+            if grid_diagnostic.active != was_active:
+                self._notify()
             final_command = (
                 command_for_device
                 if ace1500_mode_needs_apply
@@ -3112,6 +3129,13 @@ class NativeZendureRuntime:
     def _apply_state(self, state: Any) -> None:
         self._entity_overview_cache = None
         self._states[state.system_id] = state
+        grid_diagnostic = self._grid_connection_diagnostics.get(state.system_id)
+        if (
+            grid_diagnostic is not None
+            and grid_diagnostic.active
+            and not grid_diagnostic.is_active(state, now=datetime.now(timezone.utc))
+        ):
+            grid_diagnostic.reset()
         self._update_statistics(state)
         device = self._inventory.devices[state.system_id]
         identity = device.native_identities[0] if device.native_identities else None

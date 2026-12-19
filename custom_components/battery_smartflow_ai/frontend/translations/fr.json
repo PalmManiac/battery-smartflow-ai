@@ -1,4 +1,6 @@
 {
+  "grid_connection_warning_title": "Absence de connexion au réseau électrique",
+  "grid_connection_warning_body": "L’appareil signale une absence de connexion au réseau électrique. Une puissance AC est demandée, mais aucun flux correspondant n’est mesuré. Vérifiez le raccordement et une éventuelle prise commandée en amont. La connexion de données peut rester active.",
   "surplus_loads": "Consommateurs de surplus",
   "surplus_load_add": "Ajouter un consommateur",
   "surplus_load_edit_select": "Modifier un consommateur",
