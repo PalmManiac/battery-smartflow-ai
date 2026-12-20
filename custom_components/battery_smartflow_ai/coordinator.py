@@ -10,7 +10,7 @@ from functools import partial
 from typing import Any, Mapping
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
     async_call_later,
@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 from .ai_status import map_ai_status
 from .surplus_loads import SurplusLoadPlanner, SurplusObservation, configured_surplus_loads, measured_rated_power
 from .cold_wakeup import cold_wakeup_50w_should_stop, cold_wakeup_evidence
+from .adaptive_cell_protection import discharge_limit, update_protection
 from .soc_plausibility import SocAccountingDecision, evaluate_soc_for_accounting
 from .const import (
     DOMAIN,
@@ -74,6 +75,7 @@ from .const import (
     CONF_PHASE_EXPORT_LIMIT_W,
     CONF_PHASE_EXPORT_PV_ENTITIES,
     CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
+    CONF_ADAPTIVE_CELL_PROTECTION,
     CONF_OFFGRID_POWER_ENTITY,
     CONF_OFFGRID_MODE_ENTITY,
     LOWEST_CELL_VOLTAGE_CONFIG_KEYS,
@@ -166,6 +168,7 @@ from .decision_engine import (
 )
 from .core.models.runtime import RuntimeSnapshot
 from .group_control_diagnostics import build_group_control_diagnostics
+from .group_delivery import GroupDeliveryMonitor, confirmed_ac_stop
 from .hardware.shelly_pro_3em import (
     ShellyDigestSession,
     ShellyPro3EMError,
@@ -239,6 +242,7 @@ from .autarky import (
     AutarkyAccumulator,
     aggregate_charge_sources,
     household_source_power,
+    native_direct_pv_power,
 )
 from .automatic_strategy import (
     AutomaticStrategy,
@@ -1072,6 +1076,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     member_limit_w,
                     max(0.0, float(selected_max_output_w)),
                 )
+            if getattr(self, "runtime_mode", {}).get("ai_mode") != AI_MODE_MANUAL:
+                member_limit_w = self._adaptive_cell_limit(
+                    device_id, member_limit_w, reserve_soc_pct, maximum_soc_pct
+                )
             total_limit_w += max(0.0, member_limit_w)
         return total_limit_w
 
@@ -1244,8 +1252,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         safe to control as a unit.
         """
 
+        self._group_delivery_caps = {}
         intent_metadata = getattr(strategy_intent, "metadata", {})
-        if (
+        native_pv_passthrough = (
             str(getattr(strategy_intent, "intent", "") or "") == "passthrough"
             and isinstance(intent_metadata, Mapping)
             and bool(
@@ -1254,11 +1263,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     False,
                 )
             )
-        ):
-            # Passthrough is sourced from the selected device's native PV input.
-            # Do not spread that PV-limited request over group members, where it
-            # could become battery discharge from another system.
-            return None
+        )
 
         from collections.abc import Sequence
 
@@ -1309,6 +1314,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return ("group_members_invalid", None)
         members = tuple(member for member in members if isinstance(member, str))
         objective = selected_group.get("objective", GROUP_OBJECTIVE_NEAR_ZERO)
+        if native_pv_passthrough and objective != GROUP_OBJECTIVE_NEAR_ZERO:
+            return None
         if len(members) < 2 and objective == GROUP_OBJECTIVE_NEAR_ZERO:
             return None
         self._persist["group_control_members"] = list(members)
@@ -1413,6 +1420,50 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if snapshot["protected"]:
                 return ("group_member_protected", None)
 
+        if native_pv_passthrough:
+            # Each system can only pass through its own measured PV. A normal
+            # battery allocator could request discharge from a different system.
+            from .native_pv_passthrough import allocate_native_pv_group
+
+            states = runtime.fresh_device_state_map()
+            sources = {}
+            for device_id in members:
+                if not snapshot_by_id[device_id].get("supports_native_pv_passthrough"):
+                    return ("group_native_pv_unsupported", None)
+                reading = getattr(states.get(device_id), "pv_power_w", None)
+                if reading is None or not reading.valid or reading.value is None:
+                    return ("group_native_pv_unavailable", None)
+                sources[device_id] = (
+                    reading.value,
+                    snapshot_by_id[device_id]["max_discharge_w"],
+                )
+            allocation = allocate_native_pv_group(
+                float(command.output_limit_w or 0.0),
+                sources,
+                snapshot_by_id,
+                grid_circuits_by_device,
+                topology,
+            )
+            if allocation is None:
+                return ("group_native_pv_unavailable", None)
+            return (
+                "group_native_pv_passthrough",
+                {
+                    device_id: replace(
+                        command,
+                        ac_mode="output",
+                        input_limit_w=0.0,
+                        output_limit_w=power,
+                        should_write_mode=True,
+                        should_write_input=True,
+                        should_write_output=True,
+                        metadata={**command.metadata, "group_allocation": True,
+                                  "group_objective": objective},
+                    )
+                    for device_id, power in allocation.items()
+                },
+            )
+
         charge_w = max(0.0, float(command.input_limit_w or 0.0))
         discharge_w = max(0.0, float(command.output_limit_w or 0.0))
         if charge_w and discharge_w:
@@ -1495,6 +1546,25 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else grid_circuits_by_device
         )
         intent_metadata = getattr(strategy_intent, "metadata", {})
+        monitor = getattr(self, "_group_delivery_monitor", None)
+        if monitor is None:
+            monitor = self._group_delivery_monitor = GroupDeliveryMonitor()
+        direction = "charge" if target_w > 0 else "discharge" if target_w < 0 else "idle"
+        self._group_delivery_caps = monitor.evaluate(
+            selected_group_id, members, direction,
+            self._persist.get("group_control_last_targets", {}),
+            runtime.fresh_device_state_map(),
+            now=dt_util.as_utc(self._clock.utc_now()),
+            monotonic_now=self._clock.monotonic(),
+        )
+        def protected_output(device_id):
+            maximum = float(snapshot_by_id[device_id]["max_discharge_w"])
+            if getattr(self, "runtime_mode", {}).get("ai_mode") != AI_MODE_MANUAL:
+                maximum = self._adaptive_cell_limit(
+                    device_id, maximum, base_reserve_soc, base_maximum_soc
+                )
+            return maximum
+
         selected_max_discharge_w = (
             _to_float(
                 intent_metadata.get("soc_min_discharge_taper_max_output_w"),
@@ -1516,15 +1586,19 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 reserve_soc_pct=float(snapshot_by_id[device_id]["reserve_soc_pct"]),
                 maximum_soc_pct=float(snapshot_by_id[device_id]["maximum_soc_pct"]),
                 capacity_kwh=snapshot_by_id[device_id]["capacity_kwh"],
-                max_charge_w=float(snapshot_by_id[device_id]["max_charge_w"]),
-                max_discharge_w=(
-                    min(
-                        float(snapshot_by_id[device_id]["max_discharge_w"]),
-                        max(0.0, selected_max_discharge_w),
-                    )
-                    if device_id == selected_id
-                    and selected_max_discharge_w is not None
-                    else float(snapshot_by_id[device_id]["max_discharge_w"])
+                max_charge_w=min(
+                    float(snapshot_by_id[device_id]["max_charge_w"]),
+                    self._group_delivery_caps.get(device_id, float("inf"))
+                    if direction == "charge" else float("inf"),
+                ),
+                max_discharge_w=min(
+                    (
+                        min(protected_output(device_id), max(0.0, selected_max_discharge_w))
+                        if device_id == selected_id and selected_max_discharge_w is not None
+                        else protected_output(device_id)
+                    ),
+                    self._group_delivery_caps.get(device_id, float("inf"))
+                    if direction == "discharge" else float("inf"),
                 ),
                 circuit_ids=tuple(device_circuits[device_id]),
                 block_reasons=(
@@ -1645,28 +1719,49 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         return forecast_covers_planned_charge(forecast, capacity, soc, target)
 
-    def _native_group_pv_power(self) -> tuple[bool, float | None]:
+    def _native_group_pv_power(
+        self, *, productive_only: bool = False
+    ) -> tuple[bool, float | None]:
         """Sum fresh native PV readings for the selected group, without partial totals."""
 
         runtime = getattr(self, "native_zendure", None)
         selected_id = getattr(runtime, "selected_device_id", None)
         config = self.entry.options.get(CONF_BATTERY_GROUPS, {})
+        if productive_only:
+            from .battery_groups import reconcile_group_config
+
+            try:
+                config = reconcile_group_config(config)
+            except (TypeError, ValueError):
+                return False, None
         groups = config.get("groups", {}) if isinstance(config, Mapping) else {}
+        if productive_only and not bool(getattr(runtime, "control_enabled", False)):
+            return False, None
         for group in groups.values():
             members = group.get("members", ()) if isinstance(group, Mapping) else ()
             if (
                 not isinstance(members, (list, tuple))
                 or selected_id not in members
                 or len(members) < 2
+                or (
+                    productive_only
+                    and (
+                        group.get("control_enabled") is not True
+                        or group.get("objective", "near_zero") != "near_zero"
+                    )
+                )
             ):
                 continue
             states = runtime.fresh_device_state_map()
             power = []
             for member in members:
                 reading = getattr(states.get(member), "pv_power_w", None)
-                if reading is None or not reading.valid:
+                if reading is None or not reading.valid or reading.value is None:
                     return True, None
-                power.append(float(reading.value))
+                value = _to_float(reading.value, None)
+                if value is None or not math.isfinite(value) or value < 0:
+                    return True, None
+                power.append(value)
             return True, sum(power)
         return False, None
 
@@ -1937,6 +2032,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             version=STORE_VERSION,
             key=f"{DOMAIN}.{entry.entry_id}",
         )
+        self._group_delivery_monitor = GroupDeliveryMonitor()
+        self._group_delivery_caps: dict[str, float] = {}
         self._persist: dict[str, Any] = {
             "runtime_mode": dict(self.runtime_mode),
             "surplus_loads_managed_on": [],
@@ -2149,6 +2246,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return _unsubscribe
 
+    @callback
     def _handle_grid_state_change(self, event) -> None:
         """Queue a regulation refresh only when a selected grid value changes."""
 
@@ -2158,7 +2256,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._phase_export_urgent_refresh_due(
             data.get("entity_id"), getattr(new_state, "state", None)
         ):
-            # Thread-safe scheduling, see _flush_grid_event_refresh.
+            # Schedule on the event loop like _flush_grid_event_refresh.
             self.hass.add_job(self._async_phase_export_urgent_refresh)
             return
         if not grid_value_changed(
@@ -2223,6 +2321,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         finally:
             self._phase_export_urgent_in_progress = False
 
+    @callback
     def _flush_grid_event_refresh(self, _now) -> None:
         """Run one coalesced refresh for the latest grid reading."""
 
@@ -2231,9 +2330,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         self._grid_refresh_pending = False
         self._grid_last_refresh_monotonic = self._clock.monotonic()
-        # Grid state callbacks can be delivered from a worker thread. Use the
-        # thread-safe Home Assistant scheduler and pass the coroutine function
-        # itself so the coroutine is only created on HA's event loop.
+        # Schedule the refresh coroutine on Home Assistant's event loop.
         self.hass.add_job(self.async_request_refresh)
 
     async def async_initialize_direct_shelly_grid(self) -> None:
@@ -4305,6 +4402,114 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         )
 
+    def _adaptive_cell_enabled(self) -> bool:
+        native = getattr(self, "native_zendure", None)
+        return bool(self.entry.options.get(CONF_ADAPTIVE_CELL_PROTECTION, False)
+                    and self._cell_voltage_protection_enabled()
+                    and native is not None and native.control_enabled)
+
+    def _adaptive_cell_limit(self, device_id: str | None, maximum_w: float,
+                             base_min: float, max_soc: float) -> float:
+        if not self._adaptive_cell_enabled() or not device_id:
+            return maximum_w
+        sample = getattr(self, "_adaptive_cell_samples", {}).get(device_id, {})
+        records = self._persist.get("adaptive_cell_records", {})
+        return discharge_limit(
+            records.get(device_id, {}), now=self._clock.utc_now().timestamp(),
+            soc=sample.get("soc"), soc_at=sample.get("soc_at"),
+            cell_v=sample.get("cell_v"), cell_at=sample.get("cell_at"),
+            warning_v=self._get_setting(SETTING_CELL_VOLTAGE_WARNING, DEFAULT_CELL_VOLTAGE_WARNING),
+            base_min=base_min, max_soc=max_soc, maximum_w=maximum_w,
+        )
+
+    def _update_adaptive_cell_protection(self, runtime: Any, *, base_min: float,
+                                         max_soc: float) -> None:
+        self._adaptive_cell_samples = {}
+        if (not self._adaptive_cell_enabled() or runtime is None
+            or not hasattr(runtime, "fresh_device_state_map")):
+            return
+        from hashlib import sha256
+        from uuid import uuid4
+        now = self._clock.utc_now().timestamp()
+        records = self._persist.setdefault("adaptive_cell_records", {})
+        notices = self._persist.setdefault("adaptive_cell_notices", [])
+        warning = self._get_setting(SETTING_CELL_VOLTAGE_WARNING, DEFAULT_CELL_VOLTAGE_WARNING)
+        cutoff = self._get_setting(SETTING_CELL_VOLTAGE_CUTOFF, DEFAULT_CELL_VOLTAGE_CUTOFF)
+
+        def reading(value):
+            if value is None or not value.valid or value.observed_at is None:
+                return None, None
+            return _to_float(value.value, None), value.observed_at.timestamp()
+
+        # Only learn for the selected controller and its explicitly controlled group.
+        from .battery_groups import reconcile_group_config
+        from .const import CONF_BATTERY_GROUPS
+        selected = getattr(runtime, "selected_device_id", None)
+        controlled = {selected} if selected else set()
+        try:
+            groups = reconcile_group_config(self.entry.options.get(CONF_BATTERY_GROUPS))["groups"]
+            for group in groups.values():
+                if group.get("control_enabled") and selected in group.get("members", ()):
+                    controlled.update(group["members"])
+        except (TypeError, ValueError):
+            pass
+        fresh_states = runtime.fresh_device_state_map()
+        for device_id, state in fresh_states.items():
+            if device_id not in controlled:
+                continue
+            soc_value, soc_at = reading(state.soc_pct)
+            discharge, discharge_at = reading(state.discharge_power_w)
+            if discharge_at is None or not 0 <= now - discharge_at <= 30:
+                discharge = None
+            cells = [reading(pack.cell_min_v) for pack in state.packs]
+            cells = [(v, t) for v, t in cells
+                     if v is not None and t is not None and 0 <= now - t <= 30
+                     and 0 < v < 5]
+            # A missing pack reading must not hide a potentially weaker pack.
+            cell_v, cell_at = (
+                min(cells, default=(None, None), key=lambda item: item[0])
+                if len(cells) == len(state.packs) else (None, None)
+            )
+            sample = dict(soc=soc_value, soc_at=soc_at, cell_v=cell_v, cell_at=cell_at)
+            self._adaptive_cell_samples[device_id] = sample
+            protection = state.protection_active
+            bms_protected = (
+                bool(protection.value) if protection.valid and protection.observed_at is not None
+                and 0 <= now - protection.observed_at.timestamp() <= 30 else None
+            )
+            record, events = update_protection(
+                records.get(device_id), now=now, **sample, discharge_w=discharge,
+                bms_protected=bms_protected,
+                warning_v=warning, cutoff_v=cutoff, base_min=base_min, max_soc=max_soc,
+            )
+            label = f"{state.model or 'Zendure'} · {sha256(device_id.encode()).hexdigest()[:6]}"
+            record["system_label"] = label
+            records[device_id] = record
+            for event in events:
+                notices.append({**event, "id": uuid4().hex, "system": label})
+        for device_id in controlled.difference(fresh_states):
+            previous = records.get(device_id, {})
+            record, events = update_protection(
+                previous, now=now, soc=None, soc_at=None, cell_v=None, cell_at=None,
+                discharge_w=None, warning_v=warning, cutoff_v=cutoff,
+                base_min=base_min, max_soc=max_soc,
+            )
+            records[device_id] = record
+            for event in events:
+                label = previous.get("system_label") or (
+                    "Zendure · " + sha256(device_id.encode()).hexdigest()[:6]
+                )
+                notices.append({**event, "id": uuid4().hex, "system": label})
+        self._persist["adaptive_cell_notices"] = notices[-8:]
+
+    async def async_acknowledge_cell_notice(self, notice_id: str) -> None:
+        notices = self._persist.get("adaptive_cell_notices", [])
+        self._persist["adaptive_cell_notices"] = [
+            item for item in notices if item.get("id") != notice_id
+        ]
+        await self._save()
+        await self.async_request_refresh()
+
     def _cell_voltage_protection_enabled(self) -> bool:
         if not self._expert_mode_enabled():
             return False
@@ -4573,7 +4778,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     }
                     device_states = native_runtime.fresh_device_state_map()
                     self._last_group_control_diagnostics = build_group_control_diagnostics(
-                        target_commands, device_states, status=status
+                        target_commands, device_states, status=status,
+                        delivery_caps=self._group_delivery_caps,
                     )
 
                     def measured_flow(device_id: str) -> tuple[str | None, float, Any]:
@@ -4680,6 +4886,20 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 )
                                 if requested_at is not None:
                                     requested_at = dt_util.as_utc(requested_at)
+                                if pending_item.get("require_physical_zero"):
+                                    confirmed = bool(
+                                        requested_at is not None and confirmed_ac_stop(
+                                            device_states.get(str(device_id)),
+                                            now=dt_util.as_utc(self._clock.utc_now()),
+                                            requested_at=requested_at,
+                                        )
+                                    )
+                                    handover_observation[str(device_id)] = {
+                                        "physical_stop_confirmed": confirmed,
+                                    }
+                                    if not confirmed:
+                                        waiting_for_handover = True
+                                    continue
                                 # The handover threshold is measured in watts.
                                 # A detectable direction below that threshold
                                 # is already within the safe zero tolerance.
@@ -4763,7 +4983,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             ):
                                 reductions.add(device_id)
 
-                        if reductions and increases:
+                        quarantined = {
+                            device_id for device_id, cap in self._group_delivery_caps.items()
+                            if cap == 0
+                        }
+                        if reductions and (increases or reductions.intersection(quarantined)):
                             handover_ids = reductions
                             self._persist["group_control_handover_pending"] = {
                                 "group_id": active_group_id,
@@ -4771,7 +4995,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                     device_id: {
                                         "requested_at": dt_util.as_utc(
                                             self._clock.utc_now()
-                                        ).isoformat()
+                                        ).isoformat(),
+                                        "require_physical_zero": device_id in quarantined,
                                     }
                                     for device_id in reductions
                                 },
@@ -4801,6 +5026,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                     target_commands, device_states,
                                     status="group_handover_stop_failed",
                                     results=stop_results, phase="handover_stop",
+                                    delivery_caps=self._group_delivery_caps,
                                 )
                                 raise
                             stop_results.append((device_id, stop_result))
@@ -4847,6 +5073,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             status=result.reason,
                             results=stop_results,
                             phase="handover_stop",
+                            delivery_caps=self._group_delivery_caps,
                         )
                         self._persist.update(
                             confirmed_command_state_updates(command, result)
@@ -4886,6 +5113,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             self._last_group_control_diagnostics = build_group_control_diagnostics(
                                 target_commands, device_states,
                                 status="group_member_command_failed", results=results,
+                                delivery_caps=self._group_delivery_caps,
                             )
                             raise
                         results.append((device_id, member_result))
@@ -4970,7 +5198,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         )
                         self._persist["group_control_status"] = status
                     self._last_group_control_diagnostics = build_group_control_diagnostics(
-                        target_commands, device_states, status=result.reason, results=results
+                        target_commands, device_states, status=result.reason, results=results,
+                        delivery_caps=self._group_delivery_caps,
                     )
                 self._persist.update(
                     confirmed_command_state_updates(command, result)
@@ -7908,6 +8137,26 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             native_pv_configured = native_state is not None or bool(self.entities.native_pv)
             native_pv_sensor_valid = native_pv is not None
             native_pv_w = float(native_pv or 0.0)
+            native_passthrough_grouped, native_passthrough_group_w = (
+                self._native_group_pv_power(productive_only=True)
+                if native_runtime is not None
+                else (False, None)
+            )
+            native_passthrough_pv_w = (
+                native_passthrough_group_w if native_passthrough_grouped else native_pv
+            )
+            profile = self._get_active_profile()
+            native_passthrough_source = bool(
+                profile.get(
+                    "PV_HOUSELOAD_PASSTHROUGH_USE_NATIVE_PV", False
+                )
+                or (
+                    native_passthrough_grouped
+                    and profile.get(
+                        "PV_HOUSELOAD_PASSTHROUGH", False
+                    )
+                )
+            )
 
             battery_capacity_kwh = self._get_battery_capacity()
             if native_runtime is not None and native_runtime.control_enabled and battery_capacity_kwh <= 0:
@@ -7916,7 +8165,6 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     raw_values={"capacity_status": native_runtime.selected_capacity().reason},
                 )
 
-            profile = self._get_active_profile()
             device_capabilities = self._device_profile.capabilities
 
             export_market_price = self._get_export_market_price(now)
@@ -8610,6 +8858,17 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 },
             )
 
+            if ai_mode != AI_MODE_MANUAL:
+                self._update_adaptive_cell_protection(
+                    native_runtime, base_min=float(soc_min), max_soc=float(soc_max)
+                )
+            else:
+                self._adaptive_cell_samples = {}
+            if native_runtime is not None and ai_mode != AI_MODE_MANUAL:
+                max_discharge = self._adaptive_cell_limit(
+                    getattr(native_runtime, "selected_device_id", None),
+                    float(max_discharge), float(soc_min), float(soc_max)
+                )
             global_lowest_cell_voltage = self._get_global_lowest_cell_voltage()
             cell_voltage_by_device = self._get_cell_voltage_minimums_by_device()
             selected_native_id = getattr(native_runtime, "selected_device_id", None)
@@ -8794,15 +9053,22 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 pv_houseload_passthrough_stop_reason = sf800_stop_reason
             else:
                 passthrough_pv_w = float(pv_w or 0.0)
-                if profile.get("PV_HOUSELOAD_PASSTHROUGH_USE_NATIVE_PV", False):
+                if native_passthrough_source:
                     # The output is physically supplied by this Zendure
                     # system's DC PV input. Do not mistake unrelated household
                     # PV production for power available to this device.
-                    passthrough_pv_w = (
-                        float(native_pv_w)
-                        if native_pv_sensor_valid
-                        else 0.0
+                    passthrough_pv_w = float(native_passthrough_pv_w or 0.0)
+                passthrough_group_limit = (
+                    self._native_group_max_output_w(
+                        native_runtime,
+                        selected_max_output_w=float(max_discharge),
+                        reserve_soc_pct=float(soc_min),
+                        maximum_soc_pct=float(soc_max),
                     )
+                    if native_passthrough_grouped
+                    and native_passthrough_source
+                    else None
+                )
                 pv_houseload_passthrough_active, pv_houseload_passthrough_target_w, pv_houseload_passthrough_stop_reason = (
                     self._update_pv_houseload_passthrough(
                         now=now,
@@ -8814,7 +9080,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         house_load_w=float(house_load),
                         grid_import_w=float(grid_import or 0.0),
                         grid_export_w=float(grid_export or 0.0),
-                        max_output_w=float(max_discharge),
+                        max_output_w=(
+                            passthrough_group_limit
+                            if passthrough_group_limit is not None
+                            else float(max_discharge)
+                        ),
                         pv_charge_start_export_w=float(pv_charge_start_export_w),
                         discharge_blocked_by_soc_min=bool(discharge_blocked_by_soc_min),
                         cell_voltage_discharge_blocked=bool(cell_voltage_discharge_blocked),
@@ -9246,12 +9516,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             native_pv_passthrough_selected = bool(
                 pv_houseload_passthrough_selected
-                and profile.get(
-                    "PV_HOUSELOAD_PASSTHROUGH_USE_NATIVE_PV",
-                    False,
-                )
-                and native_pv_sensor_valid
-                and float(native_pv_w) > 0.0
+                and native_passthrough_source
             )
             if native_pv_passthrough_selected:
                 # The 2400Pro can route its own live PV input to AC output.
@@ -9260,7 +9525,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # request more output than the measured native PV source.
                 decision.discharge_w = min(
                     max(0.0, float(decision.discharge_w or 0.0)),
-                    max(0.0, float(native_pv_w)),
+                    max(0.0, float(native_passthrough_pv_w or 0.0)),
                 )
 
             # V4.3.0-dev8:
@@ -9795,17 +10060,81 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 grid_charge_w=autarky_grid_charge_w,
                 pv_charge_w=autarky_pv_charge_w,
             )
+            # Native PV can be absent from the configured HA PV sensor.
+            # Credit only measured AC delivery after excluding battery flows.
+            # The maximum avoids counting the same PV twice when the HA
+            # sensor already includes the native devices.
+            native_readings = []
+            for state in all_native_states:
+                battery_sample = _native_battery_power_sample(
+                    state.charge_power_w, state.discharge_power_w
+                )
+                pv_reading = state.pv_power_w
+                ac_reading = state.ac_output_power_w
+                if (
+                    battery_sample is None
+                    or not pv_reading.valid
+                    or not ac_reading.valid
+                    or pv_reading.value is None
+                    or ac_reading.value is None
+                ):
+                    native_readings = []
+                    break
+                native_readings.append(
+                    (pv_reading.value, *battery_sample, ac_reading.value)
+                )
+            native_direct = (
+                native_direct_pv_power(native_readings) if native_readings else None
+            )
+            autarky_house_load_w = float(house_load)
+            if native_direct is not None:
+                # The configured PV sensor can omit native DC production.
+                # Use the larger complete reading to avoid counting the
+                # same devices twice when both sources include them.
+                autarky_pv_w = max(
+                    float(pv_w), sum(float(reading[0]) for reading in native_readings)
+                )
+                autarky_house_load_w = max(
+                    0.0,
+                    float(grid_import) + autarky_pv_w
+                    + float(house_load_battery_discharge_w)
+                    - float(grid_export) - float(house_load_battery_charge_w),
+                )
+                (
+                    autarky_direct_pv_to_home_w,
+                    autarky_battery_to_home_w,
+                ) = household_source_power(
+                    house_load_w=autarky_house_load_w,
+                    pv_w=autarky_pv_w,
+                    grid_import_w=float(grid_import),
+                    grid_export_w=float(grid_export),
+                    battery_charge_w=float(house_load_battery_charge_w),
+                    battery_discharge_w=float(house_load_battery_discharge_w),
+                    grid_charge_w=autarky_grid_charge_w,
+                    pv_charge_w=autarky_pv_charge_w,
+                )
+                native_home = max(
+                    0.0, native_direct - max(0.0, float(grid_export))
+                )
+                autarky_direct_pv_to_home_w = min(
+                    autarky_house_load_w,
+                    max(autarky_direct_pv_to_home_w, native_home),
+                )
+                autarky_battery_to_home_w = min(
+                    autarky_battery_to_home_w,
+                    max(0.0, autarky_house_load_w - autarky_direct_pv_to_home_w),
+                )
             autarky_runtime_values = self._autarky_accumulator.add_sample(
                 sampled_at=now,
                 valid=bool(
                     grid_sensor_valid
-                    and pv_sensor_valid
+                    and (pv_sensor_valid or native_direct is not None)
                     and (
                         battery_ac_power_sensor_valid
                         or house_load_battery_power_source == "native_multi_system"
                     )
                 ),
-                house_load_w=float(house_load),
+                house_load_w=autarky_house_load_w,
                 direct_pv_to_home_w=autarky_direct_pv_to_home_w,
                 battery_to_home_w=autarky_battery_to_home_w,
                 grid_charge_w=autarky_grid_charge_w,
@@ -10342,7 +10671,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
             selected_output_limit_w = (
                 min(
-                    float(max_discharge),
+                    (
+                        strategy_group_max_output_w
+                        if native_passthrough_grouped
+                        and strategy_group_max_output_w is not None
+                        else float(max_discharge)
+                    ),
                     max(0.0, float(decision.discharge_w or 0.0)),
                 )
                 if native_pv_passthrough_selected
@@ -11664,6 +11998,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             details = {
                 **maintenance_status,
+                "adaptive_cell_notices": list(self._persist.get("adaptive_cell_notices", []))
+                    if self._adaptive_cell_enabled() else [],
                 "soc": soc,
                 "soc_accounting_value": accounting_soc,
                 "soc_accounting_status": soc_accounting.status,
@@ -12723,6 +13059,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     strategy_selection_override_reason
                 ),
                 "strategy_candidates": strategy_candidates,
+                "automatic_discharge_diagnostics": (
+                    self._engine.last_discharge_diagnostics
+                ),
                 "source_reason": source_reason,
                 "source_action": source_action,
                 "source_ac_mode": source_ac_mode,

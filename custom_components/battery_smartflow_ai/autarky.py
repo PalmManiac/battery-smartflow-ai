@@ -11,6 +11,27 @@ _PERIODS = ("today", "week", "month", "quarter", "year")
 _MAX_INTERVAL_SECONDS = 300.0
 
 
+def native_direct_pv_power(
+    readings: list[tuple[float, float, float, float]],
+) -> float | None:
+    """Sum measured direct AC output per device, excluding battery flows.
+
+    Each tuple contains native PV, battery charge, battery discharge and AC
+    output. Missing or invalid measurements make the total unavailable.
+    """
+    total = 0.0
+    try:
+        for pv, charge, discharge, ac in readings:
+            values = tuple(float(value) for value in (pv, charge, discharge, ac))
+            if any(not isfinite(value) or value < 0 for value in values):
+                return None
+            pv, charge, discharge, ac = values
+            total += min(max(0.0, pv - charge), max(0.0, ac - discharge))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return total if isfinite(total) else None
+
+
 def aggregate_charge_sources(
     *,
     total_charge_w: float,

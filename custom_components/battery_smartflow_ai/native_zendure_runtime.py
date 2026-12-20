@@ -29,6 +29,13 @@ from .core.models import (
     ValueValidity,
     ZendureTransport,
 )
+from .group_ac_recovery import (
+    GroupAcRecoveryState,
+    group_ac_recovery_diagnostics,
+    group_ac_recovery_needed,
+    record_group_ac_retry,
+)
+from .grid_connection_diagnostic import GridConnectionDiagnostic
 from .hardware.zendure.ace1500 import (
     ACE1500_DEFAULT_MODE,
     ACE1500_INPUT_WRITE_INTERVAL_SECONDS,
@@ -66,7 +73,7 @@ from .hardware.zendure.local_mqtt import (
     ZendureLocalMqttTransport,
 )
 from .hardware.zendure.local_mqtt_commands import LocalMqttCommandStatus
-from .hardware.zendure.privacy import ZendureDiagnosticSanitizer
+from .hardware.zendure.privacy import ZendureDiagnosticSanitizer, public_device_id
 from .hardware.zendure.zensdk import (
     ZenSdkReadResult,
     async_read_zensdk_reports,
@@ -255,6 +262,8 @@ class NativeZendureRuntime:
         # Retained as a selected-device compatibility view for diagnostics.
         self._smart_mode_standby_task: asyncio.Task[None] | None = None
         self._command_verification = NativeCommandVerificationManager()
+        self._group_ac_recovery: dict[str, GroupAcRecoveryState] = {}
+        self._grid_connection_diagnostics: dict[str, GridConnectionDiagnostic] = {}
         self._transport_metrics = NativeTransportMetrics()
         self._zensdk_command_adapter: ZendureZenSdkCommandAdapter | None = None
         self._last_command_result: dict[str, Any] | None = None
@@ -796,6 +805,11 @@ class NativeZendureRuntime:
                         data_age_seconds
                     ),
                     "telemetry_age_bucket": data_age_bucket,
+                    "grid_connection_warning": (
+                        self._grid_connection_diagnostics[system_id].is_active(state, now=now)
+                        if state is not None and system_id in self._grid_connection_diagnostics
+                        else False
+                    ),
                     "packs": [
                         {
                             "id": pack.public_id,
@@ -880,6 +894,7 @@ class NativeZendureRuntime:
             "zensdk_ip_address",
             "observed_transport",
             "telemetry_age_bucket",
+            "grid_connection_warning",
         )
         return {
             "systems": [
@@ -993,6 +1008,7 @@ class NativeZendureRuntime:
     def remove_device_setup(self, system_id: str) -> None:
         """Forget a system explicitly removed from Home Assistant."""
 
+        self._grid_connection_diagnostics.pop(system_id, None)
         self._device_setups.pop(system_id, None)
         self._zensdk_address_overrides.pop(system_id, None)
         if self._selected_device == system_id:
@@ -1067,6 +1083,19 @@ class NativeZendureRuntime:
                     "available": bool(item.online),
                     "configured": setup_status == "configured",
                     "supported": bool(capabilities),
+                    "supports_native_pv_passthrough": bool(
+                        capabilities is not None
+                        and capabilities.supports_pv_house_load_passthrough
+                    ),
+                    "native_pv_at_soc_floor": bool(
+                        capabilities is not None
+                        and matrix.profile.as_legacy_mapping().get(
+                            "PV_HOUSELOAD_PASSTHROUGH_LOW_SOC", False
+                        )
+                        and matrix.profile.as_legacy_mapping().get(
+                            "PV_HOUSELOAD_PASSTHROUGH_USE_NATIVE_PV", False
+                        )
+                    ),
                     "hems_blocked": item.control_state
                     is DeviceControlState.HEMS_BLOCKED,
                     "protected": bool(
@@ -1311,6 +1340,10 @@ class NativeZendureRuntime:
                     getattr(self._zensdk_command_adapter, "diagnostics", lambda: None)()
                     if self._zensdk_command_adapter is not None else None
                 ),
+                "zensdk_last_writes_by_device": (
+                    getattr(self._zensdk_command_adapter, "diagnostics_by_device", dict)()
+                    if self._zensdk_command_adapter is not None else {}
+                ),
                 "zensdk_read_write_path_comparison": (
                     _zensdk_read_write_path_comparison(
                         self._selected_device,
@@ -1334,6 +1367,12 @@ class NativeZendureRuntime:
                     if self._first_write_result is not None else None
                 ),
                 "command_verification": self._command_verification.diagnostics(),
+                "group_ac_recovery": {
+                    public_device_id(device_id): group_ac_recovery_diagnostics(
+                        recovery, time.monotonic()
+                    )
+                    for device_id, recovery in self._group_ac_recovery.items()
+                },
                 "transport_metrics": self._transport_metrics.export(
                     self._command_verification.measurements()
                 ),
@@ -1650,6 +1689,14 @@ class NativeZendureRuntime:
                         ACE1500_MODE_METADATA_KEY: ace1500_mode,
                     },
                 )
+            # Presentation-only diagnosis. It never changes the command or retry policy.
+            grid_diagnostic = self._grid_connection_diagnostics.setdefault(
+                target_device_id, GridConnectionDiagnostic()
+            )
+            was_active = grid_diagnostic.active
+            grid_diagnostic.observe(state, command_for_device, now=datetime.now(timezone.utc))
+            if grid_diagnostic.active != was_active:
+                self._notify()
             final_command = (
                 command_for_device
                 if ace1500_mode_needs_apply
@@ -1662,6 +1709,28 @@ class NativeZendureRuntime:
                     ),
                 )
             )
+            group_retry = None
+            if command.metadata.get("group_allocation"):
+                recovery = self._group_ac_recovery.setdefault(
+                    target_device_id, GroupAcRecoveryState()
+                )
+                group_retry = group_ac_recovery_needed(
+                    recovery, command_for_device, state,
+                    now=datetime.now(timezone.utc), monotonic_now=time.monotonic(),
+                )
+                if group_retry is not None:
+                    # Matching limits can coexist with zero physical AC flow.
+                    # Retry only after confirmation and within the per-device budget.
+                    final_command = replace(
+                        final_command,
+                        should_write_mode=bool(group_retry),
+                        should_write_input=bool(group_retry and command.ac_mode == "input"),
+                        should_write_output=bool(group_retry and command.ac_mode == "output"),
+                        skipped=False if group_retry else final_command.skipped,
+                        skip_reason="none" if group_retry else final_command.skip_reason,
+                    )
+            else:
+                self._group_ac_recovery.pop(target_device_id, None)
             final_command = replace(
                 final_command,
                 metadata={
@@ -1767,6 +1836,12 @@ class NativeZendureRuntime:
             authority_generation = self._transport_router.snapshot.generation
 
             async def execute_authorized(authorized):
+                if group_retry:
+                    record_group_ac_retry(recovery, time.monotonic())
+                    _LOGGER.debug(
+                        "Retrying group AC %s for %s after missing physical flow (attempt %s)",
+                        command.ac_mode, target_device_id, recovery.retries,
+                    )
                 return await self._transport_router.execute(
                     device_id=authorized.device_id,
                     transport=authorized.transport,
@@ -3054,6 +3129,13 @@ class NativeZendureRuntime:
     def _apply_state(self, state: Any) -> None:
         self._entity_overview_cache = None
         self._states[state.system_id] = state
+        grid_diagnostic = self._grid_connection_diagnostics.get(state.system_id)
+        if (
+            grid_diagnostic is not None
+            and grid_diagnostic.active
+            and not grid_diagnostic.is_active(state, now=datetime.now(timezone.utc))
+        ):
+            grid_diagnostic.reset()
         self._update_statistics(state)
         device = self._inventory.devices[state.system_id]
         identity = device.native_identities[0] if device.native_identities else None
@@ -3393,10 +3475,14 @@ def _skip_matching_writes(
         and charge_power.valid
         and float(charge_power.value) <= 0
     )
+    # AC can be supplied directly by PV while battery discharge remains zero.
+    # Prefer the physical AC measurement when available.
+    ac_output = getattr(state, "ac_output_power_w", None)
+    output_flow = ac_output if ac_output is not None and ac_output.valid else discharge_power
     output_is_inactive = bool(
         float(command.output_limit_w) > 0
-        and discharge_power.valid
-        and float(discharge_power.value) <= 0
+        and output_flow.valid
+        and float(output_flow.value) <= 0
     )
     force_input_write = bool(
         command.ac_mode == "input"

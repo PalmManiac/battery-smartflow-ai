@@ -9,6 +9,10 @@ bootstrap()
 
 ha_helpers = ModuleType("homeassistant.helpers")
 ha_helpers.__path__ = []
+ha_entity_registry = ModuleType("homeassistant.helpers.entity_registry")
+ha_entity_registry.async_get = lambda _hass: None
+ha_helpers.entity_registry = ha_entity_registry
+sys.modules.setdefault("homeassistant.helpers.entity_registry", ha_entity_registry)
 sys.modules.setdefault("homeassistant.helpers", ha_helpers)
 ha_event = ModuleType("homeassistant.helpers.event")
 ha_event.async_call_later = lambda *_args, **_kwargs: None
@@ -237,3 +241,112 @@ def test_group_discharge_ceiling_sums_member_limits_without_raising_device_limit
         reserve_soc_pct=5,
         maximum_soc_pct=100,
     ) == 2400
+
+
+def test_native_pv_group_uses_all_members_and_pauses_on_missing_reading() -> None:
+    coordinator = ZendureSmartFlowCoordinator.__new__(ZendureSmartFlowCoordinator)
+    coordinator.entry = SimpleNamespace(options={
+        "battery_groups": {"version": 1, "groups": {
+            "home": {"name": "Home", "members": ["a", "b"], "control_enabled": True},
+        }},
+    })
+    states = {
+        "a": SimpleNamespace(pv_power_w=MeasuredValue.available(400)),
+        "b": SimpleNamespace(pv_power_w=MeasuredValue.available(60)),
+    }
+    runtime = SimpleNamespace(
+        control_enabled=True, selected_device_id="a",
+        fresh_device_state_map=lambda: states,
+    )
+    coordinator.native_zendure = runtime
+    assert coordinator._native_group_pv_power(productive_only=True) == (True, 460)
+    states.pop("b")
+    assert coordinator._native_group_pv_power(productive_only=True) == (True, None)
+    runtime.control_enabled = False
+    assert coordinator._native_group_pv_power(productive_only=True) == (False, None)
+
+
+def test_native_pv_group_commands_are_bounded_by_each_system() -> None:
+    from custom_components.battery_smartflow_ai.core.models.regulation import DeviceCommand
+
+    coordinator = ZendureSmartFlowCoordinator.__new__(ZendureSmartFlowCoordinator)
+    coordinator._persist = {}
+    coordinator.entry = SimpleNamespace(options={
+        "battery_groups": {"version": 1, "groups": {
+            "home": {"name": "Home", "members": ["a", "b"], "control_enabled": True},
+        }},
+        "electrical_topology": {
+            "version": 1,
+            "circuits": {"c": {"name": "Circuit", "max_power_w": 1600}},
+            "connections": [
+                {"id": device, "device_id": device, "output_id": "ac",
+                 "kind": "grid", "circuit_id": "c"}
+                for device in ("a", "b")
+            ],
+        },
+    })
+    coordinator._selected_energy_scope = lambda _entry: {
+        "group_ids": ["home"], "grid_mode": "signed",
+    }
+    coordinator._get_setting = lambda _key, default: default
+    states = {
+        "a": SimpleNamespace(pv_power_w=MeasuredValue.available(400)),
+        "b": SimpleNamespace(pv_power_w=MeasuredValue.available(60)),
+    }
+    snapshots = [
+        {"device_id": device, "name": device, "available": True, "configured": True,
+         "supported": True, "supports_native_pv_passthrough": True,
+         "hems_blocked": False, "protected": False, "soc_pct": 80,
+         "reserve_soc_pct": 10, "maximum_soc_pct": 100, "capacity_kwh": 3,
+         "max_discharge_w": 800}
+        for device in ("a", "b")
+    ]
+    runtime = SimpleNamespace(
+        selected_device_id="a", fresh_device_state_map=lambda: states,
+        shadow_allocation_snapshots=lambda **_kwargs: snapshots,
+    )
+    intent = SimpleNamespace(
+        intent="passthrough", metadata={"pv_houseload_passthrough_native_pv_source": True}
+    )
+    command = DeviceCommand(ac_mode="output", output_limit_w=460)
+    status, targets = coordinator._productive_group_targets(
+        command, runtime, strategy_intent=intent
+    )
+    assert status == "group_native_pv_passthrough"
+    assert targets["a"].output_limit_w == 400
+    assert targets["b"].output_limit_w == 60
+    states.pop("b")
+    assert coordinator._productive_group_targets(
+        command, runtime, strategy_intent=intent
+    ) == ("group_native_pv_unavailable", None)
+
+def test_adaptive_group_ceiling_is_limited_per_system() -> None:
+    from datetime import datetime, timezone
+
+    coordinator = ZendureSmartFlowCoordinator.__new__(ZendureSmartFlowCoordinator)
+    coordinator.entry = SimpleNamespace(options={
+        "expert_mode_enabled": True, "cell_voltage_protection_enabled": True,
+        "adaptive_cell_protection": True,
+        "battery_groups": {"version": 1, "groups": {
+            "home": {"name": "Home", "members": ["a", "b"], "control_enabled": True},
+        }},
+    })
+    now = datetime.now(timezone.utc)
+    coordinator._clock = SimpleNamespace(utc_now=lambda: now)
+    coordinator._persist = {"adaptive_cell_records": {"a": {"floor": 30}}}
+    coordinator._adaptive_cell_samples = {
+        "a": {"soc": 30, "soc_at": now.timestamp(), "cell_v": 3.3, "cell_at": now.timestamp()},
+        "b": {"soc": 60, "soc_at": now.timestamp(), "cell_v": 3.3, "cell_at": now.timestamp()},
+    }
+    coordinator.runtime_mode = {"ai_mode": "automatic"}
+    runtime = SimpleNamespace(
+        control_enabled=True, selected_device_id="a",
+        shadow_allocation_snapshots=lambda **_: [
+            {"device_id": "a", "max_discharge_w": 800},
+            {"device_id": "b", "max_discharge_w": 800},
+        ],
+    )
+    coordinator.native_zendure = runtime
+    assert coordinator._native_group_max_output_w(
+        runtime, selected_max_output_w=800, reserve_soc_pct=10, maximum_soc_pct=100,
+    ) == 800

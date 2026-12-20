@@ -332,6 +332,7 @@
       "surplus_device_missing": "No suitable device found."
     },
     "error": {
+      "invalid_cell_protection_dependencies": "Enable expert mode and cell-voltage protection before enabling adaptive protection. Cell-voltage protection also requires expert mode.",
       "invalid_zensdk_ip": "Enter a private IPv4 address for the Zendure device.",
       "invalid_surplus_load": "Choose a unique switch and enter a valid power and priority.",
       "zensdk_ip_unsupported": "This Zendure model does not support direct ZenSDK readings.",
@@ -352,6 +353,7 @@
         "description": "Select the settings area you want to edit. Device-specific control values are managed automatically by the selected device profile.",
         "menu_options": {
           "general": "General",
+          "cell_protection_settings": "Cell protection",
           "expert": "Expert mode",
           "dashboard": "HEMS dashboard",
           "smart_mode": "Zendure Smart Mode",
@@ -539,14 +541,26 @@
           "native_capacity_override_kwh": "Unknown packs only: verified total capacity of all packs in this system. 0 disables the override. Missing measurements still block control."
         }
       },
+      "cell_protection_settings": {
+        "title": "Cell protection",
+        "description": "Enable expert mode and cell-voltage protection to use adaptive protection. Native control and fresh cell readings are required. Full-charge maintenance may request grid charging to 100%. Configure thresholds and optional sensors under Expert mode.",
+        "data": {
+          "expert_mode_enabled": "Enable expert mode",
+          "cell_voltage_protection_enabled": "Enable cell-voltage protection",
+          "adaptive_cell_protection": "Enable adaptive protection",
+          "full_charge_maintenance_enabled": "Enable periodic full-charge maintenance"
+        }
+      },
       "expert_cell_voltage": {
         "title": "Edit control profile – Cell-voltage protection",
         "description": "Optionally enable cell-voltage protection. When enabled, the next step configures the cell-voltage sensors and protection thresholds.",
         "data": {
-          "cell_voltage_protection_enabled": "Enable cell-voltage protection"
+          "cell_voltage_protection_enabled": "Enable cell-voltage protection",
+          "adaptive_cell_protection": "Enable adaptive cell-voltage protection"
         },
         "data_description": {
-          "cell_voltage_protection_enabled": "Enables cell-voltage-based battery protection. Afterwards you can configure the sensors for the lowest cell voltage per battery pack and the protection thresholds."
+          "cell_voltage_protection_enabled": "Enables cell-voltage-based battery protection. Afterwards you can configure the sensors for the lowest cell voltage per battery pack and the protection thresholds.",
+          "adaptive_cell_protection": "Limits discharge using fresh native cell readings and remembers unusual SoC drops. Requires cell protection and native control."
         }
       },
       "expert_cell_voltage_config": {
@@ -844,10 +858,10 @@
         }
       },
       "native_hardware_grid_connection": {
-        "name": "Grid connection",
+        "name": "Electricity grid connection",
         "state": {
-          "disconnected": "Disconnected",
-          "connected": "Connected",
+          "disconnected": "Disconnected from the electricity grid",
+          "connected": "Connected to the electricity grid",
           "unknown": "Unknown"
         }
       },

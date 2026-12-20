@@ -257,3 +257,30 @@ def remove_energy_scope(config: Mapping[str, Any], scope_id: str) -> dict[str, A
     current = normalize_energy_scope_config(config)
     current["scopes"].pop(str(scope_id), None)
     return current
+
+
+def selected_energy_scope(
+    group_config: Any, scope_config: Any, selected_device_id: Any
+) -> dict[str, Any]:
+    """Resolve the scope of the selected device using the coordinator's rules."""
+    groups = group_config.get("groups", {}) if isinstance(group_config, Mapping) else {}
+    if not isinstance(selected_device_id, str) or not selected_device_id:
+        return {}
+    if not isinstance(groups, Mapping):
+        return {}
+    group_id = next(
+        (
+            str(key)
+            for key, group in groups.items()
+            if isinstance(group, Mapping)
+            and selected_device_id in group.get("members", ())
+        ),
+        None,
+    )
+    if group_id is None:
+        return {}
+    scopes = normalize_energy_scope_config(scope_config)["scopes"]
+    return next(
+        (scope for scope in scopes.values() if group_id in scope["group_ids"]),
+        {},
+    )

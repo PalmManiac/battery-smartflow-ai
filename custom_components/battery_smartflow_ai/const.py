@@ -39,7 +39,7 @@ def virtual_device_model(language: str | None) -> str:
 
 INTEGRATION_MANUFACTURER = "PalmManiac"
 INTEGRATION_MODEL = "Home Assistant Integration"
-INTEGRATION_VERSION = "6.1.0-beta8"
+INTEGRATION_VERSION = "6.1.0"
 
 # V5 native Zendure discovery is observation-only in the first development
 # build. The App Token is account discovery material and must never be copied
@@ -123,6 +123,7 @@ CONF_REGULATION_TRAINING_CANDIDATE = "regulation_training_candidate"
 # --- New for V3.5.0 ---
 CONF_EXPERT_MODE_ENABLED = "expert_mode_enabled"
 CONF_CELL_VOLTAGE_PROTECTION_ENABLED = "cell_voltage_protection_enabled"
+CONF_ADAPTIVE_CELL_PROTECTION = "adaptive_cell_protection"
 
 CONF_LOWEST_CELL_VOLTAGE_PACK_1 = "lowest_cell_voltage_pack_1"
 CONF_LOWEST_CELL_VOLTAGE_PACK_2 = "lowest_cell_voltage_pack_2"

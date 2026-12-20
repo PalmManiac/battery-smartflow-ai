@@ -48,6 +48,7 @@ def bootstrap() -> None:
         pass
 
     ha_core.HomeAssistant = HomeAssistant
+    ha_core.callback = lambda function: function
     _install_module("homeassistant.core", ha_core)
 
     ha_config_entries = ModuleType("homeassistant.config_entries")

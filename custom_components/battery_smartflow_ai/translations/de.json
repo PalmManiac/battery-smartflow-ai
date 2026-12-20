@@ -311,6 +311,7 @@
       "surplus_device_missing": "Kein geeignetes Gerät gefunden"
     },
     "error": {
+      "invalid_cell_protection_dependencies": "Bitte zuerst Expertenmodus und Zellspannungsschutz aktivieren. Der Zellspannungsschutz benötigt den Expertenmodus.",
       "invalid_zensdk_ip": "Gib eine private IPv4-Adresse des Zendure-Geräts ein.",
       "invalid_surplus_load": "Wähle einen eindeutigen Schalter und gib gültige Werte für Leistung und Priorität ein.",
       "zensdk_ip_unsupported": "Dieses Zendure-Modell unterstützt keine direkten ZenSDK-Messwerte.",
@@ -331,6 +332,7 @@
         "description": "Wähle den Einstellungsbereich aus. Gerätespezifische Regelwerte werden automatisch durch das ausgewählte Geräteprofil verwaltet.",
         "menu_options": {
           "general": "Allgemein",
+          "cell_protection_settings": "Zellschutz",
           "expert": "Expertenmodus",
           "dashboard": "HEMS-Dashboard",
           "smart_mode": "Zendure-SmartMode",
@@ -453,14 +455,26 @@
           "native_capacity_override_kwh": "Nur bei unbekannten Packs: geprüfte Gesamtkapazität aller Packs dieses Systems. 0 deaktiviert die Ausnahme. Fehlende Messdaten werden damit nicht übergangen."
         }
       },
+      "cell_protection_settings": {
+        "title": "Zellschutz",
+        "description": "Für den adaptiven Schutz Expertenmodus und Zellspannungsschutz aktivieren. Native Steuerung und aktuelle Zellspannungswerte sind erforderlich. Die Vollladungswartung kann Netzladung bis 100 % anfordern. Schwellen und optionale Sensoren unter Expertenmodus konfigurieren.",
+        "data": {
+          "expert_mode_enabled": "Expertenmodus aktivieren",
+          "cell_voltage_protection_enabled": "Zellspannungs-Schutz aktivieren",
+          "adaptive_cell_protection": "Adaptiven Zellschutz aktivieren",
+          "full_charge_maintenance_enabled": "Regelmäßige Vollladungswartung aktivieren"
+        }
+      },
       "expert_cell_voltage": {
         "title": "Regelprofil bearbeiten – Zellspannungs-Schutz",
         "description": "Aktiviere optional den Zellspannungs-Schutz. Wenn dieser aktiviert wird, folgt im nächsten Schritt die Konfiguration der Zellspannungssensoren und Schutzschwellen.",
         "data": {
-          "cell_voltage_protection_enabled": "Zellspannungs-Schutz aktivieren"
+          "cell_voltage_protection_enabled": "Zellspannungs-Schutz aktivieren",
+          "adaptive_cell_protection": "Adaptiven Zellspannungsschutz aktivieren"
         },
         "data_description": {
-          "cell_voltage_protection_enabled": "Aktiviert den zellspannungsbasierten Batterieschutz. Danach können die Sensoren für die niedrigste Zellspannung je Akku-Pack sowie die Schutzschwellen konfiguriert werden."
+          "cell_voltage_protection_enabled": "Aktiviert den zellspannungsbasierten Batterieschutz. Danach können die Sensoren für die niedrigste Zellspannung je Akku-Pack sowie die Schutzschwellen konfiguriert werden.",
+          "adaptive_cell_protection": "Begrenzt die Entladung anhand frischer nativer Zellspannungswerte und merkt sich auffällige SoC-Sprünge. Erfordert den Zellspannungsschutz und native Steuerung."
         }
       },
       "expert_cell_voltage_config": {
@@ -639,7 +653,7 @@
       "native_hardware_heating": {"name":"Batterieheizung","state":{"on":"Ein","off":"Aus"}},
       "native_hardware_setpoint_storage": {"name": "Sollwert-Speicherung", "state": {"persistent_storage": "Dauerhafte Speicherung", "temporary_control": "Temporäre Regelung", "unknown": "Unbekannt"}},
       "native_hardware_data_ready": {"name": "Gerätedaten", "state": {"not_ready": "Noch nicht bereit", "ready": "Bereit", "unknown": "Unbekannt"}},
-      "native_hardware_grid_connection": {"name": "Netzverbindung", "state": {"disconnected": "Getrennt", "connected": "Verbunden", "unknown": "Unbekannt"}},
+      "native_hardware_grid_connection": {"name": "Verbindung zum Stromnetz", "state": {"disconnected": "Vom Stromnetz getrennt", "connected": "Mit dem Stromnetz verbunden", "unknown": "Unbekannt"}},
       "native_hardware_pv_status": {"name": "PV-Status", "state": {"inactive": "Inaktiv", "active": "Aktiv", "unknown": "Unbekannt"}},
       "native_hardware_soc_calibration": {"name": "SoC-Kalibrierung", "state": {"normal": "Normal", "calibrating": "Kalibrierung läuft", "unknown": "Unbekannt"}},
       "native_hardware_passthrough": {"name": "Durchleitung", "state": {"inactive": "Inaktiv", "active": "Aktiv", "unknown": "Unbekannt"}},

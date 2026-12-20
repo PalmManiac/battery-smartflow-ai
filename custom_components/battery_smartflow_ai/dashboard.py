@@ -22,6 +22,7 @@ from .const import (
     CONF_HEMS_DASHBOARD_ENABLED,
     CONF_NATIVE_PV_ENTITY,
     CONF_NATIVE_ZENDURE_DEVICE_SETUPS,
+    CONF_NATIVE_ZENDURE_SELECTED_DEVICE,
     CONF_OFFGRID_POWER_ENTITY,
     CONF_PRICE_NOW_ENTITY,
     CONF_PV_ENTITY,
@@ -36,7 +37,7 @@ from .const import (
     INTEGRATION_VERSION,
 )
 from .electrical_topology import normalize_electrical_topology
-from .energy_scopes import normalize_energy_scope_config
+from .energy_scopes import normalize_energy_scope_config, selected_energy_scope
 
 _PANEL_PATH = "battery-smartflow-ai"
 _PANEL_URL = "/battery_smartflow_ai/hems-dashboard.js"
@@ -54,9 +55,10 @@ _SF800PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf800plus.png"
 _PANEL_NAME = "battery-smartflow-ai-hems-dashboard"
 _STATIC_PATH_KEY = f"{DOMAIN}_dashboard_static_registered"
 _STATIC_PATH_LOCK_KEY = f"{DOMAIN}_dashboard_static_registration_lock"
-DASHBOARD_VERSION = "1.0.80"
+DASHBOARD_VERSION = "1.0.87"
 
 _SYSTEM_SIGNAL_SENSOR_KEYS = (
+    "cell_voltage_soc_plausibility",
     "native_zendure_status",
     "native_zendure_bootstrap_source",
     "native_zendure_control",
@@ -389,6 +391,15 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     forecast_source_keys.add(key)
                     forecast_sources.append(str(label))
 
+        try:
+            flow_scope = selected_energy_scope(
+                group_config,
+                raw_scopes,
+                entry.options.get(CONF_NATIVE_ZENDURE_SELECTED_DEVICE)
+                or data.get(CONF_NATIVE_ZENDURE_SELECTED_DEVICE),
+            )
+        except (TypeError, ValueError):
+            flow_scope = {}
         sources = {
             "entry_id": entry.entry_id,
             "name": entry.title,
@@ -410,7 +421,29 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                 f"{DOMAIN}_{entry.entry_id}_house_load",
             ),
         }
-        if data.get("grid_mode") in (
+        if flow_scope:
+            # Match the scope used by the coordinator. An explicit scope with
+            # no grid measurement must not fall back to an unrelated legacy one.
+            sources["grid_scope"] = {
+                key: flow_scope[key]
+                for key in (
+                    "grid_mode",
+                    "grid_power_entities",
+                    "grid_phase_power_entities",
+                    "grid_import_entities",
+                    "grid_export_entities",
+                )
+            }
+            sources["scoped_pv_entities"] = list(dict.fromkeys(
+                entity
+                for pv_source in flow_scope["pv_sources"]
+                for entity in pv_source["power_entities"]
+            ))
+            sources["grid_power"] = None
+            sources["grid_import"] = None
+            sources["grid_export"] = None
+            sources["pv"] = None
+        if not flow_scope and data.get("grid_mode") in (
             GRID_MODE_SHELLY_PRO_3EM,
             GRID_MODE_SHELLY_PRO_3EM_MODBUS,
             GRID_MODE_SHELLY_3EM,

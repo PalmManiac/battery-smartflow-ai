@@ -117,6 +117,16 @@ class ZenSdkCommandAdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             adapter.diagnostics()["address_source"], "configured_ip"
         )
+        self.assertEqual(
+            adapter.diagnostics()["requested_properties"],
+            {"smartMode": 1, "outputLimit": 301},
+        )
+        per_device = adapter.diagnostics_by_device()
+        self.assertEqual(len(per_device), 1)
+        self.assertEqual(
+            next(iter(per_device.values()))["requested_properties"],
+            {"smartMode": 1, "outputLimit": 301},
+        )
         self.assertNotIn("192.168.1.99", repr(adapter.diagnostics()))
 
     async def test_offgrid_mode_is_a_single_verified_property_write(self):

@@ -144,6 +144,29 @@ class BatterySmartFlowDashboard extends HTMLElement {
         );
         return;
       }
+      const cellNoticeAction = nodeFor("[data-cell-notice-action]");
+      if (cellNoticeAction) {
+        const { cellNoticeAction: action, entryId, noticeId } = cellNoticeAction.dataset;
+        if (action === "settings") {
+          this._cellNoticeMinimized = noticeId;
+          this._openOptionsFlow(entryId, "cell_protection_settings");
+        } else if (action === "minimize" || action === "show") {
+          this._cellNoticeMinimized = action === "minimize" ? noticeId : null;
+          this._scheduleRender();
+        } else if (action === "acknowledge") {
+          cellNoticeAction.disabled = true;
+          this._hass.callService("battery_smartflow_ai", "acknowledge_cell_notice", {
+            entry_id: entryId, notice_id: noticeId,
+          }).then(() => {
+            this._cellNoticeMinimized = null;
+            this._scheduleRender();
+          }).catch((error) => {
+            cellNoticeAction.disabled = false;
+            this._showNotice(String(error));
+          });
+        }
+        return;
+      }
       const dashboardSetting = nodeFor("[data-dashboard-setting]");
       if (dashboardSetting) {
         const entryId = dashboardSetting.dataset.entryId;
@@ -1646,7 +1669,8 @@ class BatterySmartFlowDashboard extends HTMLElement {
       this._optionsOpeningStepId = stepId;
       this._optionsFlowTitle = this._t(
         this._groupWizardActive ? "systems_groups"
-          : stepId.startsWith("topology_") || stepId === "electrical_topology" ? "electrical_topology"
+          : stepId === "cell_protection_settings" ? "cell_notice_settings"
+            : stepId.startsWith("topology_") || stepId === "electrical_topology" ? "electrical_topology"
             : stepId.startsWith("energy_scope") || stepId === "energy_scopes" ? "energy_scopes"
               : "settings_shortcuts",
       );
@@ -1665,7 +1689,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       // start menu. Open them through the dashboard form's portal dispatcher.
       if ([
         "systems_groups", "group_create", "group_edit_select", "group_remove",
-        "energy_scopes", "electrical_topology",
+        "energy_scopes", "electrical_topology", "cell_protection_settings",
       ].includes(stepId)) {
         await this._hass.callApi("POST", flowUrl, { next_step_id: "dashboard" });
         step = await this._hass.callApi("POST", flowUrl, { _portal_action: stepId });
@@ -2006,6 +2030,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     this._optionsRevision = (this._optionsRevision || 0) + 1;
       const title = step.step_id === "general" ? this._t("general_settings")
       : step.step_id === "smart_mode" ? this._t("smart_mode_settings")
+        : step.step_id === "cell_protection_settings" ? this._t("cell_protection_settings")
         : step.step_id.startsWith("native_zendure") ? this._t(step.step_id === "native_zendure_controller" ? "native_zendure_controller" : "native_zendure_settings")
         : step.step_id.startsWith("surplus_load") ? this._t("surplus_loads")
         : step.step_id === "systems_groups" || step.step_id.startsWith("group_") ? this._t("systems_groups")
@@ -2128,10 +2153,12 @@ class BatterySmartFlowDashboard extends HTMLElement {
         ? step.step_id.endsWith("_add") ? "topology_add_to_draft"
           : step.step_id.endsWith("_edit") ? "topology_apply_draft"
             : step.step_id.endsWith("_remove") ? "topology_remove_from_draft" : "options_continue"
-        : ["general", "smart_mode", "expert_cell_voltage_config", "group_edit", "group_remove", "surplus_load_add", "surplus_load_device_entities", "surplus_load_edit", "surplus_load_remove", "native_zendure_controller"].includes(step.step_id) ? "options_save" : "options_continue";
+        : ["general", "smart_mode", "expert_cell_voltage_config", "cell_protection_settings", "group_edit", "group_remove", "surplus_load_add", "surplus_load_device_entities", "surplus_load_edit", "surplus_load_remove", "native_zendure_controller"].includes(step.step_id) ? "options_save" : "options_continue";
       const groupBack = step.step_id === "group_wizard_strategy" ? `<button class="apply options-wizard-back" type="button" data-options-next="group_wizard_back_systems">${this._escape(this._t("group_wizard_back_systems"))}</button>` : "";
       const surplusHelp = step.step_id === "surplus_load_device_entities" ? `<p class="training-muted">${this._escape(this._t("surplus_device_pending_help"))}</p>` : "";
-      content = `${this._groupWizardChrome(step.step_id)}${this._groupWizardActive ? "" : this._topologyWizardChrome(step.step_id)}${surplusHelp}${fields}${groupBack}<button class="apply" type="button" data-options-submit>${this._escape(this._t(topologyAction))}</button>`;
+      const cellHelp = step.step_id === "cell_protection_settings"
+        ? `<p class="training-muted">${this._escape(this._t("cell_notice_settings_help"))}</p>` : "";
+      content = `${this._groupWizardChrome(step.step_id)}${this._groupWizardActive ? "" : this._topologyWizardChrome(step.step_id)}${surplusHelp}${cellHelp}${fields}${groupBack}<button class="apply" type="button" data-options-submit>${this._escape(this._t(topologyAction))}</button>`;
     }
     const errors = Object.values(step.errors || {}).map((key) => this._t(key)).filter(Boolean);
     if (errors.length) content = `<div class="topology-form-errors" role="alert">${errors.map((message) => `<p>${this._escape(message)}</p>`).join("")}</div>${content}`;
@@ -2170,7 +2197,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     if (this._optionsFlowLoading) return true;
     const stepId = String(this._optionsStepId || "");
     return Boolean(this._optionsFlowId && (
-      ["general", "expert", "expert_cell_voltage", "expert_cell_voltage_config", "smart_mode", "native_zendure", "native_zendure_device", "native_zendure_controller", "systems_groups", "electrical_topology", "energy_scopes"].includes(stepId)
+      ["general", "expert", "expert_cell_voltage", "expert_cell_voltage_config", "smart_mode", "native_zendure", "native_zendure_device", "native_zendure_controller", "systems_groups", "electrical_topology", "energy_scopes", "cell_protection_settings"].includes(stepId)
       || stepId.startsWith("group_")
       || stepId.startsWith("topology_")
       || stepId.startsWith("energy_scope")
@@ -2265,7 +2292,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const debugSamples = entry.debug_samples_entity && this._hass.states[entry.debug_samples_entity]?.state || "0";
       const debugEnds = entry.debug_ends_entity && this._hass.states[entry.debug_ends_entity]?.state || "—";
       settingsCards.push(
-        `<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="settings-actions"><button class="apply" type="button" data-dashboard-setting="general" data-entry-id="${entryId}">${this._escape(this._t("general_settings"))}</button><button class="apply" type="button" data-dashboard-setting="expert" data-entry-id="${entryId}">${this._escape(this._t("expert_settings"))}</button><button class="apply" type="button" data-dashboard-setting="smart_mode" data-entry-id="${entryId}">${this._escape(this._t("smart_mode_settings"))}</button><button class="apply" type="button" data-dashboard-setting="surplus_loads" data-entry-id="${entryId}">${this._escape(this._t("surplus_loads"))}</button></div></article>`
+        `<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="settings-actions"><button class="apply" type="button" data-dashboard-setting="general" data-entry-id="${entryId}">${this._escape(this._t("general_settings"))}</button><button class="apply" type="button" data-dashboard-setting="expert" data-entry-id="${entryId}">${this._escape(this._t("expert_settings"))}</button><button class="apply" type="button" data-dashboard-setting="smart_mode" data-entry-id="${entryId}">${this._escape(this._t("smart_mode_settings"))}</button><button class="apply" type="button" data-dashboard-setting="surplus_loads" data-entry-id="${entryId}">${this._escape(this._t("surplus_loads"))}</button><button class="apply" type="button" data-dashboard-setting="cell_protection_settings" data-entry-id="${entryId}">${this._escape(this._t("cell_protection_settings"))}</button></div></article>`
       );
       const surplusState = entry.surplus_load_preview_entity && this._hass.states[entry.surplus_load_preview_entity];
       const surplusStatus = surplusState?.state || "not_configured";
@@ -2892,6 +2919,34 @@ class BatterySmartFlowDashboard extends HTMLElement {
       : null;
   }
 
+  _sumPowerEntities(ids, nonNegative = false) {
+    if (!Array.isArray(ids) || !ids.length) return null;
+    let total = 0;
+    for (const id of ids) {
+      const entity = this._hass?.states?.[id];
+      const watts = typeof entity?.state === "string" && entity.state.trim()
+        ? this._powerWatts(entity) : null;
+      if (watts === null || (nonNegative && watts < 0)) return null;
+      total += watts;
+    }
+    return total;
+  }
+
+  _scopedGridWatts(scope) {
+    if (scope.grid_mode === "signed") {
+      // The total sensor takes precedence over individual phases.
+      return this._sumPowerEntities(
+        scope.grid_power_entities?.length ? scope.grid_power_entities : scope.grid_phase_power_entities,
+      );
+    }
+    if (scope.grid_mode === "split") {
+      const imported = this._sumPowerEntities(scope.grid_import_entities, true);
+      const exported = this._sumPowerEntities(scope.grid_export_entities, true);
+      return imported === null || exported === null ? null : imported - exported;
+    }
+    return null;
+  }
+
   _nativePvPowerLane(source) {
     const systems = Array.isArray(source.native_pv_power) ? source.native_pv_power : [];
     if (!systems.length) return null;
@@ -3030,7 +3085,13 @@ class BatterySmartFlowDashboard extends HTMLElement {
 
       const nativePvEntityIds = new Set((source.native_pv_power || [])
         .map((system) => system?.pv_entity).filter(Boolean));
-      if (!source.pv || !nativePvEntityIds.has(source.pv)) {
+      if (Array.isArray(source.scoped_pv_entities) && source.scoped_pv_entities.length) {
+        lanes.push({
+          title: "pv_source", kind: "pv", nonNegative: true,
+          watts: this._sumPowerEntities(source.scoped_pv_entities, true),
+        });
+      }
+      if (!source.grid_scope && (!source.pv || !nativePvEntityIds.has(source.pv))) {
         add(source.pv, allowFallback ? ["pv power", "pv leistung", "solar power", "solarleistung"] : null, {
           title: "pv_source", kind: "pv", from: "node_pv", to: "node_bus", side: "left", nonNegative: true,
         });
@@ -3136,7 +3197,9 @@ class BatterySmartFlowDashboard extends HTMLElement {
       if (batteryLane) lanes.push(batteryLane);
 
       let gridLane = null;
-      if (source.grid_power) {
+      if (source.grid_scope) {
+        gridLane = { title: "grid_net", kind: "grid", watts: this._scopedGridWatts(source.grid_scope), signed: true };
+      } else if (source.grid_power) {
         const entity = resolve(source.grid_power, null);
         if (entity) gridLane = { title: "grid_net", kind: "grid", entity, signed: true };
       } else if (source.grid_import || source.grid_export) {
@@ -3176,7 +3239,9 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const batteryWatts = batteryLane ? wattsFor(batteryLane) : null;
       const gridWatts = gridLane ? wattsFor(gridLane) : null;
       const houseLane = lanes.find((lane) => lane.kind === "house");
-      const houseWatts = houseLane ? wattsFor(houseLane) : null;
+      // The house-load sensor is derived from grid power. Its numeric state
+      // can remain populated even when the required grid reading is missing.
+      const houseWatts = houseLane && gridWatts !== null ? wattsFor(houseLane) : null;
       const pvWatts = pvLane ? wattsFor(pvLane) : null;
       const nativeSocSummary = nativeBatterySocSummary();
       const configuredSocEntity = (source.soc && this._hass?.states?.[source.soc])
@@ -3295,9 +3360,40 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const history = entity
         ? ` data-history-entity="${this._escape(entity.entity_id)}" role="button" tabindex="0" aria-label="${this._escape(`${label} · ${display} · ${this._t("show_history")}`)}"`
         : "";
-      return `<article class="autarky-gauge-card${entity ? " history-card" : ""}"${history}><div class="autarky-gauge"><svg viewBox="0 0 176 108" role="img" aria-label="${this._escape(`${label}: ${display}`)}"><path class="autarky-gauge-track" d="M 12 94 A 76 76 0 0 1 164 94" pathLength="239"/><path class="autarky-gauge-fill" d="M 12 94 A 76 76 0 0 1 164 94" pathLength="239" stroke-dasharray="${dash}"/></svg><strong>${this._escape(display)}</strong></div><span>${this._escape(label)}</span></article>`;
+      return `<article class="autarky-gauge-card${entity ? " history-card" : ""}${percentage === null ? " gauge-unavailable" : ""}" data-render-key="autarky:${key}"${history}><div class="autarky-gauge"><svg viewBox="0 0 176 108" role="img" aria-label="${this._escape(`${label}: ${display}`)}"><path class="autarky-gauge-track" d="M 16 94 A 72 72 0 0 1 160 94" pathLength="239"/><path class="autarky-gauge-fill" d="M 16 94 A 72 72 0 0 1 160 94" pathLength="239" style="stroke-dasharray:${dash}"/></svg><strong>${this._escape(display)}</strong></div><span>${this._escape(label)}</span></article>`;
     }).join("");
     return `<section class="autarky-panel"><div class="autarky-panel-head"><h3>${this._escape(this._t("autarky_title"))}</h3></div><div class="autarky-gauges">${gauges}</div></section>`;
+  }
+
+  _cellNoticeView(entities) {
+    const notices = entities.flatMap((entity) =>
+      this._systemSignalSensorKey(entity) === "cell_voltage_soc_plausibility"
+        ? (entity.attributes?.adaptive_cell_notices || []).map((notice) => ({
+          ...notice, entryId: entity.attributes.entry_id,
+        })) : []
+    ).filter((notice) => notice.id && notice.entryId)
+      .sort((a, b) => b.at - a.at);
+    const notice = notices[0];
+    if (!notice || this._isOptionsDialogOpen()) return "";
+    const action = (name, label) => `<button class="apply" type="button" data-cell-notice-action="${name}" data-entry-id="${this._escape(notice.entryId)}" data-notice-id="${this._escape(notice.id)}">${this._escape(this._t(label))}</button>`;
+    if (this._cellNoticeMinimized === notice.id) {
+      return `<div class="settings-notice">${action("show", "cell_notice_show")}</div>`;
+    }
+    const number = (value, digits = 1) => Number(value).toLocaleString(this._hass?.locale?.language || "en", {maximumFractionDigits: digits});
+    const kind = notice.kind === "soc_drop" ? "cell_notice_soc_drop"
+      : notice.kind === "telemetry_missing" ? "cell_notice_telemetry"
+        : notice.kind === "bms_protection" ? "cell_notice_bms"
+          : notice.kind === "floor_released" ? "cell_notice_released"
+            : notice.kind === "cell_taper" ? "cell_notice_taper"
+              : notice.kind === "cell_cutoff" ? "cell_notice_cutoff" : "cell_notice_warning";
+    const detail = notice.kind === "soc_drop"
+      ? ` · ${number(notice.previous_soc)} % → ${number(notice.soc)} %`
+      : notice.cell_v != null ? ` · ${number(notice.cell_v, 3)} V` : "";
+    const voltage = notice.kind === "soc_drop" && notice.cell_v != null
+      ? `<p>${this._escape(this._t("cell_notice_voltage"))} ${number(notice.cell_v, 3)} V</p>` : "";
+    const floor = notice.floor != null
+      ? `<p><strong>${this._escape(this._t("cell_notice_floor"))} ${number(notice.floor)} %</strong></p>` : "";
+    return `<div class="options-modal-backdrop" role="presentation"><section class="options-modal" role="dialog" aria-modal="true" aria-labelledby="cell-notice-title"><div class="options-modal-header"><div><h2 id="cell-notice-title">${this._escape(this._t("cell_notice_title"))}</h2><small>${this._escape(notice.system)}</small></div></div><p><strong>${this._escape(this._t(kind))}${detail}</strong></p>${voltage}${floor}<p>${this._escape(this._t("cell_notice_advice"))}</p><div class="settings-actions">${action("settings", "cell_notice_settings")}${action("minimize", "cell_notice_later")}${action("acknowledge", "cell_notice_ack")}</div></section></div>`;
   }
 
   _overviewMetrics(entities) {
@@ -3423,7 +3519,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
               return `<article class="pack-card${soc == null ? "" : " has-soc"}"${socAttrs}>${flowOverlay}<div class="pack-head"><div><strong>↳ ${this._escape(this._t("battery_pack"))} ${packNumber}${serialLabel}</strong><small>${this._escape(pack.model || this._t("zendure_pack"))}</small></div><button class="details-toggle" type="button" data-details-toggle="${detailId}" aria-controls="${detailId}" aria-expanded="false">${this._escape(this._t("details"))}</button></div><aside class="hover-details" id="${detailId}"><h3>${this._escape(this._t("battery_pack"))} ${packNumber}${serialLabel}</h3>${packRows || `<div class="detail-row"><span>${this._escape(this._t("telemetry"))}</span><strong>${this._escape(this._t("unavailable"))}</strong></div>`}</aside></article>`;
             }).join("");
             const systemDetailId = `system-details-${systemIndex}`;
-            return `<article class="system-card"><div class="system-head"><div>${deviceImage ? `<strong class="system-name">${this._escape(system.name || this._t("system"))}</strong><img class="system-device-image" src="${deviceImage}" alt="${this._escape(system.name || this._t("system"))}" title="${this._escape(system.name || this._t("system"))}" loading="lazy">` : `<strong>${this._escape(system.name || this._t("system"))}</strong>${showSecondaryName ? `<small>${this._escape(secondaryName)}</small>` : ""}`}</div><div class="system-actions"><span class="status ${system.online ? "" : "offline"}">${this._escape(this._t(system.online ? "online" : "offline"))}</span><button class="details-toggle" type="button" data-details-toggle="${systemDetailId}" aria-controls="${systemDetailId}" aria-expanded="false">${this._escape(this._t("details"))}</button></div></div><div class="device-meta">${this._escape(this._t("configured_path"))}: ${this._escape(this._topologyTransport(system.configured_transport))} · ${this._escape(this._topologyStatus(system.status))} · ${this._escape(this._t("setup_state"))}: ${this._escape(this._topologySetupStatus(system.setup_status))}</div><div class="packs">${packCards || `<div class="device-meta">${this._escape(this._t("no_packs"))}</div>`}</div><aside class="hover-details" id="${systemDetailId}"><h3>${this._escape(system.name || this._t("system"))}</h3>${systemDetails}${this._detailRows(systemEntities)}</aside></article>`;
+            return `<article class="system-card"><div class="system-head"><div>${deviceImage ? `<strong class="system-name">${this._escape(system.name || this._t("system"))}</strong><img class="system-device-image" src="${deviceImage}" alt="${this._escape(system.name || this._t("system"))}" title="${this._escape(system.name || this._t("system"))}" loading="lazy">` : `<strong>${this._escape(system.name || this._t("system"))}</strong>${showSecondaryName ? `<small>${this._escape(secondaryName)}</small>` : ""}`}</div><div class="system-actions"><span class="status ${system.online ? "" : "offline"}">${this._escape(this._t(system.online ? "online" : "offline"))}</span><button class="details-toggle" type="button" data-details-toggle="${systemDetailId}" aria-controls="${systemDetailId}" aria-expanded="false">${this._escape(this._t("details"))}</button></div></div><div class="device-meta">${this._escape(this._t("configured_path"))}: ${this._escape(this._topologyTransport(system.configured_transport))} · ${this._escape(this._topologyStatus(system.status))} · ${this._escape(this._t("setup_state"))}: ${this._escape(this._topologySetupStatus(system.setup_status))}</div>${system.grid_connection_warning ? `<div class="grid-connection-warning" role="status"><strong>${this._escape(this._t("grid_connection_warning_title"))}</strong><p>${this._escape(this._t("grid_connection_warning_body"))}</p></div>` : ""}<div class="packs">${packCards || `<div class="device-meta">${this._escape(this._t("no_packs"))}</div>`}</div><aside class="hover-details" id="${systemDetailId}"><h3>${this._escape(system.name || this._t("system"))}</h3>${systemDetails}${this._detailRows(systemEntities)}</aside></article>`;
           }).join("")}</div>` : `<div class="empty">${this._escape(this._t("native_empty"))}</div>`}
         </section><section class="section"><div class="section-head"><h2>${this._escape(this._t("system_signals"))}</h2><small>${systemSignals.length} ${this._escape(this._t("additional_signals"))}</small></div><div class="inventory signal-grid">${systemSignals.map((entity) => { const watchdog = this._systemSignalSensorKey(entity) === "native_zendure_watchdog"; const watchdogState = watchdog ? String(entity.state || "unknown") : ""; const numeric = Number.isFinite(Number(entity.state)) && String(entity.state).trim() !== ""; const displayedValue = watchdog ? this._t(`watchdog_${watchdogState}`) : numeric ? this._value(entity) : this._localizedSystemSignalState(entity); return `<div class="entity signal-entity history-card${watchdog ? ` watchdog-signal watchdog-${this._escape(watchdogState)}` : ""}" data-history-entity="${this._escape(entity.entity_id)}" role="button" tabindex="0" aria-label="${this._escape(`${this._signalLabel(entity)} · ${displayedValue} · ${this._t("show_history")}`)}"><span>${this._escape(this._signalLabel(entity))}</span><strong class="signal-value" title="${this._escape(displayedValue)}">${watchdog ? `<i class="watchdog-light" aria-hidden="true"></i>` : ""}${this._escape(displayedValue)}</strong></div>`; }).join("") || `<div class="empty">${this._escape(this._t("waiting_entities"))}</div>`}</div></section>`;
 
@@ -3437,7 +3533,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .reading-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.reading{min-height:105px;padding:15px;border:1px solid #41464b;border-radius:10px;background:#272b2f;display:flex;flex-direction:column;gap:8px}.reading span{color:#bdc2c6;font-size:12px}.reading strong{font-size:22px;font-variant-numeric:tabular-nums}.reading small{color:var(--muted);line-height:1.35}.forecast-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}.forecast-group{min-width:0;padding:12px;border:1px solid #343a40;border-radius:11px;background:#202428}.forecast-group h3{font-size:13px;color:#c7cbd0;margin:0 0 10px}.forecast-group .reading{min-height:92px;padding:12px}.forecast-group .reading-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.flow-grid{display:grid;gap:8px}.flow-row{display:grid;grid-template-columns:minmax(130px,1fr) 3fr minmax(85px,.7fr);gap:14px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}.flow-row span{color:#c3c7ca}.flow-row strong{text-align:right;font-variant-numeric:tabular-nums}.flow-track{height:9px;background:#30353a;border-radius:999px;overflow:hidden}.flow-track i{display:block;width:48%;height:100%;background:linear-gradient(90deg,#1bb7df,#54d08a);border-radius:999px}.explain{color:var(--muted);font-size:12px;line-height:1.5;margin:14px 0 0}.subsection{margin-top:18px}.subsection h3{font-size:14px;color:#c7cbd0;margin:0 0 10px}.control-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:11px}.control-card{min-width:0;padding:14px;border:1px solid #41464b;border-radius:10px;background:#272b2f;display:flex;flex-direction:column;gap:10px}.control-card label{font-size:13px;color:#d1d5d8}.control-card select,.control-card input{width:100%;min-width:0;background:#171a1d;color:#eef0f1;border:1px solid #4b535a;border-radius:7px;padding:10px;font:inherit}.number-control{display:flex;align-items:center;gap:8px}.number-control span{color:var(--muted);min-width:30px}.control-card small{color:var(--muted);font-size:11px}.apply{align-self:flex-end;border:1px solid #247b9b;background:#153746;color:#dff8ff;border-radius:7px;padding:7px 12px;font:inherit;cursor:pointer}.apply:disabled{opacity:.65;cursor:wait}
         .dashboard-area{margin-top:22px;padding:20px;border-color:var(--area-border);border-left:4px solid var(--area-accent);background:linear-gradient(135deg,var(--area-tint),#1b1e21 58%)}.settings-area{--area-accent:#35bddc;--area-border:#2c6174;--area-tint:#1a2930}.debug-area{--area-accent:#f0c34e;--area-border:#655634;--area-tint:#29261e}.training-area{--area-accent:#56cf83;--area-border:#315b43;--area-tint:#1b2921}.dashboard-area .section-head{justify-content:flex-start;align-items:flex-start;padding-bottom:13px;border-bottom:1px solid var(--area-border)}.dashboard-area .section-head h2{font-size:18px}.dashboard-area .section-head small{display:block;margin-top:6px;line-height:1.45}.dashboard-entry-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}.dashboard-entry-card{min-width:0;padding:15px;border:1px solid #41464b;border-radius:10px;background:#24292d}.settings-entry{border-top:2px solid #35bddc}.debug-entry{border-top:2px solid #f0c34e}.dashboard-entry-title{margin:0 0 10px;color:#e7e9eb;font-size:14px}.settings-actions{display:flex;flex-wrap:wrap;gap:8px}.settings-actions .apply{align-self:auto}.dashboard-entry-card select{width:100%;min-width:0;background:#171a1d;color:#eef0f1;border:1px solid #4b535a;border-radius:7px;padding:10px;font:inherit}.debug-duration{display:grid;gap:6px}.debug-entry .apply{margin-top:8px}.training-entry-card{gap:12px;border-top:2px solid #56cf83}.training-status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}.training-status-grid>div{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 12px;border:1px solid #3a4540;border-radius:8px;background:#202722}.training-status-grid small{color:var(--muted);font-size:11px}.training-status-grid strong{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.training-controls{padding-top:12px;border-top:1px solid #3a4540}.training-control-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}.training-control-grid>div{display:grid;gap:6px}.training-control-grid select{width:100%;min-width:0;background:#171a1d;color:#eef0f1;border:1px solid #4b535a;border-radius:7px;padding:10px;font:inherit}.training-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:10px}.settings-notice{padding:10px 14px;border:1px solid #3f6578;border-radius:8px;background:#1e3440;color:#dff8ff}.option-editor{max-width:100%}.option-editor-body{display:grid;gap:10px}.option-editor .apply{margin-top:10px}.option-field{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:10px 0;padding:10px;border:1px solid #343a40;border-radius:7px;background:#24282c}.option-field input[type=checkbox]{width:24px;height:24px}.option-field input:not([type=checkbox]),.option-field select{max-width:55%}.option-editor .apply[data-options-next]{display:block;width:100%;text-align:left;align-self:stretch}
         .metric-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}.metric-group{padding:13px;border:1px solid #343a40;border-radius:11px;background:#202428}.metric-group h3{font-size:13px;color:#c7cbd0;margin:0 0 10px}.metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}.metric-grid .metric{min-height:108px;padding:15px}.metric-grid .metric:nth-child(2){border-top-color:var(--green)}.metric-grid .metric:nth-child(3){border-top-color:var(--amber)}
-        .systems{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}.system-card{min-width:0;position:relative;padding:17px;background:#172b3a;border:1px solid #2476a8;border-left:4px solid var(--cyan);border-radius:11px}.system-head,.pack-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.system-head>div:first-child,.pack-head>div:first-child{min-width:0;overflow-wrap:anywhere}.system-head strong,.pack-head strong{font-size:16px}.system-head small,.pack-head small,.device-meta{display:block;color:#b7c4ce;margin-top:6px}.system-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}.status{border:1px solid #40604c;background:#20352a;color:#a8e5ba;border-radius:999px;padding:5px 9px;font-size:11px;white-space:nowrap}.status.offline{border-color:#744849;background:#3a2526;color:#f2aaaa}.packs{margin:15px 0 0 14px;padding-left:16px;border-left:1px solid #388ebc;display:grid;gap:9px}.pack-card{min-width:0;position:relative;padding:12px;background:#202b35;border:1px solid #475563;border-radius:9px}.pack-card.has-soc{background:#202b35}.pack-card.has-soc::before{content:"";position:absolute;z-index:0;inset:4px;box-sizing:border-box;background:var(--soc-fill);border:1px solid var(--soc-border);border-radius:5px;clip-path:inset(0 calc(100% - var(--soc-level)) 0 0 round 5px);pointer-events:none}.pack-card.has-soc::after{content:"";position:absolute;z-index:0;inset:5px;border-radius:4px;clip-path:inset(0 calc(100% - var(--soc-level)) 0 0 round 4px);pointer-events:none;opacity:0;background-image:radial-gradient(circle,transparent 43%,rgba(255,255,255,.58) 49%,rgba(255,255,255,.12) 57%,transparent 64%),radial-gradient(circle,transparent 43%,rgba(255,255,255,.4) 49%,rgba(255,255,255,.1) 57%,transparent 64%);background-size:30px 24px,42px 34px;background-position:0 0,10px 7px}.pack-card.has-soc[data-flow="charge"]::after{opacity:.7;animation:bubbles-right 3s linear infinite}.pack-card.has-soc[data-flow="discharge"]::after{opacity:.7;animation:bubbles-left 3s linear infinite}.pack-head{position:relative;z-index:1}@keyframes bubbles-right{from{background-position:0 0,10px 7px}to{background-position:120px 0,178px 7px}}@keyframes bubbles-left{from{background-position:120px 0,178px 7px}to{background-position:0 0,10px 7px}}@media(prefers-reduced-motion:reduce){.pack-card.has-soc[data-flow]::after{animation:none;opacity:.35}}.pack-card[data-soc-band="low"]{--soc-fill:rgba(240,118,91,.28);--soc-border:rgba(196,72,48,.85)}.pack-card[data-soc-band="medium"]{--soc-fill:rgba(240,195,78,.24);--soc-border:rgba(178,132,25,.85)}.pack-card[data-soc-band="high"]{--soc-fill:rgba(86,207,131,.24);--soc-border:rgba(37,145,77,.85)}.pack-card strong{display:block}.pack-card small{display:block;color:#aeb8c1;margin-top:5px}.details-toggle{border:1px solid #3f6578;background:#1a3442;color:#d9f5fb;border-radius:7px;padding:6px 9px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}.details-toggle:hover,.details-toggle:focus-visible{border-color:var(--cyan);outline:2px solid var(--cyan);outline-offset:2px}.hover-details{display:none;position:absolute;z-index:5;left:12px;top:calc(100% + 9px);width:min(380px,calc(100vw - 56px));padding:14px;background:#f7f8fa;color:#20242a;border:1px solid #d7dce2;border-radius:10px;box-shadow:0 12px 35px #0008}.system-card.details-open>.hover-details,.pack-card.details-open>.hover-details{display:block}@media(hover:hover){.system-card:hover:not(:has(.pack-card:hover))>.hover-details,.pack-card:hover>.hover-details{display:block}}.hover-details h3{margin:0 0 9px;font-size:14px}.detail-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #e5e7eb;font-size:12px}.detail-row span{color:#59616a}.detail-row strong{text-align:right;overflow-wrap:anywhere}.empty{color:var(--muted);padding:18px;border:1px dashed #485058;border-radius:10px}.inventory{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px}.entity{min-width:0;display:flex;justify-content:space-between;gap:12px;padding:11px 12px;border-bottom:1px solid #34383d}.entity span{color:#c2c6ca;overflow-wrap:anywhere}.entity strong{font-weight:550;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.signal-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px}.signal-entity{display:grid;grid-template-columns:minmax(0,1fr) minmax(5rem,auto);align-items:start}.signal-value{max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.footer{color:#858c92;font-size:12px;margin:16px 2px}
+        .grid-connection-warning{margin-top:12px;padding:12px;border:1px solid #b88a35;border-radius:8px;background:#392f20;color:#ffe1a3;overflow-wrap:anywhere}.grid-connection-warning p{margin:5px 0 0;font-size:13px;line-height:1.45}.systems{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}.system-card{min-width:0;position:relative;padding:17px;background:#172b3a;border:1px solid #2476a8;border-left:4px solid var(--cyan);border-radius:11px}.system-head,.pack-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.system-head>div:first-child,.pack-head>div:first-child{min-width:0;overflow-wrap:anywhere}.system-head strong,.pack-head strong{font-size:16px}.system-head small,.pack-head small,.device-meta{display:block;color:#b7c4ce;margin-top:6px}.system-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}.status{border:1px solid #40604c;background:#20352a;color:#a8e5ba;border-radius:999px;padding:5px 9px;font-size:11px;white-space:nowrap}.status.offline{border-color:#744849;background:#3a2526;color:#f2aaaa}.packs{margin:15px 0 0 14px;padding-left:16px;border-left:1px solid #388ebc;display:grid;gap:9px}.pack-card{min-width:0;position:relative;padding:12px;background:#202b35;border:1px solid #475563;border-radius:9px}.pack-card.has-soc{background:#202b35}.pack-card.has-soc::before{content:"";position:absolute;z-index:0;inset:4px;box-sizing:border-box;background:var(--soc-fill);border:1px solid var(--soc-border);border-radius:5px;clip-path:inset(0 calc(100% - var(--soc-level)) 0 0 round 5px);pointer-events:none}.pack-card.has-soc::after{content:"";position:absolute;z-index:0;inset:5px;border-radius:4px;clip-path:inset(0 calc(100% - var(--soc-level)) 0 0 round 4px);pointer-events:none;opacity:0;background-image:radial-gradient(circle,transparent 43%,rgba(255,255,255,.58) 49%,rgba(255,255,255,.12) 57%,transparent 64%),radial-gradient(circle,transparent 43%,rgba(255,255,255,.4) 49%,rgba(255,255,255,.1) 57%,transparent 64%);background-size:30px 24px,42px 34px;background-position:0 0,10px 7px}.pack-card.has-soc[data-flow="charge"]::after{opacity:.7;animation:bubbles-right 3s linear infinite}.pack-card.has-soc[data-flow="discharge"]::after{opacity:.7;animation:bubbles-left 3s linear infinite}.pack-head{position:relative;z-index:1}@keyframes bubbles-right{from{background-position:0 0,10px 7px}to{background-position:120px 0,178px 7px}}@keyframes bubbles-left{from{background-position:120px 0,178px 7px}to{background-position:0 0,10px 7px}}@media(prefers-reduced-motion:reduce){.pack-card.has-soc[data-flow]::after{animation:none;opacity:.35}}.pack-card[data-soc-band="low"]{--soc-fill:rgba(240,118,91,.28);--soc-border:rgba(196,72,48,.85)}.pack-card[data-soc-band="medium"]{--soc-fill:rgba(240,195,78,.24);--soc-border:rgba(178,132,25,.85)}.pack-card[data-soc-band="high"]{--soc-fill:rgba(86,207,131,.24);--soc-border:rgba(37,145,77,.85)}.pack-card strong{display:block}.pack-card small{display:block;color:#aeb8c1;margin-top:5px}.details-toggle{border:1px solid #3f6578;background:#1a3442;color:#d9f5fb;border-radius:7px;padding:6px 9px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}.details-toggle:hover,.details-toggle:focus-visible{border-color:var(--cyan);outline:2px solid var(--cyan);outline-offset:2px}.hover-details{display:none;position:absolute;z-index:5;left:12px;top:calc(100% + 9px);width:min(380px,calc(100vw - 56px));padding:14px;background:#f7f8fa;color:#20242a;border:1px solid #d7dce2;border-radius:10px;box-shadow:0 12px 35px #0008}.system-card.details-open>.hover-details,.pack-card.details-open>.hover-details{display:block}@media(hover:hover){.system-card:hover:not(:has(.pack-card:hover))>.hover-details,.pack-card:hover>.hover-details{display:block}}.hover-details h3{margin:0 0 9px;font-size:14px}.detail-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #e5e7eb;font-size:12px}.detail-row span{color:#59616a}.detail-row strong{text-align:right;overflow-wrap:anywhere}.empty{color:var(--muted);padding:18px;border:1px dashed #485058;border-radius:10px}.inventory{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px}.entity{min-width:0;display:flex;justify-content:space-between;gap:12px;padding:11px 12px;border-bottom:1px solid #34383d}.entity span{color:#c2c6ca;overflow-wrap:anywhere}.entity strong{font-weight:550;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.signal-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px}.signal-entity{display:grid;grid-template-columns:minmax(0,1fr) minmax(5rem,auto);align-items:start}.signal-value{max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.footer{color:#858c92;font-size:12px;margin:16px 2px}
         .health-summary{border-left:4px solid var(--green)}.health-summary.attention{border-left-color:var(--amber)}.health-state{border:1px solid #40604c;background:#20352a;color:#a8e5ba;border-radius:999px;padding:6px 10px;font-size:12px;white-space:nowrap}.health-summary.attention .health-state{border-color:#78633b;background:#3a3120;color:#f4d78b}.health-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.health-grid article{display:flex;flex-direction:column;gap:7px;padding:12px 14px;background:#25292d;border:1px solid #3a3f44;border-radius:9px}.health-grid small{color:var(--muted)}.health-grid strong{font-size:18px;font-variant-numeric:tabular-nums}
         @media(max-width:900px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.topology{grid-template-columns:1fr}.link{height:20px;width:1px;margin:auto}}@media(max-width:520px){header{align-items:flex-start;flex-direction:column}.metrics{grid-template-columns:1fr 1fr}.systems{grid-template-columns:1fr}.health-grid{grid-template-columns:1fr}.section-head{align-items:flex-start;flex-direction:column}.forecast-source-hint{max-width:100%;text-align:left}.hover-details{position:static;width:auto;max-width:100%;margin-top:12px;box-shadow:none}.system-card.details-open>.hover-details,.pack-card.details-open>.hover-details{display:block}.metric{padding:13px}.section{padding:15px}}@media(max-width:360px){nav{gap:5px;overflow-x:auto}.tab{flex:0 0 auto;padding:8px 10px}.metrics{grid-template-columns:1fr}.health-grid{gap:7px}}
         .flow-grid{display:grid;gap:9px;margin-top:10px}.flow-row{display:grid;grid-template-columns:minmax(85px,.8fr) minmax(110px,1.6fr) minmax(85px,.8fr) minmax(80px,.6fr);gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.flow-node{min-width:0;padding:9px 11px;border:1px solid #41464b;border-radius:9px;background:#272b2f}.flow-node small{display:block;color:var(--muted);font-size:10px}.flow-node strong{display:block;margin-top:3px;font-size:13px}.flow-route{min-width:0;display:flex;flex-direction:column;gap:5px}.flow-label{color:#c3c7ca;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.flow-direction{display:flex;align-items:center;gap:8px;color:var(--cyan)}.flow-direction>span{font-size:20px;line-height:1}.flow-track{height:8px;flex:1;background:#30353a;border-radius:999px;overflow:hidden}.flow-track i{display:block;height:100%;background:linear-gradient(90deg,#1bb7df,#54d08a);border-radius:999px}.flow-route.unavailable .flow-track{background:repeating-linear-gradient(135deg,#363b40,#363b40 4px,#25292d 4px,#25292d 8px)}.flow-route.unavailable .flow-track i{display:none}.flow-value{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.flow-scale{color:var(--muted)}
@@ -3512,12 +3608,19 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .group-review-sensors{display:grid;gap:12px;padding:12px 0;min-width:0}
         .group-review-sensors ul{margin:5px 0 0;padding-inline-start:20px;display:grid;gap:4px}
         @media(max-width:700px){.option-editor .option-field:has(.entity-picker){flex-direction:column;align-items:stretch}}
+        .autarky-gauge-card>span{font-size:clamp(13px,1.05vw,16px);font-weight:500;line-height:1.35}
+        .autarky-gauge-track,.autarky-gauge-fill{stroke-width:24}
+        .autarky-gauge>strong{font-size:clamp(24px,2.25vw,32px);font-weight:650;top:67%}
+        .autarky-gauge-fill{transition:stroke-dasharray .7s ease-in-out}
+        .gauge-unavailable .autarky-gauge-fill{transition:none}
+        @media(prefers-reduced-motion:reduce){.autarky-gauge-fill{transition:none}}
       </style>
       <main class="shell">
         <header><div><p class="sub">${this._escape(this._t("subtitle"))}</p><small class="versionline">${this._escape(this._t("version"))} ${this._escape(this._panel?.config?.integration_version || "—")} · ${this._escape(this._t("dashboard_version"))} ${this._escape(this._panel?.config?.dashboard_version || "—")}</small><a class="home-link" href="/" data-home>← ${this._escape(this._t("home_assistant"))}</a></div><div class="badge">● ${this._escape(this._t("live"))} ${this._escape(updated)}</div></header>
         <section class="section"><div class="section-head"><h2>${this._escape(this._t("energy_overview"))}</h2><small>${this._escape(this._t("live_values"))}</small></div><div class="metric-groups">${cards}</div></section>
         <nav aria-label="${this._escape(this._t("dashboard_views"))}"><button class="tab ${this._view === "overview" ? "active" : ""}" data-view="overview">${this._escape(this._t("overview"))}</button><button class="tab ${this._view === "energy" ? "active" : ""}" data-view="energy">${this._escape(this._t("energy"))}</button><button class="tab ${this._view === "economics" ? "active" : ""}" data-view="economics">${this._escape(this._t("economics"))}</button><button class="tab ${this._view === "groups" ? "active" : ""}" data-view="groups">${this._escape(this._t("systems_groups"))}</button><button class="tab ${this._view === "controls" ? "active" : ""}" data-view="controls">${this._escape(this._t("controls"))}</button><button class="tab ${this._view === "settings" ? "active" : ""}" data-view="settings">${this._escape(this._t("menu_settings"))}</button></nav>
         ${this._optionsFlowEditor()}
+        ${this._cellNoticeView(entities)}
         ${activeContent}
         <p class="footer">${this._escape(this._t("footer"))}</p>
       </main>`;

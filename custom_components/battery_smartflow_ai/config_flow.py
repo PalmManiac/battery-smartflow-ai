@@ -29,6 +29,7 @@ from .const import (
     CONF_BATTERY_AC_POWER_ENTITY,
     CONF_BATTERY_GROUPS,
     CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
+    CONF_ADAPTIVE_CELL_PROTECTION,
     CONF_DEVICE_PROFILE,
     CONF_DYNAMIC_FEED_IN_PRICE_ENTITY,
     CONF_ELECTRICAL_TOPOLOGY,
@@ -1593,6 +1594,11 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 user_input[CONF_CELL_VOLTAGE_PROTECTION_ENABLED]
             )
             
+        if CONF_ADAPTIVE_CELL_PROTECTION in user_input:
+            merged_options[CONF_ADAPTIVE_CELL_PROTECTION] = bool(
+                user_input[CONF_ADAPTIVE_CELL_PROTECTION]
+            )
+
         if SETTING_LEARNED_PLANNING_ENABLED in user_input:
             merged_options[SETTING_LEARNED_PLANNING_ENABLED] = bool(
                 user_input[SETTING_LEARNED_PLANNING_ENABLED]
@@ -1646,6 +1652,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             menu_options=[
                 "general",
                 "expert",
+                "cell_protection_settings",
                 "dashboard",
                 "smart_mode",
                 "native_zendure",
@@ -3239,6 +3246,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     "group_remove": self.async_step_group_remove,
                     "energy_scopes": self.async_step_energy_scopes,
                     "electrical_topology": self.async_step_electrical_topology,
+                    "cell_protection_settings": self.async_step_cell_protection_settings,
                 }
                 portal_step = user_input.get("_portal_action")
                 if portal_step not in portal_steps:
@@ -4272,6 +4280,41 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             ),
         )
 
+    async def async_step_cell_protection_settings(self, user_input=None):
+        """Configure protection from the portal or the integration options menu."""
+        options = dict(self.config_entry.options)
+        errors = {}
+        if user_input is not None:
+            expert = bool(user_input.get(CONF_EXPERT_MODE_ENABLED, False))
+            voltage = bool(user_input.get(CONF_CELL_VOLTAGE_PROTECTION_ENABLED, False))
+            adaptive = bool(user_input.get(CONF_ADAPTIVE_CELL_PROTECTION, False))
+            if (voltage and not expert) or (adaptive and not (expert and voltage)):
+                errors["base"] = "invalid_cell_protection_dependencies"
+                options.update(user_input)
+            else:
+                for key in (CONF_EXPERT_MODE_ENABLED, CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
+                            CONF_ADAPTIVE_CELL_PROTECTION, SETTING_FULL_CHARGE_MAINTENANCE_ENABLED):
+                    options[key] = bool(user_input.get(key, False))
+                return self.async_create_entry(title="", data=options)
+        return self.async_show_form(
+            step_id="cell_protection_settings",
+            errors=errors,
+            data_schema=vol.Schema({
+                vol.Required(CONF_EXPERT_MODE_ENABLED, default=bool(
+                    options.get(CONF_EXPERT_MODE_ENABLED, DEFAULT_EXPERT_MODE_ENABLED)
+                )): selector.BooleanSelector(),
+                vol.Required(CONF_CELL_VOLTAGE_PROTECTION_ENABLED, default=bool(
+                    options.get(CONF_CELL_VOLTAGE_PROTECTION_ENABLED, DEFAULT_CELL_VOLTAGE_PROTECTION_ENABLED)
+                )): selector.BooleanSelector(),
+                vol.Required(CONF_ADAPTIVE_CELL_PROTECTION, default=bool(
+                    options.get(CONF_ADAPTIVE_CELL_PROTECTION, False)
+                )): selector.BooleanSelector(),
+                vol.Required(SETTING_FULL_CHARGE_MAINTENANCE_ENABLED, default=bool(
+                    options.get(SETTING_FULL_CHARGE_MAINTENANCE_ENABLED, False)
+                )): selector.BooleanSelector(),
+            }),
+        )
+
     async def async_step_expert(self, user_input: dict[str, Any] | None = None):
         preview = self._merged_preview()
 
@@ -4369,10 +4412,12 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
         options_schema = vol.Schema(
             {
                 vol.Optional(CONF_CELL_VOLTAGE_PROTECTION_ENABLED): selector.BooleanSelector(),
+                vol.Optional(CONF_ADAPTIVE_CELL_PROTECTION): selector.BooleanSelector(),
             }
         )
 
         suggested_values = {
+            CONF_ADAPTIVE_CELL_PROTECTION: preview.get(CONF_ADAPTIVE_CELL_PROTECTION, False),
             CONF_CELL_VOLTAGE_PROTECTION_ENABLED: preview.get(
                 CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
                 DEFAULT_CELL_VOLTAGE_PROTECTION_ENABLED,

@@ -311,6 +311,7 @@
       "surplus_device_missing": "Geen geschikt apparaat gevonden"
     },
     "error": {
+      "invalid_cell_protection_dependencies": "Schakel eerst de expertmodus en celspanningsbeveiliging in. Celspanningsbeveiliging vereist de expertmodus.",
       "invalid_energy_scope": "De sensortoewijzing kon niet worden opgeslagen. Controleer de meetmethode van het net en of PV- of prognosebronnen dubbel zijn toegewezen.",
       "phase_export_limit_sensor_required": "Selecteer de vermogenssensor van de fase.",
       "phase_export_limit_sensor_conflict": "De vermogenssensor van de fase mag niet ook als PV-sensor zijn opgegeven.",
@@ -332,6 +333,7 @@
         "menu_options": {
           "general": "Algemeen",
           "dashboard": "HEMS-dashboard",
+          "cell_protection_settings": "Celbeveiliging",
           "expert": "Expertmodus",
           "smart_mode": "Zendure Smart Mode",
           "native_zendure": "Native Zendure-test",
@@ -453,14 +455,26 @@
           "native_capacity_override_kwh": "Unknown packs only: verified total capacity of all packs in this system. 0 disables the override. Missing measurements still block control."
         }
       },
+      "cell_protection_settings": {
+        "title": "Celbeveiliging",
+        "description": "Schakel de expertmodus en celspanningsbeveiliging in voor adaptieve bescherming. Native aansturing en actuele metingen zijn nodig. Onderhoud kan netladen tot 100% aanvragen. Stel drempels en optionele sensoren in via de expertmodus.",
+        "data": {
+          "expert_mode_enabled": "Expertmodus inschakelen",
+          "cell_voltage_protection_enabled": "Celspanningsbeveiliging inschakelen",
+          "adaptive_cell_protection": "Adaptieve celbeveiliging inschakelen",
+          "full_charge_maintenance_enabled": "Periodiek volledig opladen inschakelen"
+        }
+      },
       "expert_cell_voltage": {
         "title": "Regelprofiel bewerken – Celspanningsbescherming",
         "description": "Activeer optioneel de celspanningsbescherming. Wanneer deze wordt geactiveerd, volgt in de volgende stap de configuratie van celspanningssensoren en beschermingsdrempels.",
         "data": {
-          "cell_voltage_protection_enabled": "Celspanningsbescherming inschakelen"
+          "cell_voltage_protection_enabled": "Celspanningsbescherming inschakelen",
+          "adaptive_cell_protection": "Adaptieve celspanningsbeveiliging inschakelen"
         },
         "data_description": {
-          "cell_voltage_protection_enabled": "Activeert batterijbescherming op basis van celspanning. Daarna kunnen de sensoren voor de laagste celspanning per accupack en de beschermingsdrempels worden geconfigureerd."
+          "cell_voltage_protection_enabled": "Activeert batterijbescherming op basis van celspanning. Daarna kunnen de sensoren voor de laagste celspanning per accupack en de beschermingsdrempels worden geconfigureerd.",
+          "adaptive_cell_protection": "Beperkt ontladen op basis van recente native celspanningen en onthoudt afwijkende SoC-dalingen. Vereist celbeveiliging en native besturing."
         }
       },
       "expert_cell_voltage_config": {
@@ -625,7 +639,7 @@
       "native_hardware_heating": {"name":"Battery heating","state":{"on":"On","off":"Off"}},
       "native_hardware_setpoint_storage": {"name": "Opslag van instelwaarden", "state": {"persistent_storage": "Permanente opslag", "temporary_control": "Tijdelijke regeling", "unknown": "Onbekend"}},
       "native_hardware_data_ready": {"name": "Apparaatgegevens", "state": {"not_ready": "Niet gereed", "ready": "Gereed", "unknown": "Onbekend"}},
-      "native_hardware_grid_connection": {"name": "Netaansluiting", "state": {"disconnected": "Niet verbonden", "connected": "Verbonden", "unknown": "Onbekend"}},
+      "native_hardware_grid_connection": {"name": "Verbinding met het elektriciteitsnet", "state": {"disconnected": "Losgekoppeld van het elektriciteitsnet", "connected": "Verbonden met het elektriciteitsnet", "unknown": "Onbekend"}},
       "native_hardware_pv_status": {"name": "PV-status", "state": {"inactive": "Inactief", "active": "Actief", "unknown": "Onbekend"}},
       "native_hardware_soc_calibration": {"name": "SoC-kalibratie", "state": {"normal": "Normaal", "calibrating": "Kalibratie bezig", "unknown": "Onbekend"}},
       "native_hardware_passthrough": {"name": "Doorvoer", "state": {"inactive": "Inactief", "active": "Actief", "unknown": "Onbekend"}},
