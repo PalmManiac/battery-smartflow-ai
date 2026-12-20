@@ -11,6 +11,9 @@
       "debug_integration_not_loaded": "Battery SmartFlow AI n’est pas chargé actuellement."
     },
     "error": {
+      "phase_export_limit_unit": "Le capteur de puissance de la phase doit mesurer en W ou kW.",
+      "phase_export_limit_buffer": "La réserve doit être inférieure à la limite.",
+      "phase_export_limit_is_grid_sensor": "Le capteur de puissance de la phase ne doit pas être le capteur réseau de tout le raccordement. Sélectionnez le capteur de la phase concernée.",
       "invalid_shelly_host": "Saisissez uniquement un nom d’hôte ou une adresse IP, sans schéma, port ni chemin.",
       "grid_split_missing": "Avec deux capteurs, l’importation et l’exportation réseau doivent être sélectionnées.",
       "unsupported_device": "Modèle d’appareil non pris en charge.",
@@ -52,7 +55,12 @@
 		  "offgrid_power_entity": "Puissance hors réseau / prise îlot (optionnel)",
           "offgrid_mode_entity": "Mode hors réseau (optionnel)",
 		  "feed_in_tariff": "Rémunération de l’injection",
-          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)"
+          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)",
+          "phase_export_limit_entity": "Puissance de la phase de la batterie pour la limite d’injection (facultatif)",
+          "phase_export_limit_w": "Limite d’injection sur la phase de la batterie",
+          "phase_export_buffer_w": "Marge de sécurité pour la limite d’injection par phase",
+          "phase_export_fallback_output_w": "Puissance de repli en cas de défaillance du capteur de phase",
+          "phase_export_pv_entities": "Autres capteurs de puissance PV sur la phase de la batterie (facultatif)"
         },
         "data_description": {
           "device_profile": "Sélectionnez le profil adapté à votre système Zendure. Le profil contient des paramètres de régulation ajustés.",
@@ -81,7 +89,12 @@
 		  "offgrid_power_entity": "Capteur optionnel pour la puissance de la prise hors réseau / prise îlot Zendure. Les valeurs positives sont interprétées comme une charge active sur la prise îlot.",
           "offgrid_mode_entity": "Sélecteur Home Assistant facultatif pour le mode hors réseau Zendure. S’il est configuré, BSFAI ajoute une commande dédiée et transmet les choix manuels à ce sélecteur. Le mode n’est jamais modifié automatiquement.",
 		  "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
-          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe."
+          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
+          "phase_export_limit_entity": "Capteur de puissance signé facultatif de la phase du réseau sur laquelle la batterie injecte (positif = soutirage, négatif = injection). S’il est défini, la consigne de sortie est plafonnée à chaque cycle afin que l’injection sur cette phase reste à la limite moins la marge, dans tous les modes de fonctionnement. Toutes les valeurs de réseau, de PV et de consommation restent les mesures réelles.",
+          "phase_export_limit_w": "Injection maximale sur la phase de la batterie en W (par ex. 800 W pour les installations enfichables). 0 désactive la limite.",
+          "phase_export_buffer_w": "Réserve en W soustraite de la limite pour absorber les variations de charge. L’injection sur la phase est maintenue à la limite moins la marge.",
+          "phase_export_fallback_output_w": "Puissance de sortie maximale en W tant que le capteur de phase ne fournit pas de valeur valide ou actuelle (plus ancienne que 2 minutes). La puissance des autres capteurs PV sur cette phase (s’ils sont configurés) est soustraite ; aucun autre calcul n’est effectué. Par défaut 800 W.",
+          "phase_export_pv_entities": "Capteurs de puissance en W d’autres sources PV injectant sur la même phase. Utilisés uniquement lorsque le capteur de phase est défaillant : leur somme est soustraite de la puissance de repli, car une puissance fixe seule ne permet pas de respecter la limite d’injection lorsque d’autres sources PV injectent sur cette phase. Si l’un de ces capteurs PV ne fournit pas non plus de valeur valide, il compte pour 0 W la nuit (soleil sous l’horizon) ; le jour, la sortie est limitée à 0 W."
         }
       },
       "reconfigure_grid": {
@@ -186,7 +199,12 @@
           "grid_import_entity": "Import réseau (séparé)",
           "grid_export_entity": "Export réseau (séparé)",
           "feed_in_tariff": "Rémunération de l’injection",
-          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)"
+          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)",
+          "phase_export_limit_entity": "Puissance de la phase de la batterie pour la limite d’injection (facultatif)",
+          "phase_export_limit_w": "Limite d’injection sur la phase de la batterie",
+          "phase_export_buffer_w": "Marge de sécurité pour la limite d’injection par phase",
+          "phase_export_fallback_output_w": "Puissance de repli en cas de défaillance du capteur de phase",
+          "phase_export_pv_entities": "Autres capteurs de puissance PV sur la phase de la batterie (facultatif)"
         },
         "data_description": {
           "additional_battery_charge_entity": "Capteur de puissance optionnel en W. Une valeur positive bloque la décharge. Exemples : une seconde batterie en charge ou un chargeur de véhicule électrique qui ne doit pas être alimenté par la batterie domestique.",
@@ -203,7 +221,12 @@
           "grid_import_entity": "Capteur de puissance d’import réseau actuelle en watts.",
           "grid_export_entity": "Capteur de puissance d’export réseau actuelle en watts.",
           "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
-          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe."
+          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
+          "phase_export_limit_entity": "Capteur de puissance signé facultatif de la phase du réseau sur laquelle la batterie injecte (positif = soutirage, négatif = injection). S’il est défini, la consigne de sortie est plafonnée à chaque cycle afin que l’injection sur cette phase reste à la limite moins la marge, dans tous les modes de fonctionnement. Toutes les valeurs de réseau, de PV et de consommation restent les mesures réelles.",
+          "phase_export_limit_w": "Injection maximale sur la phase de la batterie en W (par ex. 800 W pour les installations enfichables). 0 désactive la limite.",
+          "phase_export_buffer_w": "Réserve en W soustraite de la limite pour absorber les variations de charge. L’injection sur la phase est maintenue à la limite moins la marge.",
+          "phase_export_fallback_output_w": "Puissance de sortie maximale en W tant que le capteur de phase ne fournit pas de valeur valide ou actuelle (plus ancienne que 2 minutes). La puissance des autres capteurs PV sur cette phase (s’ils sont configurés) est soustraite ; aucun autre calcul n’est effectué. Par défaut 800 W.",
+          "phase_export_pv_entities": "Capteurs de puissance en W d’autres sources PV injectant sur la même phase. Utilisés uniquement lorsque le capteur de phase est défaillant : leur somme est soustraite de la puissance de repli, car une puissance fixe seule ne permet pas de respecter la limite d’injection lorsque d’autres sources PV injectent sur cette phase. Si l’un de ces capteurs PV ne fournit pas non plus de valeur valide, il compte pour 0 W la nuit (soleil sous l’horizon) ; le jour, la sortie est limitée à 0 W."
         }
       },
       "legacy": {
@@ -236,7 +259,12 @@
 		  "offgrid_power_entity": "Puissance hors réseau / prise îlot (optionnel)",
           "offgrid_mode_entity": "Mode hors réseau (optionnel)",
 		  "feed_in_tariff": "Rémunération de l’injection",
-          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)"
+          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)",
+          "phase_export_limit_entity": "Puissance de la phase de la batterie pour la limite d’injection (facultatif)",
+          "phase_export_limit_w": "Limite d’injection sur la phase de la batterie",
+          "phase_export_buffer_w": "Marge de sécurité pour la limite d’injection par phase",
+          "phase_export_fallback_output_w": "Puissance de repli en cas de défaillance du capteur de phase",
+          "phase_export_pv_entities": "Autres capteurs de puissance PV sur la phase de la batterie (facultatif)"
         },
         "data_description": {
           "device_profile": "Sélectionnez le profil adapté à votre système Zendure. Les paramètres de régulation sont ajustés automatiquement.",
@@ -265,7 +293,12 @@
 		  "offgrid_power_entity": "Capteur optionnel pour la puissance de la prise hors réseau / prise îlot Zendure. Les valeurs positives sont interprétées comme une charge active sur la prise îlot.",
           "offgrid_mode_entity": "Sélecteur Home Assistant facultatif pour le mode hors réseau Zendure. S’il est configuré, BSFAI ajoute une commande dédiée et transmet les choix manuels à ce sélecteur. Le mode n’est jamais modifié automatiquement.",
 		  "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
-          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe."
+          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
+          "phase_export_limit_entity": "Capteur de puissance signé facultatif de la phase du réseau sur laquelle la batterie injecte (positif = soutirage, négatif = injection). S’il est défini, la consigne de sortie est plafonnée à chaque cycle afin que l’injection sur cette phase reste à la limite moins la marge, dans tous les modes de fonctionnement. Toutes les valeurs de réseau, de PV et de consommation restent les mesures réelles.",
+          "phase_export_limit_w": "Injection maximale sur la phase de la batterie en W (par ex. 800 W pour les installations enfichables). 0 désactive la limite.",
+          "phase_export_buffer_w": "Réserve en W soustraite de la limite pour absorber les variations de charge. L’injection sur la phase est maintenue à la limite moins la marge.",
+          "phase_export_fallback_output_w": "Puissance de sortie maximale en W tant que le capteur de phase ne fournit pas de valeur valide ou actuelle (plus ancienne que 2 minutes). La puissance des autres capteurs PV sur cette phase (s’ils sont configurés) est soustraite ; aucun autre calcul n’est effectué. Par défaut 800 W.",
+          "phase_export_pv_entities": "Capteurs de puissance en W d’autres sources PV injectant sur la même phase. Utilisés uniquement lorsque le capteur de phase est défaillant : leur somme est soustraite de la puissance de repli, car une puissance fixe seule ne permet pas de respecter la limite d’injection lorsque d’autres sources PV injectent sur cette phase. Si l’un de ces capteurs PV ne fournit pas non plus de valeur valide, il compte pour 0 W la nuit (soleil sous l’horizon) ; le jour, la sortie est limitée à 0 W."
         }
       }
     }
@@ -283,6 +316,12 @@
     "error": {
       "invalid_cell_protection_dependencies": "Activez d’abord le mode expert et la protection par tension. La protection par tension nécessite le mode expert.",
       "invalid_energy_scope": "L’affectation de capteurs n’a pas pu être enregistrée. Vérifiez le mode de mesure réseau et les éventuelles affectations multiples des sources PV ou de prévision.",
+      "phase_export_limit_unit": "Le capteur de puissance de la phase doit mesurer en W ou kW.",
+      "phase_export_limit_buffer": "La réserve doit être inférieure à la limite.",
+      "phase_export_limit_is_grid_sensor": "Le capteur de puissance de la phase ne doit pas être le capteur réseau de tout le raccordement. Sélectionnez le capteur de la phase concernée.",
+      "phase_export_limit_sensor_required": "Sélectionnez le capteur de puissance de la phase.",
+      "phase_export_limit_sensor_conflict": "Le capteur de puissance de la phase ne doit pas figurer aussi parmi les capteurs PV.",
+      "invalid_phase_export_limit_value": "La limite, la marge et la puissance de repli doivent être des nombres supérieurs ou égaux à 0.",
       "invalid_surplus_load": "Choisissez un interrupteur unique, une puissance et une priorité valides.",
       "duplicate_pv_source_name": "Ce nom PV est déjà utilisé pour cet appareil. Choisissez un autre appareil ou un nom distinct.",
       "duplicate_pv_forecast": "Cette source de prévision est déjà attribuée à une autre installation PV. Choisissez une autre source.",
@@ -357,9 +396,11 @@
       "energy_scope_create": {"title": "Créer une affectation de capteurs", "description": "Choisissez les groupes et le contexte réseau/tarif, puis associez les installations PV et leurs prévisions.", "data": {"name": "Nom de l’affectation", "group_ids": "Groupes de batteries associés", "grid_mode": "Mode de mesure réseau", "grid_power_entities": "Capteurs de puissance réseau signés", "grid_phase_power_entities": "Capteurs réseau signés par phase", "grid_import_entities": "Capteurs d’importation réseau", "grid_export_entities": "Capteurs d’exportation réseau", "price_entity": "Capteur du tarif d’achat actuel", "export_price_entity": "Capteur du tarif d’injection dynamique"}, "data_description": {"grid_power_entities": "Puissance totale du raccordement en watts : import positif, injection négative. Utilisez le mode à valeurs signées.", "grid_phase_power_entities": "Puissances individuelles par phase en watts avec les mêmes signes. Alternative au capteur total ; si les deux sont choisis, le capteur total prévaut.", "grid_import_entities": "Puissance actuelle importée en watts. Pour la mesure séparée uniquement ; sélectionnez aussi un capteur d’injection.", "grid_export_entities": "Puissance actuelle injectée en watts. Pour la mesure séparée uniquement ; sélectionnez aussi un capteur d’importation."}},
       "energy_scope_edit_select": {"title": "Choisir une affectation de capteurs", "data": {"scope_id": "Affectation de capteurs"}},
       "energy_scope_edit": {"title": "Modifier l’affectation de capteurs", "description": "Chaque groupe de batteries ne peut être associé qu’à une seule affectation de capteurs.", "data": {"name": "Nom de l’affectation", "group_ids": "Groupes de batteries associés", "grid_mode": "Mode de mesure réseau", "grid_power_entities": "Capteurs de puissance réseau signés", "grid_phase_power_entities": "Capteurs réseau signés par phase", "grid_import_entities": "Capteurs d’importation réseau", "grid_export_entities": "Capteurs d’exportation réseau", "price_entity": "Capteur du tarif d’achat actuel", "export_price_entity": "Capteur du tarif d’injection dynamique"}, "data_description": {"grid_power_entities": "Puissance totale du raccordement en watts : import positif, injection négative. Utilisez le mode à valeurs signées.", "grid_phase_power_entities": "Puissances individuelles par phase en watts avec les mêmes signes. Alternative au capteur total ; si les deux sont choisis, le capteur total prévaut.", "grid_import_entities": "Puissance actuelle importée en watts. Pour la mesure séparée uniquement ; sélectionnez aussi un capteur d’injection.", "grid_export_entities": "Puissance actuelle injectée en watts. Pour la mesure séparée uniquement ; sélectionnez aussi un capteur d’importation."}},
-      "energy_scope_pv_sources": {"title": "Sources PV et prévisions", "menu_options": {"energy_scope_edit": "Modifier l’affectation", "energy_scope_pv_add": "Associer une installation PV et sa prévision", "energy_scope_pv_remove_select": "Supprimer une installation PV", "energy_scope_save": "Enregistrer l’affectation de capteurs"}},
+      "energy_scope_pv_sources": {"title": "Sources PV et prévisions", "menu_options": {"energy_scope_edit": "Modifier l’affectation", "energy_scope_pv_add": "Associer une installation PV et sa prévision", "energy_scope_pv_remove_select": "Supprimer une installation PV", "energy_scope_phase_limit": "Ajouter ou modifier la limite d’injection par phase", "energy_scope_phase_limit_remove_select": "Supprimer la limite d’injection par phase", "energy_scope_save": "Enregistrer l’affectation de capteurs"}},
       "energy_scope_pv_add": {"title": "Ajouter une installation PV", "data": {"source_name": "Nom de l’installation PV", "source_mode": "Type de mesure", "power_entities": "Capteurs de puissance PV", "installed_power_wp": "Puissance PV installée (Wp)", "forecast_entry_ids": "Prévisions associées à cette installation PV", "device_id": "Système de batterie utilisant cette prévision PV (facultatif)"}},
       "group_wizard_pv_add": {"title": "Ajouter une installation PV", "data": {"source_name": "Nom de l’installation PV", "source_mode": "Type de mesure", "power_entities": "Capteurs de puissance PV", "installed_power_wp": "Puissance PV installée (Wp)", "forecast_entry_ids": "Prévisions associées à cette installation PV", "device_id": "Système de batterie utilisant cette prévision PV (facultatif)"}},
+      "energy_scope_phase_limit": {"title": "Limite d’injection par phase", "description": "Limite facultative de l’injection nette sur une phase physique, mesurée au point de mesure réseau de cette phase. Toutes les batteries de cette affectation situées sur cette phase se partagent la marge disponible. Les valeurs mesurées de réseau, de PV et de consommation restent inchangées ; seule la puissance de décharge demandée est plafonnée. Affectez chaque sortie de batterie à un circuit avec sa phase dans la topologie électrique.", "data": {"phase": "Phase", "phase_power_entity": "Capteur de puissance signé de cette phase (positif = soutirage, négatif = injection)", "phase_export_limit_w": "Limite d’injection sur cette phase (W)", "phase_export_buffer_w": "Marge de sécurité (W)", "phase_export_fallback_output_w": "Puissance de repli en cas de défaillance du capteur de phase (W)", "phase_export_pv_entities": "Autres capteurs de puissance PV sur cette phase (facultatif)"}},
+      "energy_scope_phase_limit_remove_select": {"title": "Supprimer la limite d’injection par phase", "data": {"phase": "Phase"}},
       "energy_scope_pv_remove_select": {"title": "Supprimer une installation PV", "data": {"source_id": "Installation PV"}},
       "energy_scope_remove_select": {"title": "Supprimer l’affectation de capteurs", "description": "Les groupes de batteries et les appareils restent inchangés.", "data": {"scope_id": "Affectation de capteurs"}},
       "training_start": {
@@ -984,6 +1025,7 @@
           "emergency_charge": "Charge d’urgence"
         }
       },
+      "phase_export_limit_status": {"name": "Limite d’injection par phase", "state": {"disabled": "Non configurée", "ok": "Dans la limite", "limiting": "Limite la décharge", "fallback": "Capteur de phase défaillant, puissance de repli"}},
       "shadow_allocation_status": {
         "name": "Répartition simulée",
         "state": {

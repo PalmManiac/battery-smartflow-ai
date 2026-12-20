@@ -55,7 +55,7 @@ _SF800PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf800plus.png"
 _PANEL_NAME = "battery-smartflow-ai-hems-dashboard"
 _STATIC_PATH_KEY = f"{DOMAIN}_dashboard_static_registered"
 _STATIC_PATH_LOCK_KEY = f"{DOMAIN}_dashboard_static_registration_lock"
-DASHBOARD_VERSION = "1.0.87"
+DASHBOARD_VERSION = "1.0.88"
 
 _SYSTEM_SIGNAL_SENSOR_KEYS = (
     "cell_voltage_soc_plausibility",
@@ -251,6 +251,7 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     "grid_mode": scope["grid_mode"],
                     "grid_entities": grid_entities,
                     "grid_phase_entities": scope["grid_phase_power_entities"],
+                    "phase_export_limits": scope.get("phase_export_limits", []),
                     "pv_sources": [
                         {
                             "name": source["name"],
@@ -301,6 +302,11 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     "sensor",
                     DOMAIN,
                     f"{DOMAIN}_{entry.entry_id}_shadow_allocation_status",
+                ),
+                "phase_export_limit_entity": entity_registry.async_get_entity_id(
+                    "sensor",
+                    DOMAIN,
+                    f"{DOMAIN}_{entry.entry_id}_phase_export_limit_status",
                 ),
                 "groups": group_summaries,
                 "ungrouped": ungrouped,

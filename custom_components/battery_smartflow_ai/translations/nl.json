@@ -11,6 +11,9 @@
       "debug_recording_already_stopped": "De debugopname is al gestopt."
     },
     "error": {
+      "phase_export_limit_unit": "De vermogenssensor van de fase moet in W of kW meten.",
+      "phase_export_limit_buffer": "De buffer moet kleiner zijn dan de limiet.",
+      "phase_export_limit_is_grid_sensor": "De vermogenssensor van de fase mag niet de netsensor van de hele aansluiting zijn. Kies de sensor van de afzonderlijke fase.",
       "invalid_shelly_host": "Vul alleen een hostnaam of IP-adres in, zonder schema, poort of pad.",
       "grid_split_missing": "Bij gebruik van twee sensoren moeten zowel netafname als netteruglevering zijn geselecteerd.",
       "unsupported_device": "Niet-ondersteund apparaatmodel.",
@@ -52,7 +55,12 @@
 		  "offgrid_power_entity": "Off-grid vermogen / eilandstopcontact (optioneel)",
           "offgrid_mode_entity": "Off-grid modus (optioneel)",
 		  "feed_in_tariff": "Terugleververgoeding",
-          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)"
+          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
+          "phase_export_limit_entity": "Vermogen van de batterijfase voor teruglevergrens (optioneel)",
+          "phase_export_limit_w": "Teruglevergrens op de batterijfase",
+          "phase_export_buffer_w": "Veiligheidsmarge voor de fase-teruglevergrens",
+          "phase_export_fallback_output_w": "Terugvalvermogen bij uitval van de fasesensor",
+          "phase_export_pv_entities": "Andere PV-vermogenssensoren op de batterijfase (optioneel)"
         },
         "data_description": {
           "device_profile": "Kies het passende apparaatprofiel voor je Zendure-systeem. Het profiel bevat afgestemde regelparameters.",
@@ -81,7 +89,12 @@
 		  "offgrid_power_entity": "Optionele sensor voor het vermogen van het Zendure off-grid / eilandstopcontact. Positieve waarden worden geïnterpreteerd als een actieve belasting op het eilandstopcontact.",
           "offgrid_mode_entity": "Optionele Home Assistant-select voor de Zendure off-gridmodus. Als deze is ingesteld, voegt BSFAI een aparte bediening toe en stuurt handmatige keuzes door naar deze select. De modus wordt nooit automatisch gewijzigd.",
 		  "feed_in_tariff": "Vergoeding per teruggeleverde kWh in dezelfde valuta-eenheid als de stroomprijzen. Deze dient als terugvalwaarde wanneer geen geldige dynamische terugleverprijs beschikbaar is.",
-          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding."
+          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
+          "phase_export_limit_entity": "Optionele vermogenssensor met teken van de netfase waarop de batterij teruglevert (positief = afname, negatief = teruglevering). Indien ingesteld, wordt het uitgangscommando elke cyclus begrensd zodat de teruglevering op deze fase op de grens min de marge blijft, in elke bedrijfsmodus. Alle net-, PV- en huisverbruikswaarden blijven de werkelijke meetwaarden.",
+          "phase_export_limit_w": "Maximale teruglevering op de batterijfase in W (bijv. 800 W voor stekkersystemen). 0 schakelt de grens uit.",
+          "phase_export_buffer_w": "Reserve in W die van de grens wordt afgetrokken om lastwisselingen op te vangen. De teruglevering op de fase wordt op de grens min de marge gehouden.",
+          "phase_export_fallback_output_w": "Maximaal uitgangsvermogen in W zolang de fasesensor geen geldige of actuele waarde levert (ouder dan 2 minuten). Het vermogen van de andere PV-sensoren op deze fase (indien ingesteld) wordt afgetrokken; verder wordt niets berekend. Standaard 800 W.",
+          "phase_export_pv_entities": "Vermogenssensoren in W van andere PV-bronnen die op dezelfde fase terugleveren. Alleen gebruikt zolang de fasesensor uitvalt: hun som wordt van het terugvalvermogen afgetrokken, omdat een vast vermogen alleen de teruglevergrens niet kan garanderen wanneer andere PV op deze fase teruglevert. Levert een van deze PV-sensoren dan ook geen geldige waarde, dan telt hij ’s nachts (zon onder de horizon) als 0 W; overdag wordt het uitgangsvermogen tot 0 W begrensd."
         }
       },
       "reconfigure_grid": {
@@ -186,7 +199,12 @@
           "grid_import_entity": "Netafname (split)",
           "grid_export_entity": "Netteruglevering (split)",
           "feed_in_tariff": "Terugleververgoeding",
-          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)"
+          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
+          "phase_export_limit_entity": "Vermogen van de batterijfase voor teruglevergrens (optioneel)",
+          "phase_export_limit_w": "Teruglevergrens op de batterijfase",
+          "phase_export_buffer_w": "Veiligheidsmarge voor de fase-teruglevergrens",
+          "phase_export_fallback_output_w": "Terugvalvermogen bij uitval van de fasesensor",
+          "phase_export_pv_entities": "Andere PV-vermogenssensoren op de batterijfase (optioneel)"
         },
         "data_description": {
           "additional_battery_charge_entity": "Optionele vermogenssensor in W. Een positieve waarde blokkeert het ontladen door Battery SmartFlow AI. Voorbeelden: een ladende tweede batterij of een EV-lader die niet door de thuisbatterij gevoed mag worden.",
@@ -203,7 +221,12 @@
           "grid_import_entity": "Sensor met actuele netafname in watt.",
           "grid_export_entity": "Sensor met actuele netteruglevering in watt.",
           "feed_in_tariff": "Vergoeding per teruggeleverde kWh in dezelfde valuta-eenheid als de stroomprijzen. Deze dient als terugvalwaarde wanneer geen geldige dynamische terugleverprijs beschikbaar is.",
-          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding."
+          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
+          "phase_export_limit_entity": "Optionele vermogenssensor met teken van de netfase waarop de batterij teruglevert (positief = afname, negatief = teruglevering). Indien ingesteld, wordt het uitgangscommando elke cyclus begrensd zodat de teruglevering op deze fase op de grens min de marge blijft, in elke bedrijfsmodus. Alle net-, PV- en huisverbruikswaarden blijven de werkelijke meetwaarden.",
+          "phase_export_limit_w": "Maximale teruglevering op de batterijfase in W (bijv. 800 W voor stekkersystemen). 0 schakelt de grens uit.",
+          "phase_export_buffer_w": "Reserve in W die van de grens wordt afgetrokken om lastwisselingen op te vangen. De teruglevering op de fase wordt op de grens min de marge gehouden.",
+          "phase_export_fallback_output_w": "Maximaal uitgangsvermogen in W zolang de fasesensor geen geldige of actuele waarde levert (ouder dan 2 minuten). Het vermogen van de andere PV-sensoren op deze fase (indien ingesteld) wordt afgetrokken; verder wordt niets berekend. Standaard 800 W.",
+          "phase_export_pv_entities": "Vermogenssensoren in W van andere PV-bronnen die op dezelfde fase terugleveren. Alleen gebruikt zolang de fasesensor uitvalt: hun som wordt van het terugvalvermogen afgetrokken, omdat een vast vermogen alleen de teruglevergrens niet kan garanderen wanneer andere PV op deze fase teruglevert. Levert een van deze PV-sensoren dan ook geen geldige waarde, dan telt hij ’s nachts (zon onder de horizon) als 0 W; overdag wordt het uitgangsvermogen tot 0 W begrensd."
         }
       },
       "legacy": {
@@ -236,7 +259,12 @@
 		  "offgrid_power_entity": "Off-grid vermogen / eilandstopcontact (optioneel)",
           "offgrid_mode_entity": "Off-grid modus (optioneel)",
 		  "feed_in_tariff": "Terugleververgoeding",
-          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)"
+          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
+          "phase_export_limit_entity": "Vermogen van de batterijfase voor teruglevergrens (optioneel)",
+          "phase_export_limit_w": "Teruglevergrens op de batterijfase",
+          "phase_export_buffer_w": "Veiligheidsmarge voor de fase-teruglevergrens",
+          "phase_export_fallback_output_w": "Terugvalvermogen bij uitval van de fasesensor",
+          "phase_export_pv_entities": "Andere PV-vermogenssensoren op de batterijfase (optioneel)"
         },
         "data_description": {
           "device_profile": "Kies het passende apparaatprofiel voor je Zendure-systeem. De regelparameters worden automatisch aangepast.",
@@ -265,7 +293,12 @@
 		  "offgrid_power_entity": "Optionele sensor voor het vermogen van het Zendure off-grid / eilandstopcontact. Positieve waarden worden geïnterpreteerd als een actieve belasting op het eilandstopcontact.",
           "offgrid_mode_entity": "Optionele Home Assistant-select voor de Zendure off-gridmodus. Als deze is ingesteld, voegt BSFAI een aparte bediening toe en stuurt handmatige keuzes door naar deze select. De modus wordt nooit automatisch gewijzigd.",
 		  "feed_in_tariff": "Vergoeding per teruggeleverde kWh in dezelfde valuta-eenheid als de stroomprijzen. Deze dient als terugvalwaarde wanneer geen geldige dynamische terugleverprijs beschikbaar is.",
-          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding."
+          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
+          "phase_export_limit_entity": "Optionele vermogenssensor met teken van de netfase waarop de batterij teruglevert (positief = afname, negatief = teruglevering). Indien ingesteld, wordt het uitgangscommando elke cyclus begrensd zodat de teruglevering op deze fase op de grens min de marge blijft, in elke bedrijfsmodus. Alle net-, PV- en huisverbruikswaarden blijven de werkelijke meetwaarden.",
+          "phase_export_limit_w": "Maximale teruglevering op de batterijfase in W (bijv. 800 W voor stekkersystemen). 0 schakelt de grens uit.",
+          "phase_export_buffer_w": "Reserve in W die van de grens wordt afgetrokken om lastwisselingen op te vangen. De teruglevering op de fase wordt op de grens min de marge gehouden.",
+          "phase_export_fallback_output_w": "Maximaal uitgangsvermogen in W zolang de fasesensor geen geldige of actuele waarde levert (ouder dan 2 minuten). Het vermogen van de andere PV-sensoren op deze fase (indien ingesteld) wordt afgetrokken; verder wordt niets berekend. Standaard 800 W.",
+          "phase_export_pv_entities": "Vermogenssensoren in W van andere PV-bronnen die op dezelfde fase terugleveren. Alleen gebruikt zolang de fasesensor uitvalt: hun som wordt van het terugvalvermogen afgetrokken, omdat een vast vermogen alleen de teruglevergrens niet kan garanderen wanneer andere PV op deze fase teruglevert. Levert een van deze PV-sensoren dan ook geen geldige waarde, dan telt hij ’s nachts (zon onder de horizon) als 0 W; overdag wordt het uitgangsvermogen tot 0 W begrensd."
         }
       }
     }
@@ -283,6 +316,12 @@
     "error": {
       "invalid_cell_protection_dependencies": "Schakel eerst de expertmodus en celspanningsbeveiliging in. Celspanningsbeveiliging vereist de expertmodus.",
       "invalid_energy_scope": "De sensortoewijzing kon niet worden opgeslagen. Controleer de meetmethode van het net en of PV- of prognosebronnen dubbel zijn toegewezen.",
+      "phase_export_limit_unit": "De vermogenssensor van de fase moet in W of kW meten.",
+      "phase_export_limit_buffer": "De buffer moet kleiner zijn dan de limiet.",
+      "phase_export_limit_is_grid_sensor": "De vermogenssensor van de fase mag niet de netsensor van de hele aansluiting zijn. Kies de sensor van de afzonderlijke fase.",
+      "phase_export_limit_sensor_required": "Selecteer de vermogenssensor van de fase.",
+      "phase_export_limit_sensor_conflict": "De vermogenssensor van de fase mag niet ook als PV-sensor zijn opgegeven.",
+      "invalid_phase_export_limit_value": "Grens, marge en terugvalvermogen moeten getallen van 0 of hoger zijn.",
       "invalid_surplus_load": "Kies een unieke schakelaar en geldige waarden voor vermogen en prioriteit.",
       "duplicate_pv_source_name": "Deze PV-naam wordt al voor dit apparaat gebruikt. Kies een ander apparaat of een unieke naam.",
       "duplicate_pv_forecast": "Deze prognosebron is al aan een andere PV-installatie toegewezen. Kies een andere bron.",
@@ -357,9 +396,11 @@
       "energy_scope_create": {"title": "Sensortoewijzing maken", "description": "Kies groepen en de net- en prijscontext en koppel daarna PV-installaties aan hun prognoses.", "data": {"name": "Naam van de toewijzing", "group_ids": "Toegewezen batterijgroepen", "grid_mode": "Meetmethode van het net", "grid_power_entities": "Gesigneerde netvermogenssensoren", "grid_phase_power_entities": "Gesigneerde netsensoren per fase", "grid_import_entities": "Sensoren voor netafname", "grid_export_entities": "Sensoren voor teruglevering", "price_entity": "Sensor voor actuele inkoopprijs", "export_price_entity": "Sensor voor dynamische terugleverprijs"}, "data_description": {"grid_power_entities": "Totaal vermogen van de netaansluiting in watt: afname positief, teruglevering negatief. Gebruik de meetmethode met teken.", "grid_phase_power_entities": "Afzonderlijke fasevermogens in watt met hetzelfde teken. Alternatief voor een totaalsensor; als beide zijn gekozen krijgt de totaalsensor voorrang.", "grid_import_entities": "Actueel netafnamevermogen in watt. Alleen voor gescheiden meting; kies ook een sensor voor teruglevering.", "grid_export_entities": "Actueel terugleververmogen in watt. Alleen voor gescheiden meting; kies ook een sensor voor netafname."}},
       "energy_scope_edit_select": {"title": "Sensortoewijzing kiezen", "data": {"scope_id": "Sensortoewijzing"}},
       "energy_scope_edit": {"title": "Sensortoewijzing bewerken", "description": "Elke batterijgroep kan aan één sensortoewijzing worden gekoppeld.", "data": {"name": "Naam van de toewijzing", "group_ids": "Toegewezen batterijgroepen", "grid_mode": "Meetmethode van het net", "grid_power_entities": "Gesigneerde netvermogenssensoren", "grid_phase_power_entities": "Gesigneerde netsensoren per fase", "grid_import_entities": "Sensoren voor netafname", "grid_export_entities": "Sensoren voor teruglevering", "price_entity": "Sensor voor actuele inkoopprijs", "export_price_entity": "Sensor voor dynamische terugleverprijs"}, "data_description": {"grid_power_entities": "Totaal vermogen van de netaansluiting in watt: afname positief, teruglevering negatief. Gebruik de meetmethode met teken.", "grid_phase_power_entities": "Afzonderlijke fasevermogens in watt met hetzelfde teken. Alternatief voor een totaalsensor; als beide zijn gekozen krijgt de totaalsensor voorrang.", "grid_import_entities": "Actueel netafnamevermogen in watt. Alleen voor gescheiden meting; kies ook een sensor voor teruglevering.", "grid_export_entities": "Actueel terugleververmogen in watt. Alleen voor gescheiden meting; kies ook een sensor voor netafname."}},
-      "energy_scope_pv_sources": {"title": "PV- en prognosebronnen", "menu_options": {"energy_scope_edit": "Toewijzing bewerken", "energy_scope_pv_add": "PV-installatie met prognose koppelen", "energy_scope_pv_remove_select": "PV-installatie verwijderen", "energy_scope_save": "Sensortoewijzing opslaan"}},
+      "energy_scope_pv_sources": {"title": "PV- en prognosebronnen", "menu_options": {"energy_scope_edit": "Toewijzing bewerken", "energy_scope_pv_add": "PV-installatie met prognose koppelen", "energy_scope_pv_remove_select": "PV-installatie verwijderen", "energy_scope_phase_limit": "Fase-teruglevergrens toevoegen of wijzigen", "energy_scope_phase_limit_remove_select": "Fase-teruglevergrens verwijderen", "energy_scope_save": "Sensortoewijzing opslaan"}},
       "energy_scope_pv_add": {"title": "PV-installatie toevoegen", "data": {"source_name": "Naam van de PV-installatie", "source_mode": "Meettype", "power_entities": "PV-vermogenssensoren", "installed_power_wp": "Geïnstalleerd PV-vermogen (Wp)", "forecast_entry_ids": "Prognoses voor deze PV-installatie", "device_id": "Batterijsysteem voor deze PV-prognose (optioneel)"}},
       "group_wizard_pv_add": {"title": "PV-installatie toevoegen", "data": {"source_name": "Naam van de PV-installatie", "source_mode": "Meettype", "power_entities": "PV-vermogenssensoren", "installed_power_wp": "Geïnstalleerd PV-vermogen (Wp)", "forecast_entry_ids": "Prognoses voor deze PV-installatie", "device_id": "Batterijsysteem voor deze PV-prognose (optioneel)"}},
+      "energy_scope_phase_limit": {"title": "Fase-teruglevergrens", "description": "Optionele grens voor de netto teruglevering op één fysieke fase, gemeten op het netmeetpunt van die fase. Alle batterijen van deze toewijzing op die fase delen de beschikbare ruimte. Gemeten net-, PV- en huisverbruikswaarden blijven ongewijzigd; alleen het gevraagde ontlaadvermogen wordt begrensd. Wijs elke batterij-uitgang in de elektrische topologie toe aan een stroomkring met de bijbehorende fase.", "data": {"phase": "Fase", "phase_power_entity": "Vermogenssensor met teken van deze fase (positief = afname, negatief = teruglevering)", "phase_export_limit_w": "Teruglevergrens op deze fase (W)", "phase_export_buffer_w": "Veiligheidsmarge (W)", "phase_export_fallback_output_w": "Terugvalvermogen bij uitval van de fasesensor (W)", "phase_export_pv_entities": "Andere PV-vermogenssensoren op deze fase (optioneel)"}},
+      "energy_scope_phase_limit_remove_select": {"title": "Fase-teruglevergrens verwijderen", "data": {"phase": "Fase"}},
       "energy_scope_pv_remove_select": {"title": "PV-installatie verwijderen", "data": {"source_id": "PV-installatie"}},
       "energy_scope_remove_select": {"title": "Sensortoewijzing verwijderen", "description": "Batterijgroepen en apparaten blijven ongewijzigd.", "data": {"scope_id": "Sensortoewijzing"}},
       "training_start": {
@@ -984,6 +1025,7 @@
           "emergency_charge": "Noodladen"
         }
       },
+      "phase_export_limit_status": {"name": "Fase-teruglevergrens", "state": {"disabled": "Niet ingesteld", "ok": "Binnen de grens", "limiting": "Begrenst het ontladen", "fallback": "Fasesensor uitgevallen, terugvalvermogen"}},
       "shadow_allocation_status": {
         "name": "Schaduwverdeling",
         "state": {

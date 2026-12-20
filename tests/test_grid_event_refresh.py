@@ -52,6 +52,44 @@ class GridEventRefreshTests(unittest.TestCase):
             calls,
         )
 
+    def test_phase_limit_violation_bypasses_request_refresh_cooldown(self) -> None:
+        coordinator_path = (
+            Path(__file__).resolve().parents[1]
+            / "custom_components"
+            / "battery_smartflow_ai"
+            / "coordinator.py"
+        )
+        tree = ast.parse(coordinator_path.read_text(encoding="utf-8"))
+        coordinator_class = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.ClassDef)
+            and node.name == "ZendureSmartFlowCoordinator"
+        )
+        methods = {
+            node.name: [
+                ast.unparse(call)
+                for call in ast.walk(node)
+                if isinstance(call, ast.Call)
+            ]
+            for node in coordinator_class.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+
+        # State callbacks may come from a worker thread: schedule thread-safe.
+        self.assertIn(
+            "self.hass.add_job(self._async_phase_export_urgent_refresh)",
+            methods["_handle_grid_state_change"],
+        )
+        # async_request_refresh is debounced with a 10 s cooldown.
+        self.assertIn(
+            "self.async_refresh()", methods["_async_phase_export_urgent_refresh"]
+        )
+        self.assertNotIn(
+            "self.async_request_refresh()",
+            methods["_async_phase_export_urgent_refresh"],
+        )
+
     def test_only_meaningful_numeric_changes_trigger(self) -> None:
         self.assertTrue(grid_value_changed("unknown", "120"))
         self.assertTrue(grid_value_changed(None, "120"))

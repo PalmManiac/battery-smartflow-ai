@@ -39,7 +39,7 @@ def virtual_device_model(language: str | None) -> str:
 
 INTEGRATION_MANUFACTURER = "PalmManiac"
 INTEGRATION_MODEL = "Home Assistant Integration"
-INTEGRATION_VERSION = "6.1.0"
+INTEGRATION_VERSION = "6.2.0-dev1"
 
 # V5 native Zendure discovery is observation-only in the first development
 # build. The App Token is account discovery material and must never be copied
@@ -146,6 +146,13 @@ CONF_OFFGRID_MODE_ENTITY = "offgrid_mode_entity"
 
 CONF_FEED_IN_TARIFF = "feed_in_tariff"
 
+# Optional per-phase export limit (battery on a single phase)
+CONF_PHASE_EXPORT_LIMIT_ENTITY = "phase_export_limit_entity"
+CONF_PHASE_EXPORT_LIMIT_W = "phase_export_limit_w"
+CONF_PHASE_EXPORT_BUFFER_W = "phase_export_buffer_w"
+CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W = "phase_export_fallback_output_w"
+CONF_PHASE_EXPORT_PV_ENTITIES = "phase_export_pv_entities"
+
 # --- Helper constants for dynamic GUI profile override entities ---
 PROFILE_OVERRIDE_PREFIX = "profile_override_"
 
@@ -198,6 +205,10 @@ DEFAULT_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS = 30
 DEFAULT_OFFGRID_LOAD_ACTIVE_W = 50.0
 
 DEFAULT_FEED_IN_TARIFF = 0.0
+
+DEFAULT_PHASE_EXPORT_LIMIT_W = 800.0
+DEFAULT_PHASE_EXPORT_BUFFER_W = 100.0
+DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W = 800.0
 
 # --------------------------------------------------
 # Device profiles (V1.5.x / V3.2.0 overrides)

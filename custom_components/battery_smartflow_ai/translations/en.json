@@ -15,6 +15,9 @@
       "debug_recording_already_stopped": "The debug recording has already stopped."
     },
     "error": {
+      "phase_export_limit_unit": "The phase power sensor must report in W or kW.",
+      "phase_export_limit_buffer": "The buffer must be smaller than the limit.",
+      "phase_export_limit_is_grid_sensor": "The phase power sensor must not be the grid sensor of the whole connection. Select the sensor of the single phase.",
       "invalid_shelly_host": "Enter a hostname or IP address only, without a scheme, port, or path.",
       "grid_split_missing": "When using two sensors, both grid import and grid export must be selected.",
       "unsupported_device": "Unsupported device model.",
@@ -73,7 +76,12 @@
           "offgrid_power_entity": "Off-grid power / island socket (optional)",
           "offgrid_mode_entity": "Off-grid mode (optional)",
           "feed_in_tariff": "Feed-in tariff",
-          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)"
+          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit",
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails",
+          "phase_export_pv_entities": "Other PV power sensors on the battery phase (optional)"
         },
         "data_description": {
           "device_profile": "Select the matching device profile for your Zendure system. The profile contains tuned control parameters.",
@@ -102,7 +110,12 @@
           "offgrid_power_entity": "Optional sensor for the power of the Zendure off-grid / island socket. Positive values are interpreted as an active load at the island socket.",
           "offgrid_mode_entity": "Optional fallback Home Assistant select for the Zendure off-grid / island socket mode. BSFAI uses its guarded native ZenSDK control when available; otherwise, manual choices can be forwarded to this entity. Automation never changes the mode automatically.",
           "feed_in_tariff": "Compensation per exported kWh in the same currency unit as the electricity prices. Used as a fallback when no valid dynamic feed-in price is available.",
-          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff."
+          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
+          "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid or current value (older than 2 minutes). The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. If one of these PV sensors has no valid value either, it counts as 0 W at night (sun below horizon); during the day the output is limited to 0 W."
         }
       },
       "reconfigure_grid": {
@@ -207,7 +220,12 @@
           "grid_import_entity": "Grid import (split)",
           "grid_export_entity": "Grid export (split)",
           "feed_in_tariff": "Feed-in tariff",
-          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)"
+          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit",
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails",
+          "phase_export_pv_entities": "Other PV power sensors on the battery phase (optional)"
         },
         "data_description": {
           "additional_battery_charge_entity": "Optional power sensor in W. When it reports positive power, Battery SmartFlow AI blocks discharging. Examples: a charging second battery or an EV charger that should not be supplied by the home battery.",
@@ -224,7 +242,12 @@
           "grid_import_entity": "Sensor with current grid import power in watts.",
           "grid_export_entity": "Sensor with current grid export power in watts.",
           "feed_in_tariff": "Compensation per exported kWh in the same currency unit as the electricity prices. Used as a fallback when no valid dynamic feed-in price is available.",
-          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff."
+          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
+          "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid or current value (older than 2 minutes). The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. If one of these PV sensors has no valid value either, it counts as 0 W at night (sun below horizon); during the day the output is limited to 0 W."
         }
       },
       "legacy": {
@@ -257,7 +280,12 @@
           "offgrid_power_entity": "Off-grid power / island socket (optional)",
           "offgrid_mode_entity": "Off-grid mode (optional)",
           "feed_in_tariff": "Feed-in tariff",
-          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)"
+          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit",
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails",
+          "phase_export_pv_entities": "Other PV power sensors on the battery phase (optional)"
         },
         "data_description": {
           "device_profile": "Select the matching device profile for your Zendure system. The control parameters are adjusted automatically.",
@@ -286,7 +314,12 @@
           "offgrid_power_entity": "Optional sensor for the power of the Zendure off-grid / island socket. Positive values are interpreted as an active load at the island socket.",
           "offgrid_mode_entity": "Optional fallback Home Assistant select for the Zendure off-grid / island socket mode. BSFAI uses its guarded native ZenSDK control when available; otherwise, manual choices can be forwarded to this entity. Automation never changes the mode automatically.",
           "feed_in_tariff": "Compensation per exported kWh in the same currency unit as the electricity prices. Used as a fallback when no valid dynamic feed-in price is available.",
-          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff."
+          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
+          "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid or current value (older than 2 minutes). The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. If one of these PV sensors has no valid value either, it counts as 0 W at night (sun below horizon); during the day the output is limited to 0 W."
         }
       }
     }
@@ -308,6 +341,12 @@
       "zensdk_ip_unsupported": "This Zendure model does not support direct ZenSDK readings.",
       "zensdk_ip_clear_conflict": "Enter an address or select automatic discovery, not both.",
       "invalid_energy_scope": "The sensor assignment could not be saved. Check its grid mode and make sure PV and forecast sources are not assigned more than once.",
+      "phase_export_limit_unit": "The phase power sensor must report in W or kW.",
+      "phase_export_limit_buffer": "The buffer must be smaller than the limit.",
+      "phase_export_limit_is_grid_sensor": "The phase power sensor must not be the grid sensor of the whole connection. Select the sensor of the single phase.",
+      "phase_export_limit_sensor_required": "Select the power sensor of the phase.",
+      "phase_export_limit_sensor_conflict": "The phase power sensor must not also be listed as a PV sensor.",
+      "invalid_phase_export_limit_value": "Limit, buffer and fallback output must be numbers of 0 or more.",
       "duplicate_pv_source_name": "This PV name is already used for this device. Select another device or give the source a distinct name.",
       "duplicate_pv_forecast": "This forecast source is already assigned to another PV system. Choose a separate forecast source.",
       "invalid_pv_source": "Enter a valid PV source name and try again.",
@@ -371,9 +410,11 @@
       "energy_scope_create": {"title": "Create sensor assignment", "description": "Choose groups and grid/price context. In the next step, add PV systems and map each forecast provider to its PV system.", "data": {"name": "Mapping name", "group_ids": "Assigned battery groups", "grid_mode": "Grid measurement mode", "grid_power_entities": "Signed grid power sensors", "grid_phase_power_entities": "Signed per-phase grid sensors", "grid_import_entities": "Grid import sensors", "grid_export_entities": "Grid export sensors", "price_entity": "Current import price sensor", "export_price_entity": "Dynamic export price sensor"}, "data_description": {"grid_power_entities": "Total grid connection power in watts: import positive, export negative. Use with signed measurement mode.", "grid_phase_power_entities": "Individual phase powers in watts with the same sign convention. Alternative to a total sensor; if both are selected, the total sensor takes priority.", "grid_import_entities": "Current grid import power in watts. Use only with split measurement mode and select an export sensor as well.", "grid_export_entities": "Current grid export power in watts. Use only with split measurement mode and select an import sensor as well."}},
       "energy_scope_edit_select": {"title": "Choose sensor assignment", "data": {"scope_id": "Sensor assignment"}},
       "energy_scope_edit": {"title": "Edit sensor assignment", "description": "Signed mode sums signed grid sensor values. Split mode sums all import and export sensors separately. A battery group can belong to only one sensor assignment.", "data": {"name": "Mapping name", "group_ids": "Assigned battery groups", "grid_mode": "Grid measurement mode", "grid_power_entities": "Signed grid power sensors", "grid_phase_power_entities": "Signed per-phase grid sensors", "grid_import_entities": "Grid import sensors", "grid_export_entities": "Grid export sensors", "price_entity": "Current import price sensor", "export_price_entity": "Dynamic export price sensor"}, "data_description": {"grid_power_entities": "Total grid connection power in watts: import positive, export negative. Use with signed measurement mode.", "grid_phase_power_entities": "Individual phase powers in watts with the same sign convention. Alternative to a total sensor; if both are selected, the total sensor takes priority.", "grid_import_entities": "Current grid import power in watts. Use only with split measurement mode and select an export sensor as well.", "grid_export_entities": "Current grid export power in watts. Use only with split measurement mode and select an import sensor as well."}},
-      "energy_scope_pv_sources": {"title": "PV and forecast sources", "description": "PV systems and forecasts are mapped together so different roof orientations stay separate. Source mode distinguishes one aggregate sensor from component sensors.", "menu_options": {"energy_scope_edit": "Edit mapping settings", "energy_scope_pv_add": "Add PV system and map forecast", "energy_scope_pv_remove_select": "Remove PV system", "energy_scope_save": "Save sensor assignment"}},
+      "energy_scope_pv_sources": {"title": "PV and forecast sources", "description": "PV systems and forecasts are mapped together so different roof orientations stay separate. Source mode distinguishes one aggregate sensor from component sensors.", "menu_options": {"energy_scope_edit": "Edit mapping settings", "energy_scope_pv_add": "Add PV system and map forecast", "energy_scope_pv_remove_select": "Remove PV system", "energy_scope_phase_limit": "Add or change phase export limit", "energy_scope_phase_limit_remove_select": "Remove phase export limit", "energy_scope_save": "Save sensor assignment"}},
       "energy_scope_pv_add": {"title": "Add PV system", "description": "Select one aggregate power sensor or multiple component sensors. Assign only forecasts that describe this PV system.", "data": {"source_name": "PV system name", "source_mode": "Measurement type", "power_entities": "PV power sensors", "installed_power_wp": "Installed PV capacity (Wp)", "forecast_entry_ids": "Forecast providers for this PV system", "device_id": "Battery system using this PV forecast (optional)"}},
       "group_wizard_pv_add": {"title": "Add PV system", "description": "Select one aggregate power sensor or multiple component sensors. Assign only forecasts that describe this PV system.", "data": {"source_name": "PV system name", "source_mode": "Measurement type", "power_entities": "PV power sensors", "installed_power_wp": "Installed PV capacity (Wp)", "forecast_entry_ids": "Forecast providers for this PV system", "device_id": "Battery system using this PV forecast (optional)"}},
+      "energy_scope_phase_limit": {"title": "Phase export limit", "description": "Optional limit for the net export on one physical phase, measured at that phase's grid measurement point. All batteries of this assignment on that phase share the available headroom. Measured grid, PV and house-load values stay unchanged; only the requested discharge power is capped. Assign each battery output to a circuit with its phase in the electrical topology.", "data": {"phase": "Phase", "phase_power_entity": "Signed power sensor of this phase (positive = import, negative = export)", "phase_export_limit_w": "Export limit on this phase (W)", "phase_export_buffer_w": "Safety buffer (W)", "phase_export_fallback_output_w": "Fallback output while the phase sensor fails (W)", "phase_export_pv_entities": "Other PV power sensors on this phase (optional)"}},
+      "energy_scope_phase_limit_remove_select": {"title": "Remove phase export limit", "data": {"phase": "Phase"}},
       "energy_scope_pv_remove_select": {"title": "Remove PV system", "data": {"source_id": "PV system"}},
       "energy_scope_remove_select": {"title": "Remove sensor assignment", "description": "Removing a mapping leaves its battery groups and devices unchanged.", "data": {"scope_id": "Sensor assignment"}},
       "native_zendure": {
@@ -1418,6 +1459,7 @@
           "emergency_charge": "Emergency charging"
         }
       },
+      "phase_export_limit_status": {"name": "Phase export limit", "state": {"disabled": "Not configured", "ok": "Within limit", "limiting": "Limiting discharge", "fallback": "Phase sensor failed, fallback output"}},
       "shadow_allocation_status": {
         "name": "Shadow allocation",
         "state": {
