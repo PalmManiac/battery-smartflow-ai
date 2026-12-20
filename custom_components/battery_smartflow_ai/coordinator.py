@@ -2502,6 +2502,33 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 save_result.status,
                 save_result.error or "unknown error",
             )
+
+    def _group_system_metrics(self) -> dict[str, Any]:
+        """Build read-only group totals using system-level native measurements."""
+        from .battery_groups import reconcile_group_config
+        from .group_system_metrics import group_system_metrics
+
+        try:
+            groups = reconcile_group_config(self.entry.options.get(CONF_BATTERY_GROUPS))["groups"]
+        except (TypeError, ValueError):
+            return {}
+        if not groups:
+            return {}
+        native_overviews = getattr(self.native_zendure, "group_system_overviews", None)
+        systems = native_overviews() if callable(native_overviews) else {}
+        ledgers = self._persist.setdefault("group_system_energy_ledgers", {})
+        if not isinstance(ledgers, dict):
+            ledgers = self._persist["group_system_energy_ledgers"] = {}
+        for group_id in tuple(ledgers):
+            if group_id not in groups:
+                del ledgers[group_id]
+        result = {}
+        for group_id, group in groups.items():
+            ledger = ledgers.setdefault(group_id, {})
+            if not isinstance(ledger, dict):
+                ledger = ledgers[group_id] = {}
+            result[group_id] = group_system_metrics(group["members"], systems, ledger)
+        return result
         
     def _charge_pricing_reason(self, decision_reason: str | None) -> str:
         """Return the reason that should be used for charge price attribution.
@@ -12075,9 +12102,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._persist["debug"] = "OK"
             self._persist["last_ts"] = now.isoformat()
 
+            group_metrics = self._group_system_metrics()
             await self._save()
 
             details = {
+                "group_system_metrics": group_metrics,
                 **maintenance_status,
                 "adaptive_cell_notices": list(self._persist.get("adaptive_cell_notices", []))
                     if self._adaptive_cell_enabled() else [],
