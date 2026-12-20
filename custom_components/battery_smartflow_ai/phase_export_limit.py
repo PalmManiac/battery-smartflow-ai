@@ -60,6 +60,105 @@ def phase_reading_is_stale(age_s: Any, max_age_s: Any = PHASE_SENSOR_MAX_AGE_S) 
     return age is not None and limit is not None and limit > 0 and age > limit
 
 
+# The phase can never export more than the battery and the configured PV
+# sources deliver together. A reading beyond that (plus this margin) for
+# longer than the hold time points to an inverted sensor or to a PV source
+# on the phase that is not configured.
+PHASE_EXPORT_IMPLAUSIBLE_MARGIN_W = 150.0
+PHASE_EXPORT_IMPLAUSIBLE_AFTER_S = 60.0
+
+PHASE_EXPORT_ERROR_UNIT = "phase_export_limit_unit"
+PHASE_EXPORT_ERROR_BUFFER = "phase_export_limit_buffer"
+PHASE_EXPORT_ERROR_GRID_SENSOR = "phase_export_limit_is_grid_sensor"
+
+
+def power_to_watts(value: Any, unit: Any = None) -> float | None:
+    """Return a power reading in W, or ``None`` if it cannot be used.
+
+    Sensors without a unit are taken as W. ``kW`` is converted. Any other
+    unit makes the reading invalid, so the limit falls back instead of
+    silently comparing e.g. 1.2 (kW) against 800 W.
+    """
+
+    number = _finite(value)
+    if number is None:
+        return None
+    text = str(unit or "").strip()
+    if text in ("", "W"):
+        return number
+    if text == "kW":
+        return number * 1000.0
+    return None
+
+
+def phase_export_limit_input_error(
+    *,
+    power_entity: Any,
+    limit_w: Any,
+    buffer_w: Any,
+    grid_entities: Sequence[Any] = (),
+    unit: Any = None,
+) -> str | None:
+    """Return an error code for an unusable limit configuration.
+
+    ``unit`` is the unit of the phase sensor if it is known. A limit of 0
+    disables the feature and is not checked further.
+    """
+
+    entity_id = str(power_entity or "").strip()
+    limit = _finite(limit_w)
+    if not entity_id or limit is None or limit <= 0.0:
+        return None
+    if entity_id in {str(item).strip() for item in grid_entities if item}:
+        return PHASE_EXPORT_ERROR_GRID_SENSOR
+    if str(unit or "").strip() not in ("", "W", "kW"):
+        return PHASE_EXPORT_ERROR_UNIT
+    buffer = _finite(buffer_w)
+    if buffer is not None and buffer >= limit:
+        return PHASE_EXPORT_ERROR_BUFFER
+    return None
+
+
+class PhaseExportPlausibility:
+    """Detect a phase reading that cannot be right.
+
+    ``observe`` returns True once the phase has exported more than the
+    battery output plus the configured PV power (plus a margin) without
+    interruption for ``after_s`` seconds. With the sign convention of this
+    integration (positive = import) that is physically impossible, so the
+    sensor is most likely inverted or another PV source feeds the phase.
+    """
+
+    def __init__(
+        self,
+        margin_w: float = PHASE_EXPORT_IMPLAUSIBLE_MARGIN_W,
+        after_s: float = PHASE_EXPORT_IMPLAUSIBLE_AFTER_S,
+    ) -> None:
+        self._margin_w = max(0.0, float(margin_w))
+        self._after_s = max(0.0, float(after_s))
+        self._since_s: float | None = None
+
+    def observe(
+        self, now_s: Any, phase_power_w: Any, output_w: Any, pv_power_w: Any = None
+    ) -> bool:
+        now = _finite(now_s)
+        phase = _finite(phase_power_w)
+        if now is None or phase is None:
+            self._since_s = None
+            return False
+        possible = (
+            max(0.0, _finite(output_w) or 0.0)
+            + max(0.0, _finite(pv_power_w) or 0.0)
+            + self._margin_w
+        )
+        if -phase <= possible:
+            self._since_s = None
+            return False
+        if self._since_s is None or now < self._since_s:
+            self._since_s = now
+        return now - self._since_s >= self._after_s
+
+
 def _finite(value: Any) -> float | None:
     try:
         number = float(value)

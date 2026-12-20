@@ -11,6 +11,9 @@
       "debug_recording_already_stopped": "Die Debug-Aufzeichnung wurde bereits beendet."
     },
     "error": {
+      "phase_export_limit_unit": "Der Phasen-Leistungssensor muss in W oder kW messen.",
+      "phase_export_limit_buffer": "Der Puffer muss kleiner als die Grenze sein.",
+      "phase_export_limit_is_grid_sensor": "Der Phasen-Leistungssensor darf nicht der Netzsensor des gesamten Anschlusses sein. Wähle den Sensor der einzelnen Phase.",
       "invalid_shelly_host": "Bitte nur Hostname oder IP-Adresse eingeben, ohne Schema, Port oder Pfad.",
       "grid_split_missing": "Bei \"Zwei Sensoren\" müssen Netzbezug und Netzeinspeisung beide ausgewählt werden.",
       "unsupported_device": "Nicht unterstütztes Gerätemodell.",
@@ -317,6 +320,9 @@
       "zensdk_ip_unsupported": "Dieses Zendure-Modell unterstützt keine direkten ZenSDK-Messwerte.",
       "zensdk_ip_clear_conflict": "Gib eine Adresse ein oder wähle automatische Erkennung, nicht beides.",
       "invalid_energy_scope": "Die Sensorzuordnung konnte nicht gespeichert werden. Prüfe die Netz-Messart und ob PV- oder Prognosequellen mehrfach zugeordnet sind.",
+      "phase_export_limit_unit": "Der Phasen-Leistungssensor muss in W oder kW messen.",
+      "phase_export_limit_buffer": "Der Puffer muss kleiner als die Grenze sein.",
+      "phase_export_limit_is_grid_sensor": "Der Phasen-Leistungssensor darf nicht der Netzsensor des gesamten Anschlusses sein. Wähle den Sensor der einzelnen Phase.",
       "phase_export_limit_sensor_required": "Wähle den Leistungssensor der Phase.",
       "phase_export_limit_sensor_conflict": "Der Phasen-Leistungssensor darf nicht zugleich als PV-Sensor eingetragen sein.",
       "invalid_phase_export_limit_value": "Grenze, Puffer und Fallback-Ausgangsleistung müssen Zahlen ab 0 sein.",

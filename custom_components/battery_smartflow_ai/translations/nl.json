@@ -11,6 +11,9 @@
       "debug_recording_already_stopped": "De debugopname is al gestopt."
     },
     "error": {
+      "phase_export_limit_unit": "De vermogenssensor van de fase moet in W of kW meten.",
+      "phase_export_limit_buffer": "De buffer moet kleiner zijn dan de limiet.",
+      "phase_export_limit_is_grid_sensor": "De vermogenssensor van de fase mag niet de netsensor van de hele aansluiting zijn. Kies de sensor van de afzonderlijke fase.",
       "invalid_shelly_host": "Vul alleen een hostnaam of IP-adres in, zonder schema, poort of pad.",
       "grid_split_missing": "Bij gebruik van twee sensoren moeten zowel netafname als netteruglevering zijn geselecteerd.",
       "unsupported_device": "Niet-ondersteund apparaatmodel.",
@@ -313,6 +316,9 @@
     "error": {
       "invalid_cell_protection_dependencies": "Schakel eerst de expertmodus en celspanningsbeveiliging in. Celspanningsbeveiliging vereist de expertmodus.",
       "invalid_energy_scope": "De sensortoewijzing kon niet worden opgeslagen. Controleer de meetmethode van het net en of PV- of prognosebronnen dubbel zijn toegewezen.",
+      "phase_export_limit_unit": "De vermogenssensor van de fase moet in W of kW meten.",
+      "phase_export_limit_buffer": "De buffer moet kleiner zijn dan de limiet.",
+      "phase_export_limit_is_grid_sensor": "De vermogenssensor van de fase mag niet de netsensor van de hele aansluiting zijn. Kies de sensor van de afzonderlijke fase.",
       "phase_export_limit_sensor_required": "Selecteer de vermogenssensor van de fase.",
       "phase_export_limit_sensor_conflict": "De vermogenssensor van de fase mag niet ook als PV-sensor zijn opgegeven.",
       "invalid_phase_export_limit_value": "Grens, marge en terugvalvermogen moeten getallen van 0 of hoger zijn.",

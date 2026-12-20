@@ -15,6 +15,9 @@
       "debug_recording_already_stopped": "The debug recording has already stopped."
     },
     "error": {
+      "phase_export_limit_unit": "The phase power sensor must report in W or kW.",
+      "phase_export_limit_buffer": "The buffer must be smaller than the limit.",
+      "phase_export_limit_is_grid_sensor": "The phase power sensor must not be the grid sensor of the whole connection. Select the sensor of the single phase.",
       "invalid_shelly_host": "Enter a hostname or IP address only, without a scheme, port, or path.",
       "grid_split_missing": "When using two sensors, both grid import and grid export must be selected.",
       "unsupported_device": "Unsupported device model.",
@@ -338,6 +341,9 @@
       "zensdk_ip_unsupported": "This Zendure model does not support direct ZenSDK readings.",
       "zensdk_ip_clear_conflict": "Enter an address or select automatic discovery, not both.",
       "invalid_energy_scope": "The sensor assignment could not be saved. Check its grid mode and make sure PV and forecast sources are not assigned more than once.",
+      "phase_export_limit_unit": "The phase power sensor must report in W or kW.",
+      "phase_export_limit_buffer": "The buffer must be smaller than the limit.",
+      "phase_export_limit_is_grid_sensor": "The phase power sensor must not be the grid sensor of the whole connection. Select the sensor of the single phase.",
       "phase_export_limit_sensor_required": "Select the power sensor of the phase.",
       "phase_export_limit_sensor_conflict": "The phase power sensor must not also be listed as a PV sensor.",
       "invalid_phase_export_limit_value": "Limit, buffer and fallback output must be numbers of 0 or more.",

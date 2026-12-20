@@ -274,10 +274,12 @@ from .phase_export_limit import (
     PHASE_EXPORT_STATE_LIMITING,
     PhaseExportCommandHistory,
     PhaseExportCommandTracker,
+    PhaseExportPlausibility,
     PhaseExportReadingGuard,
     PhaseExportUrgentTrigger,
     device_phases,
     evaluate_phase_export_limit,
+    power_to_watts,
     resolve_phase_pv_power,
     select_phase_limits_for_device,
     topology_with_phase_export_caps,
@@ -2254,7 +2256,13 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         old_state = data.get("old_state")
         new_state = data.get("new_state")
         if self._phase_export_urgent_refresh_due(
-            data.get("entity_id"), getattr(new_state, "state", None)
+            data.get("entity_id"),
+            power_to_watts(
+                getattr(new_state, "state", None),
+                (getattr(new_state, "attributes", None) or {}).get(
+                    "unit_of_measurement"
+                ),
+            ),
         ):
             # Schedule on the event loop like _flush_grid_event_refresh.
             self.hass.add_job(self._async_phase_export_urgent_refresh)
@@ -5304,7 +5312,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # and stops the fallback output during the day.
             phase_pv_power_w, phase_pv_valid = resolve_phase_pv_power(
                 [
-                    _to_float(self._state(str(pv_entity_id)), None)
+                    self._phase_export_sensor_watts(
+                        self.hass.states.get(str(pv_entity_id))
+                    )
                     for pv_entity_id in pv_entities
                     if pv_entity_id
                 ],
@@ -5350,9 +5360,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             config,
             same_reading_cap_w=guard.previous_cap(phase_reading_id),
             recent_output_range_w=recent_output_range_w,
-            phase_power_w=_to_float(
-                phase_state.state if phase_state is not None else None, None
-            ),
+            phase_power_w=self._phase_export_sensor_watts(phase_state),
             phase_power_age_s=phase_power_age_s,
             last_output_w=last_output_w,
             measured_output_w=measured_output_w,
@@ -5365,7 +5373,51 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             cap_w,
             valid=status.get("phase_power_w") is not None,
         )
+        # More export than battery and configured PV can deliver: the sensor
+        # is probably inverted or a PV source on the phase is not configured.
+        checks = getattr(self, "_phase_export_plausibility", None)
+        if checks is None:
+            checks = self._phase_export_plausibility = {}
+        key = f"{history_key}:{config.get('phase')}"
+        was_implausible = bool(
+            getattr(self, "_phase_export_implausible", {}).get(key)
+        )
+        implausible = checks.setdefault(key, PhaseExportPlausibility()).observe(
+            self._clock.monotonic(),
+            status.get("phase_power_w"),
+            max(
+                _to_float(last_output_w, 0.0) or 0.0,
+                _to_float(measured_output_w, 0.0) or 0.0,
+                max(recent_output_range_w) if recent_output_range_w else 0.0,
+            ),
+            phase_pv_power_w,
+        )
+        status["phase_reading_implausible"] = implausible
+        if implausible != was_implausible:
+            if not hasattr(self, "_phase_export_implausible"):
+                self._phase_export_implausible = {}
+            self._phase_export_implausible[key] = implausible
+            if implausible:
+                _LOGGER.warning(
+                    "Phase export limit: %s reports more export (%s W) than the "
+                    "battery and the configured PV sensors deliver. Check the "
+                    "sign of the sensor (positive = import) and whether another "
+                    "PV source feeds this phase",
+                    config.get("power_entity"),
+                    status.get("phase_export_w"),
+                )
         return cap_w, status
+
+    @staticmethod
+    def _phase_export_sensor_watts(state: Any) -> float | None:
+        """Return a sensor state in W (kW converted, other units invalid)."""
+
+        if state is None:
+            return None
+        return power_to_watts(
+            _to_float(getattr(state, "state", None), None),
+            (getattr(state, "attributes", None) or {}).get("unit_of_measurement"),
+        )
 
     def _phase_export_topology(self) -> dict[str, Any] | None:
         from .const import CONF_ELECTRICAL_TOPOLOGY

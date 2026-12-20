@@ -12,6 +12,7 @@ bootstrap()
 from custom_components.battery_smartflow_ai.phase_export_limit import (  # noqa: E402
     PhaseExportCommandHistory,
     PhaseExportCommandTracker,
+    PhaseExportPlausibility,
     PhaseExportReadingGuard,
     PhaseExportUrgentTrigger,
     allowed_phase_export_w,
@@ -21,7 +22,9 @@ from custom_components.battery_smartflow_ai.phase_export_limit import (  # noqa:
     evaluate_phase_export_limit,
     normalize_phase_export_limits,
     phase_export_exceeds_limit,
+    phase_export_limit_input_error,
     phase_reading_is_stale,
+    power_to_watts,
     resolve_phase_pv_power,
     select_phase_limits_for_device,
     topology_with_phase_export_caps,
@@ -584,6 +587,73 @@ class PhaseExportSameReadingTests(unittest.TestCase):
         self.assertIsNone(guard.previous_cap(None))
         guard.record("t0", 800.0, valid=False)
         self.assertIsNone(guard.previous_cap("t0"))
+
+
+class PhaseSensorInputTests(unittest.TestCase):
+    """Unit, sign and configuration checks of the phase sensor."""
+
+    def test_power_to_watts(self):
+        self.assertEqual(power_to_watts(-850.0, "W"), -850.0)
+        self.assertEqual(power_to_watts("-850", None), -850.0)
+        self.assertEqual(power_to_watts(-1.2, "kW"), -1200.0)
+        self.assertIsNone(power_to_watts(3.5, "A"))
+        self.assertIsNone(power_to_watts("unavailable", "W"))
+
+    def _error(self, **kwargs):
+        values = {
+            "power_entity": "sensor.l2",
+            "limit_w": 800,
+            "buffer_w": 100,
+            "grid_entities": ("sensor.grid",),
+            "unit": "W",
+        }
+        values.update(kwargs)
+        return phase_export_limit_input_error(**values)
+
+    def test_valid_configuration(self):
+        self.assertIsNone(self._error())
+        self.assertIsNone(self._error(unit="kW"))
+        self.assertIsNone(self._error(unit=None))
+
+    def test_disabled_limit_is_not_checked(self):
+        self.assertIsNone(self._error(limit_w=0, buffer_w=100, unit="A"))
+        self.assertIsNone(self._error(power_entity=""))
+
+    def test_configuration_errors(self):
+        self.assertEqual(self._error(unit="A"), "phase_export_limit_unit")
+        self.assertEqual(self._error(buffer_w=800), "phase_export_limit_buffer")
+        self.assertEqual(
+            self._error(power_entity="sensor.grid"),
+            "phase_export_limit_is_grid_sensor",
+        )
+
+    def test_inverted_sensor_is_reported_after_a_while(self):
+        # Battery idle, phase really imports 400 W, sensor shows -400 W.
+        check = PhaseExportPlausibility()
+        self.assertFalse(check.observe(0.0, -400.0, 0.0))
+        self.assertFalse(check.observe(59.0, -400.0, 0.0))
+        self.assertTrue(check.observe(60.0, -400.0, 0.0))
+
+    def test_plausible_export_is_not_reported(self):
+        check = PhaseExportPlausibility()
+        for now in range(0, 300, 10):
+            # 900 W out, 300 W load on the phase.
+            self.assertFalse(check.observe(float(now), -600.0, 900.0))
+            # Configured PV explains the export while the battery idles.
+            self.assertFalse(check.observe(float(now) + 5, -500.0, 0.0, 450.0))
+
+    def test_short_excess_after_a_command_drop_is_not_reported(self):
+        check = PhaseExportPlausibility()
+        self.assertFalse(check.observe(0.0, -1700.0, 800.0))
+        self.assertFalse(check.observe(10.0, -1700.0, 800.0))
+        self.assertFalse(check.observe(20.0, -600.0, 800.0))
+        self.assertFalse(check.observe(79.0, -1700.0, 800.0))
+
+    def test_invalid_reading_resets_the_check(self):
+        check = PhaseExportPlausibility()
+        check.observe(0.0, -400.0, 0.0)
+        self.assertFalse(check.observe(50.0, None, 0.0))
+        self.assertFalse(check.observe(70.0, -400.0, 0.0))
 
 
 if __name__ == "__main__":

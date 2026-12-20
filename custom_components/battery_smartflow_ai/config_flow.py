@@ -126,7 +126,11 @@ from .device_profiles import (
     remove_deprecated_profile_overrides,
 )
 from .electrical_topology import normalize_electrical_topology, save_electrical_topology
-from .phase_export_limit import LIMITED_PHASES, normalize_phase_export_limits
+from .phase_export_limit import (
+    LIMITED_PHASES,
+    normalize_phase_export_limits,
+    phase_export_limit_input_error,
+)
 from .energy_scopes import (
     GRID_MODE_NONE as ENERGY_GRID_MODE_NONE,
 )
@@ -255,6 +259,35 @@ def _normalize_phase_export_limit(data: dict[str, Any]) -> None:
             for entity_id in raw_pv_entities
             if entity_id and str(entity_id).strip()
         )
+    )
+
+
+def _phase_export_limit_error(
+    hass, *, power_entity, limit_w, buffer_w, grid_entities=()
+) -> str | None:
+    """Check a phase export limit against the selected sensors."""
+
+    state = hass.states.get(str(power_entity)) if power_entity else None
+    return phase_export_limit_input_error(
+        power_entity=power_entity,
+        limit_w=limit_w,
+        buffer_w=buffer_w,
+        grid_entities=grid_entities,
+        unit=state.attributes.get("unit_of_measurement") if state else None,
+    )
+
+
+def _entry_phase_export_limit_error(hass, data: dict[str, Any]) -> str | None:
+    return _phase_export_limit_error(
+        hass,
+        power_entity=data.get(CONF_PHASE_EXPORT_LIMIT_ENTITY),
+        limit_w=data.get(CONF_PHASE_EXPORT_LIMIT_W),
+        buffer_w=data.get(CONF_PHASE_EXPORT_BUFFER_W),
+        grid_entities=(
+            data.get(CONF_GRID_POWER_ENTITY),
+            data.get(CONF_GRID_IMPORT_ENTITY),
+            data.get(CONF_GRID_EXPORT_ENTITY),
+        ),
     )
 
 
@@ -887,6 +920,11 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 DEFAULT_FEED_IN_TARIFF,
             )
             _normalize_phase_export_limit(self._user_input)
+            phase_limit_error = _entry_phase_export_limit_error(
+                self.hass, self._user_input
+            )
+            if phase_limit_error and not errors:
+                errors["base"] = phase_limit_error
 
             if grid_mode != GRID_MODE_SINGLE:
                 self._user_input.pop(CONF_GRID_POWER_ENTITY, None)
@@ -1034,6 +1072,9 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 DEFAULT_FEED_IN_TARIFF,
             )
             _normalize_phase_export_limit(cleaned)
+            phase_limit_error = _entry_phase_export_limit_error(self.hass, cleaned)
+            if phase_limit_error and not errors:
+                errors["base"] = phase_limit_error
 
             if not errors:
                 if getattr(self, "_native_reconfigure", False):
@@ -2188,7 +2229,19 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
 
         errors = {}
         limits = list(self._draft_energy_scope.get("phase_export_limits", []))
+        # Show the values of the limit being changed instead of the defaults.
+        shown = dict(limits[0]) if limits else {}
         if user_input is not None:
+            shown = {
+                "phase": user_input.get("phase"),
+                "power_entity": user_input.get("phase_power_entity"),
+                "limit_w": user_input.get("phase_export_limit_w"),
+                "buffer_w": user_input.get("phase_export_buffer_w"),
+                "fallback_output_w": user_input.get(
+                    "phase_export_fallback_output_w"
+                ),
+                "pv_entities": user_input.get("phase_export_pv_entities", []),
+            }
             record = {
                 "phase": user_input["phase"],
                 "power_entity": user_input.get("phase_power_entity") or "",
@@ -2212,12 +2265,30 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     "invalid_phase_export_limit_value",
                 } else "invalid_energy_scope"
             else:
-                self._draft_energy_scope["phase_export_limits"] = candidates
-                return await self.async_step_energy_scope_pv_sources()
+                draft = self._draft_energy_scope
+                input_error = _phase_export_limit_error(
+                    self.hass,
+                    power_entity=record["power_entity"],
+                    limit_w=record["limit_w"],
+                    buffer_w=record["buffer_w"],
+                    grid_entities=(
+                        *(draft.get("grid_power_entities") or ()),
+                        *(draft.get("grid_import_entities") or ()),
+                        *(draft.get("grid_export_entities") or ()),
+                    ),
+                )
+                if input_error:
+                    errors["base"] = input_error
+                else:
+                    draft["phase_export_limits"] = candidates
+                    return await self.async_step_energy_scope_pv_sources()
 
         def _watts(key: str, default: float):
+            current = _normalize_optional_float(
+                shown.get(key.removeprefix("phase_export_")), default
+            )
             return {
-                vol.Optional(key, default=default): selector.NumberSelector(
+                vol.Optional(key, default=current): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=0,
                         max=10000,
@@ -2233,7 +2304,12 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             errors=errors,
             data_schema=vol.Schema(
                 {
-                    vol.Required("phase", default="l1"): selector.SelectSelector(
+                    vol.Required(
+                        "phase",
+                        default=shown.get("phase")
+                        if shown.get("phase") in LIMITED_PHASES
+                        else "l1",
+                    ): selector.SelectSelector(
                         selector.SelectSelectorConfig(
                             options=[
                                 {"value": phase, "label": phase.upper()}
@@ -2242,7 +2318,13 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                             mode=selector.SelectSelectorMode.DROPDOWN,
                         )
                     ),
-                    vol.Required("phase_power_entity"): selector.EntitySelector(
+                    (
+                        vol.Required(
+                            "phase_power_entity", default=shown["power_entity"]
+                        )
+                        if shown.get("power_entity")
+                        else vol.Required("phase_power_entity")
+                    ): selector.EntitySelector(
                         selector.EntitySelectorConfig(domain="sensor")
                     ),
                     **_watts("phase_export_limit_w", DEFAULT_PHASE_EXPORT_LIMIT_W),
@@ -2252,7 +2334,8 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                         DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
                     ),
                     vol.Optional(
-                        "phase_export_pv_entities", default=[]
+                        "phase_export_pv_entities",
+                        default=list(shown.get("pv_entities") or []),
                     ): selector.EntitySelector(
                         selector.EntitySelectorConfig(domain="sensor", multiple=True)
                     ),

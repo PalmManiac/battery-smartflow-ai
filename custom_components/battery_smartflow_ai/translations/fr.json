@@ -11,6 +11,9 @@
       "debug_integration_not_loaded": "Battery SmartFlow AI n’est pas chargé actuellement."
     },
     "error": {
+      "phase_export_limit_unit": "Le capteur de puissance de la phase doit mesurer en W ou kW.",
+      "phase_export_limit_buffer": "La réserve doit être inférieure à la limite.",
+      "phase_export_limit_is_grid_sensor": "Le capteur de puissance de la phase ne doit pas être le capteur réseau de tout le raccordement. Sélectionnez le capteur de la phase concernée.",
       "invalid_shelly_host": "Saisissez uniquement un nom d’hôte ou une adresse IP, sans schéma, port ni chemin.",
       "grid_split_missing": "Avec deux capteurs, l’importation et l’exportation réseau doivent être sélectionnées.",
       "unsupported_device": "Modèle d’appareil non pris en charge.",
@@ -313,6 +316,9 @@
     "error": {
       "invalid_cell_protection_dependencies": "Activez d’abord le mode expert et la protection par tension. La protection par tension nécessite le mode expert.",
       "invalid_energy_scope": "L’affectation de capteurs n’a pas pu être enregistrée. Vérifiez le mode de mesure réseau et les éventuelles affectations multiples des sources PV ou de prévision.",
+      "phase_export_limit_unit": "Le capteur de puissance de la phase doit mesurer en W ou kW.",
+      "phase_export_limit_buffer": "La réserve doit être inférieure à la limite.",
+      "phase_export_limit_is_grid_sensor": "Le capteur de puissance de la phase ne doit pas être le capteur réseau de tout le raccordement. Sélectionnez le capteur de la phase concernée.",
       "phase_export_limit_sensor_required": "Sélectionnez le capteur de puissance de la phase.",
       "phase_export_limit_sensor_conflict": "Le capteur de puissance de la phase ne doit pas figurer aussi parmi les capteurs PV.",
       "invalid_phase_export_limit_value": "La limite, la marge et la puissance de repli doivent être des nombres supérieurs ou égaux à 0.",
