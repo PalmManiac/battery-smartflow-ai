@@ -459,6 +459,22 @@ class NativeZendureRuntime:
             ),
         )
 
+    def planning_energy_readings(self, member_ids):
+        """Return fresh system SoC and verified capacity for requested members."""
+        states = self.fresh_device_state_map()
+        expected = {
+            item.candidate.candidate_id: item.pack_count
+            for item in self._bootstrap.devices
+        } if self._bootstrap else {}
+        readings = {}
+        for member in member_ids:
+            state = states.get(member)
+            if state is None or not state.soc_pct.valid:
+                continue
+            capacity = native_capacity(state, expected.get(member), require_fresh_pack_soc=False)
+            readings[member] = (capacity.capacity_kwh, state.soc_pct.value)
+        return readings
+
     def maximum_charge_power_for(self, device_id: str) -> float:
         """Return the verified model limit for one configured system."""
 

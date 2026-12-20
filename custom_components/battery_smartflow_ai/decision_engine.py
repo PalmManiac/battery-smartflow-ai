@@ -1699,7 +1699,8 @@ class DecisionEngine:
 
         # Dev5.8.2 remains authoritative: do not reserve tiny strategic grid
         # charges for the final percentage points below maximum SoC.
-        if float(ctx.soc) >= (
+        planning_soc = getattr(plan, "planning_soc_pct", None)
+        if float(ctx.soc if planning_soc is None else planning_soc) >= (
             float(ctx.soc_max) - PLANNING_NEAR_MAX_SOC_MARGIN_PCT
         ):
             return False

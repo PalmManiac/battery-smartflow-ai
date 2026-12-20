@@ -189,6 +189,9 @@ from .forecast import (
     forecast_covers_planned_charge,
 )
 from .learned_planning import (
+    LearnedChargePlan,
+    LEARNED_MODE_CLASSIC_FALLBACK,
+    LEARNED_REASON_NOT_READY,
     LearningSample,
     LearningChargePowerSample,
     MIN_LEARNED_CHARGE_POWER_SAMPLE_W,
@@ -578,6 +581,50 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if selected_group_id in scope["group_ids"]:
                 return scope
         return {}
+
+    def _group_planning_energy(self, soc_min: float, soc_max: float):
+        """Resolve only the controlled group's fresh, complete energy inventory."""
+        from .battery_groups import reconcile_group_config
+        from .group_planning_energy import group_planning_energy
+
+        runtime = getattr(self, "native_zendure", None)
+        selected = getattr(runtime, "selected_device_id", None)
+        if not selected:
+            return "single", None
+        try:
+            groups = reconcile_group_config(
+                self.entry.options.get(CONF_BATTERY_GROUPS)
+            )["groups"]
+        except (TypeError, ValueError):
+            return "invalid_group", None
+        matches = [
+            (group_id, group) for group_id, group in groups.items()
+            if selected in group["members"] and group.get("control_enabled") is True
+        ]
+        if not matches:
+            return "single", None
+        if len(matches) != 1:
+            return "invalid_group", None
+        group_id, group = matches[0]
+        members = group["members"]
+        if len(members) < 2:
+            return "single", None
+        scope = self._selected_energy_scope(self.entry)
+        scope_ids = scope.get("group_ids", ())
+        if (
+            group_id not in scope_ids
+            or scope.get("grid_mode") not in {ENERGY_GRID_MODE_SIGNED, ENERGY_GRID_MODE_SPLIT}
+            or sum(
+                other.get("control_enabled") is True
+                for key, other in groups.items() if key in scope_ids
+            ) != 1
+        ):
+            return "invalid_scope", None
+        get_readings = getattr(runtime, "planning_energy_readings", None)
+        if not callable(get_readings):
+            return "incomplete", None
+        energy = group_planning_energy(members, get_readings(members), soc_min, soc_max)
+        return ("ready", energy) if energy is not None else ("incomplete", None)
 
     def _shadow_group_allocation(
         self,
@@ -8866,14 +8913,20 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 now=now,
             )
 
+            planning_energy_status, group_energy = self._group_planning_energy(
+                float(soc_min), float(soc_max)
+            )
+            group_planning_unavailable = planning_energy_status not in {"single", "ready"}
             learned_charge_plan = build_learned_charge_plan(
                 model=learned_slot_model,
                 readiness=learned_readiness,
                 now=now,
                 market_price=import_market_price,
                 forecast=forecast_summary,
-                total_battery_capacity_kwh=float(battery_capacity_kwh),
-                current_soc=float(soc),
+                total_battery_capacity_kwh=(
+                    group_energy.capacity_kwh if group_energy else float(battery_capacity_kwh)
+                ),
+                current_soc=group_energy.soc_pct if group_energy else float(soc),
                 soc_min=float(soc_min),
                 soc_max=float(soc_max),
                 profile_charge_limit_w=float(max_charge),
@@ -8881,7 +8934,25 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 learned_typical_charge_power_w=learned_charge_power,
                 force_active=False,
                 peak_factor=peak_factor,
+                available_energy_kwh_override=(
+                    group_energy.available_kwh if group_energy else None
+                ),
+                chargeable_energy_kwh_override=(
+                    group_energy.chargeable_kwh if group_energy else None
+                ),
             )
+            if group_energy:
+                learned_charge_plan = replace(
+                    learned_charge_plan, planning_soc_pct=group_energy.soc_pct
+                )
+            elif group_planning_unavailable:
+                learned_charge_plan = LearnedChargePlan(
+                    status=learned_readiness.status,
+                    mode=LEARNED_MODE_CLASSIC_FALLBACK,
+                    blocking_reason=f"group_planning_{planning_energy_status}",
+                    decision_reason=LEARNED_REASON_NOT_READY,
+                )
+                learned_planning_enabled = False
 
             charge_commit = self._get_charge_commit()
             forecast_deadline = (
@@ -12990,6 +13061,15 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 "learned_planning_expected_consumption_kwh": float(
                     learned_charge_plan.expected_consumption_kwh
+                ),
+                "learned_planning_energy_source": (
+                    "group" if group_energy else planning_energy_status
+                ),
+                "learned_planning_group_capacity_kwh": (
+                    round(group_energy.capacity_kwh, 3) if group_energy else None
+                ),
+                "learned_planning_group_soc_pct": (
+                    round(group_energy.soc_pct, 2) if group_energy else None
                 ),
                 "learned_planning_available_battery_energy_kwh": float(
                     learned_charge_plan.available_battery_energy_kwh
