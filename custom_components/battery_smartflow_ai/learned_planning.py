@@ -154,6 +154,7 @@ class LearnedChargePlan:
     required_charge_energy_kwh: float = 0.0
     minimum_actionable_charge_energy_kwh: float = 0.0
     max_chargeable_energy_kwh: float = 0.0
+    planning_soc_pct: float | None = None
 
     effective_charge_power_w: float = 0.0
     requested_charge_power_w: float = 0.0
@@ -1161,6 +1162,8 @@ def build_learned_charge_plan(
     learned_typical_charge_power_w: float | None = None,
     force_active: bool = False,
     peak_factor: float = DEFAULT_PEAK_FACTOR,
+    available_energy_kwh_override: float | None = None,
+    chargeable_energy_kwh_override: float | None = None,
 ) -> LearnedChargePlan:
     """Build a complete learned charge plan summary.
 
@@ -1213,6 +1216,10 @@ def build_learned_charge_plan(
         current_soc=current_soc,
         soc_max=soc_max,
     )
+    if available_energy_kwh_override is not None:
+        available_kwh = max(0.0, float(available_energy_kwh_override))
+    if chargeable_energy_kwh_override is not None:
+        chargeable_kwh = max(0.0, float(chargeable_energy_kwh_override))
 
     reserve_kwh = reserve_margin_kwh(expected_kwh)
     forecast_credit_kwh = forecast_pv_credit_until(
