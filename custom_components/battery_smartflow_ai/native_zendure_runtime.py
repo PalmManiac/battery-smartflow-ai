@@ -991,6 +991,10 @@ class NativeZendureRuntime:
             self._entity_overview_cached_at = now
         return self._entity_overview_cache
 
+    def group_system_overviews(self):
+        """Return internal device IDs paired with their system-level overview."""
+        return dict(zip(sorted(self._inventory.devices), self.entity_hardware_overview()))
+
     def _notify(self) -> None:
         """Invalidate entity presentation before notifying HA of fresh data."""
 

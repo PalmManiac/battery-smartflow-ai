@@ -87,6 +87,7 @@ from .native_registry_identity import (
     native_main_device_identifier,
     native_pack_device_identifier,
 )
+from .group_system_metrics import GROUP_METRIC_KEYS
 from .price_currency import price_input_profile
 from .remaining_output_time import RemainingOutputTime
 
@@ -2132,6 +2133,21 @@ async def async_setup_entry(
         )
         for description in SENSORS
     ]
+    # Each configured group gets its own virtual device. Existing integration
+    # and physical-device entities retain their original registry identities.
+    from .battery_groups import reconcile_group_config
+    from .const import CONF_BATTERY_GROUPS
+
+    try:
+        groups = reconcile_group_config(entry.options.get(CONF_BATTERY_GROUPS))["groups"]
+    except (TypeError, ValueError):
+        groups = {}
+    for group_id, group in groups.items():
+        entities.extend(
+            BatteryGroupSystemSensor(entry, coordinator, group_id, group["name"], description)
+            for description in NATIVE_MAIN_SENSORS
+            if description.key in GROUP_METRIC_KEYS
+        )
     if coordinator.entities.grid_mode in GRID_MODE_SHELLY_PRO_3EM_OPTIONS:
         entities.extend(
             ZendureSmartFlowSensor(entry, coordinator, description)
@@ -2251,6 +2267,43 @@ async def async_setup_entry(
     unsubscribe = coordinator.async_add_listener(add_discovered_native_entities)
     if hasattr(entry, "async_on_unload"):
         entry.async_on_unload(unsubscribe)
+
+
+class BatteryGroupSystemSensor(CoordinatorEntity, SensorEntity):
+    """A read-only aggregate belonging to one configured battery group."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, entry, coordinator, group_id, group_name, description):
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._group_id = group_id
+        self._attr_unique_id = f"{DOMAIN}_{entry.entry_id}_group_{group_id}_{description.key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.entry_id}_group_{group_id}")},
+            name=f"{group_name} · BSFAI",
+            manufacturer=INTEGRATION_MANUFACTURER,
+            model=virtual_device_model(coordinator.hass.config.language),
+            sw_version=INTEGRATION_VERSION,
+            via_device_id=_device_id_for_identifiers(
+                coordinator.hass, {(DOMAIN, entry.entry_id)}, entry.entry_id
+            ),
+        )
+
+    @property
+    def native_value(self):
+        details = (self.coordinator.data or {}).get("details") or {}
+        group = (details.get("group_system_metrics") or {}).get(self._group_id) or {}
+        return group.get(self.entity_description.key)
+
+    @property
+    def extra_state_attributes(self):
+        details = (self.coordinator.data or {}).get("details") or {}
+        group = (details.get("group_system_metrics") or {}).get(self._group_id) or {}
+        return {
+            "member_count": group.get("member_count"),
+            "missing_member_count": group.get("missing_member_count"),
+        }
 
 
 class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
