@@ -277,8 +277,11 @@ from .phase_export_limit import (
     PhaseExportPlausibility,
     PhaseExportReadingGuard,
     PhaseExportUrgentTrigger,
+    active_phase_export_limits,
     device_phases,
     evaluate_phase_export_limit,
+    phase_assignment_status,
+    phase_assignment_unknown,
     power_to_watts,
     resolve_phase_pv_power,
     select_phase_limits_for_device,
@@ -1601,6 +1604,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     ),
                     self._group_delivery_caps.get(device_id, float("inf"))
                     if direction == "discharge" else float("inf"),
+                    0.0
+                    if target_w < 0
+                    and device_circuits is grid_circuits_by_device
+                    and active_phase_export_limits(scope.get("phase_export_limits") or ())
+                    and phase_assignment_unknown(topology, device_id)
+                    else float("inf"),
                 ),
                 circuit_ids=tuple(device_circuits[device_id]),
                 block_reasons=(
@@ -1941,6 +1950,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._grid_last_refresh_monotonic: float | None = None
         self._phase_export_urgent_trigger = PhaseExportUrgentTrigger()
         self._phase_export_urgent_in_progress = False
+        self._control_cycle_lock = asyncio.Lock()
 
         self.runtime_mode: dict[str, Any] = {
             "ai_mode": AI_MODE_AUTOMATIC,
@@ -2321,7 +2331,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for a full cycle while the device keeps exporting.
         """
 
-        if self._phase_export_urgent_in_progress:
+        if self._phase_export_urgent_in_progress or getattr(self, "_control_cycle_running", False):
             return
         self._phase_export_urgent_in_progress = True
         try:
@@ -5265,7 +5275,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             scope.get("phase_export_limits") if isinstance(scope, Mapping) else None
         )
         if scope_limits:
-            return [dict(limit) for limit in scope_limits], True
+            return [dict(limit) for limit in active_phase_export_limits(scope_limits)], True
         entity_id = self._phase_export_limit_entity()
         if not entity_id:
             return [], False
@@ -5451,6 +5461,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             selected_device_id = self.entry.options.get(
                 CONF_NATIVE_ZENDURE_SELECTED_DEVICE
             ) or self.entry.data.get(CONF_NATIVE_ZENDURE_SELECTED_DEVICE)
+            if configs and phase_assignment_unknown(
+                self._phase_export_topology(), str(selected_device_id or "")
+            ):
+                status = phase_assignment_status(str(selected_device_id or ""))
+                self._last_phase_export_status = {**status, "phases": [status]}
+                return 0.0
             configs = list(
                 select_phase_limits_for_device(
                     configs,
@@ -5505,12 +5521,17 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         the cap is based on their combined last commanded output.
         """
 
-        limits = scope.get("phase_export_limits") or ()
+        limits = active_phase_export_limits(scope.get("phase_export_limits") or ())
         if not limits:
             return topology, []
         last_outputs = getattr(self, "_phase_export_group_outputs", {})
         caps: dict[str, float] = {}
         statuses: list[dict[str, Any]] = []
+        statuses.extend(
+            phase_assignment_status(device_id)
+            for device_id in members
+            if phase_assignment_unknown(topology, device_id)
+        )
         for limit in limits:
             phase = limit.get("phase")
             phase_members = [
@@ -5554,6 +5575,13 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._phase_export_group_outputs = {}
             return command
         configs, _ = self._phase_export_limit_configs()
+        if configs and phase_assignment_unknown(
+            self._phase_export_topology(), str(selected_id or "")
+        ):
+            status = phase_assignment_status(str(selected_id or ""))
+            self._last_phase_export_status = {**status, "phases": [status]}
+            self._phase_export_group_outputs = {str(selected_id): 0.0}
+            return replace(command, output_limit_w=0.0)
         configs = select_phase_limits_for_device(
             configs,
             device_phases(self._phase_export_topology(), str(selected_id or "")),
@@ -8069,11 +8097,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         # An urgent phase export refresh must not start a second control
         # cycle while this one is still writing device commands.
-        self._control_cycle_running = True
-        try:
-            return await self._async_run_control_cycle()
-        finally:
-            self._control_cycle_running = False
+        async with self._control_cycle_lock:
+            self._control_cycle_running = True
+            try:
+                return await self._async_run_control_cycle()
+            finally:
+                self._control_cycle_running = False
 
     async def _async_run_control_cycle(self) -> dict[str, Any]:
         # Include periodic cycles in the same throttle so grid events cannot

@@ -504,8 +504,8 @@ def normalize_phase_export_limits(value: Any) -> list[dict[str, Any]]:
         if not entity_id:
             raise ValueError("phase_export_limit_sensor_required")
 
-        def _number(key: str, default: float) -> float:
-            raw_value = raw.get(key)
+        def _number(key: str, default: float, record: Mapping[str, Any] = raw) -> float:
+            raw_value = record.get(key)
             if raw_value in (None, ""):
                 return default
             number = _finite(raw_value)
@@ -573,6 +573,50 @@ def device_phases(
         if phase in LIMITED_PHASES:
             phases.add(phase)
     return phases
+
+
+def phase_assignment_unknown(
+    topology: Mapping[str, Any] | None, device_id: str
+) -> bool:
+    """Return true if any grid connection cannot be assigned to a phase."""
+    if not isinstance(topology, Mapping):
+        return True
+    circuits = topology.get("circuits") or {}
+    if not isinstance(circuits, Mapping):
+        return True
+    connections = [
+        connection
+        for connection in topology.get("connections", ()) or ()
+        if isinstance(connection, Mapping)
+        and connection.get("device_id") == device_id
+        and connection.get("kind") == "grid"
+    ]
+    for connection in connections:
+        circuit = circuits.get(connection.get("circuit_id"))
+        if (
+            not isinstance(circuit, Mapping)
+            or str(circuit.get("phase") or "").lower() not in LIMITED_PHASES
+        ):
+            return True
+    return not connections
+
+
+def active_phase_export_limits(limits: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Return only limits that are enabled by a positive watt value."""
+    return [limit for limit in limits if (_finite(limit.get("limit_w")) or 0.0) > 0.0]
+
+
+def phase_assignment_status(device_id: str) -> dict[str, Any]:
+    """Describe a conservative discharge stop for an unassigned device."""
+    return {
+        **build_phase_export_status(
+            entity_id=None, phase_power_w=None, limit_w=None, buffer_w=None,
+            fallback_output_w=None, cap_w=0.0, requested_max_output_w=None,
+        ),
+        "state": PHASE_EXPORT_STATE_FALLBACK,
+        "reason": "phase_assignment_unknown",
+        "device_ids": [device_id],
+    }
 
 
 def topology_with_phase_export_caps(

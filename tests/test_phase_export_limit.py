@@ -15,12 +15,15 @@ from custom_components.battery_smartflow_ai.phase_export_limit import (  # noqa:
     PhaseExportPlausibility,
     PhaseExportReadingGuard,
     PhaseExportUrgentTrigger,
+    active_phase_export_limits,
     allowed_phase_export_w,
     build_phase_export_status,
     compute_phase_export_cap_w,
     device_phases,
     evaluate_phase_export_limit,
     normalize_phase_export_limits,
+    phase_assignment_status,
+    phase_assignment_unknown,
     phase_export_exceeds_limit,
     phase_export_limit_input_error,
     phase_reading_is_stale,
@@ -305,6 +308,25 @@ class ScopeConfigTest(unittest.TestCase):
 
 
 class PhaseSelectionTest(unittest.TestCase):
+    def test_disabled_limits_do_not_require_phase_assignment(self):
+        limits = [{"phase": "l1", "limit_w": 0}, {"phase": "l2", "limit_w": 800}]
+        self.assertEqual(active_phase_export_limits(limits), [limits[1]])
+        self.assertEqual(active_phase_export_limits(limits[:1]), [])
+
+    def test_unknown_grid_connection_is_blocked_even_with_another_known_phase(self):
+        topology = _topology()
+        self.assertFalse(phase_assignment_unknown(topology, "a"))
+        self.assertTrue(phase_assignment_unknown(topology, "missing"))
+        self.assertTrue(phase_assignment_unknown(None, "a"))
+        topology["connections"].append(
+            {"device_id": "a", "kind": "grid", "circuit_id": "missing"}
+        )
+        self.assertTrue(phase_assignment_unknown(topology, "a"))
+        status = phase_assignment_status("a")
+        self.assertEqual(status["state"], "fallback")
+        self.assertEqual(status["cap_w"], 0.0)
+        self.assertEqual(status["reason"], "phase_assignment_unknown")
+
     def test_device_phase_from_topology(self):
         self.assertEqual(device_phases(_topology(), "a"), {"l2"})
         self.assertEqual(device_phases(_topology(), "x"), set())

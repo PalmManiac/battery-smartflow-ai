@@ -609,6 +609,14 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const locale = this._hass && this._hass.locale ? this._hass.locale.language : "";
     const german = String(locale || "").toLowerCase().startsWith("de");
     const language = String(locale || "").toLowerCase().split(/[-_]/)[0];
+    if (key === "phase_assignment_unknown") {
+      return {
+        de: "Phase nicht zugeordnet. Entladung für dieses System gesperrt.",
+        en: "Phase not assigned. Discharge is blocked for this system.",
+        fr: "Phase non attribuée. Décharge bloquée pour ce système.",
+        nl: "Fase niet toegewezen. Ontladen voor dit systeem geblokkeerd.",
+      }[language] || "Phase not assigned. Discharge is blocked for this system.";
+    }
     const portalTranslation = this._portalTranslations?.[key];
     if (typeof portalTranslation === "string") return portalTranslation;
     if (key === "options_loading") {
@@ -1376,6 +1384,8 @@ class BatterySmartFlowDashboard extends HTMLElement {
         const phases = (scope.grid_phase_entities || []).map((entityId) => `${this._escape(this._hass?.states?.[entityId]?.attributes?.friendly_name || entityId)}: ${this._escape(this._value(this._hass?.states?.[entityId]))}`).join(" · ");
         const pvSources = (scope.pv_sources || []).map((source) => `${this._escape(source.name)} · ${this._escape(this._selectorText(source.mode))} · ${Number(source.power_entities.length)} ${this._t("scope_power_sensors")} · ${Number(source.forecast_count)} ${this._t("scope_forecasts")}`).join("<br>");
         const phaseLimitStatus = this._hass?.states?.[entry.phase_export_limit_entity]?.attributes?.phases || [];
+        const phaseAssignmentWarning = phaseLimitStatus.some((item) => item.reason === "phase_assignment_unknown")
+          ? `<p class="muted">${this._escape(this._t("phase_assignment_unknown"))}</p>` : "";
         const phaseLimits = (scope.phase_export_limits || []).map((limit) => {
           const sensor = this._hass?.states?.[limit.power_entity];
           const live = phaseLimitStatus.find((item) => item.phase === limit.phase && item.entity_id === limit.power_entity);
@@ -1383,7 +1393,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
           const state = live?.state || (sensorValid ? "ok" : "fallback");
           const cap = live && live.cap_w !== null && live.cap_w !== undefined && state !== "ok" ? ` · ${this._escape(this._t("phase_limit_cap"))}: ${Number(live.cap_w).toFixed(0)} W` : "";
           return `${this._escape(String(limit.phase).toUpperCase())}: ${this._escape(this._t("phase_limit_limit"))} ${Number(limit.limit_w).toFixed(0)} W (${this._escape(this._t("phase_limit_buffer"))} ${Number(limit.buffer_w).toFixed(0)} W) · ${this._escape(this._t("phase_limit_measured"))}: ${this._escape(this._value(sensor))} · <strong>${this._escape(this._t(`phase_limit_state_${state}`))}</strong>${cap}`;
-        }).join("<br>");
+        }).join("<br>") + phaseAssignmentWarning;
         return `<article class="group-summary-card" style="padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:10px"><div class="system-head"><strong>${this._escape(scope.name)}</strong><span>${this._escape(this._t("scope_groups"))}: ${this._escape(groupNames)}</span></div><div class="device-meta">${this._escape(this._t("grid_mode"))}: ${this._escape(this._selectorText(scope.grid_mode))} · ${this._escape(this._t("scope_grid_sensors"))}: ${this._escape(grid)}</div>${phases ? `<div class="device-meta">${this._escape(this._t("scope_phase_sensors"))}: ${phases}</div>` : ""}${phaseLimits ? `<div class="device-meta">${this._escape(this._t("scope_phase_limits"))}:<br>${phaseLimits}</div>` : ""}<div class="device-meta">${pvSources || this._escape(this._t("scope_no_pv"))}</div>${this._pvScopeStatus(scope.pv_sources || [])}</article>`;
       }).join("");
       const scopeEmpty = scopes ? "" : `<p class="muted">${this._escape(this._t("scope_none"))}</p>`;
