@@ -36,9 +36,10 @@ class ConfigEntryUpgradeCompatibilityTests(unittest.TestCase):
             class FakeCoordinator:
                 instances = []
 
-                def __init__(self, hass, entry, *, debug_recorder=None):
+                def __init__(self, hass, entry, *, debug_recorder=None, debug_last_package=None):
                     self.hass = hass
                     self.entry = entry
+                    self.debug_last_package_path = debug_last_package
                     self.debug_recorder_for_reload = debug_recorder or SimpleNamespace(
                         is_active=False
                     )

@@ -31,6 +31,16 @@ class DebugRecorderTests(unittest.TestCase):
             raw_values={"sequence": offset_seconds},
         )
 
+    def test_completed_package_handoff_is_scoped_to_entry(self) -> None:
+        handoff = DebugRecorderHandoff()
+        handoff.retain_package("first", "/config/bsfai/debug/first.json")
+        handoff.retain_package("second", "/config/bsfai/debug/second.json")
+        self.assertEqual(handoff.get_package("first"), "/config/bsfai/debug/first.json")
+        self.assertIsNone(handoff.get_package("missing"))
+        handoff.discard_package("first")
+        self.assertIsNone(handoff.get_package("first"))
+        self.assertEqual(handoff.get_package("second"), "/config/bsfai/debug/second.json")
+
     def test_start_exposes_sparse_status_and_rejects_parallel_recording(self) -> None:
         status = self.recorder.start(
             duration_minutes=10,

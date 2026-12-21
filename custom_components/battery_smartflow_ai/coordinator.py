@@ -280,7 +280,6 @@ from .feedforward_shadow import evaluate_feedforward_shadow
 from .device_command import DeviceCommandBuilder
 from .phase_export_limit import (
     PHASE_EXPORT_STATE_LIMITING,
-    PHASE_EXPORT_SETTLE_S,
     PhaseExportCommandHistory,
     PhaseExportCommandTracker,
     PhaseExportPlausibility,
@@ -292,7 +291,7 @@ from .phase_export_limit import (
     phase_assignment_status,
     phase_assignment_unknown,
     power_to_watts,
-    repeated_phase_export_hold_w,
+    PhaseExportFeedbackHold,
     resolve_phase_pv_power,
     select_phase_limits_for_device,
     topology_with_phase_export_caps,
@@ -1832,6 +1831,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         *,
         clock: Clock | None = None,
         debug_recorder: DebugRecorder | None = None,
+        debug_last_package: str | None = None,
     ) -> None:
         self.hass = hass
         self.entry = entry
@@ -2021,7 +2021,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._training_last_result = "not_trained"
         self._training_last_evaluation: dict[str, Any] | None = None
         self._training_active_key: dict[str, Any] | None = None
-        self._debug_last_package: str | None = None
+        self._debug_last_package: str | None = debug_last_package
         self._debug_last_error: str | None = None
         self._debug_pending_package: Any | None = None
         self._debug_export_retry_after_monotonic = 0.0
@@ -11411,40 +11411,40 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
             )
 
-            # A phase cap may already have corrected this exact meter sample.
-            # Do not let the ordinary grid controller subtract the same export
-            # again before the meter or device has reflected that command.
+            # A fresh meter reading can still precede the device's response
+            # to the last phase reduction. Hold only ordinary export corrections
+            # while the phase cap, strategy and safety ceilings remain active.
             phase_status = getattr(self, "_last_phase_export_status", {}) or {}
-            feedback_signature = None
-            if (
-                grid_sensor_valid and group_max_output_w is None
+            feedback_hold = getattr(self, "_phase_export_feedback_guard", None)
+            if feedback_hold is None:
+                feedback_hold = self._phase_export_feedback_guard = PhaseExportFeedbackHold()
+            phase_key = (
+                str(phase_status["entity_id"])
+                if grid_sensor_valid and group_max_output_w is None
                 and phase_status.get("state") == "limiting"
-                and phase_status.get("phase_power_w") is not None
                 and phase_status.get("entity_id")
                 and mode_arbiter_result.allowed
                 and mode_arbiter_result.resolved_mode == "output"
-            ):
-                feedback_signature = (
-                    phase_status["entity_id"], round(float(grid_history_state.grid_now_w), 2),
-                    str(strategy_intent.intent),
-                )
-            previous_signature = getattr(self, "_phase_export_feedback_signature", None)
-            feedback_now = self._clock.monotonic()
-            if feedback_signature != previous_signature:
-                self._phase_export_feedback_since = feedback_now
-            self._phase_export_feedback_signature = feedback_signature
-            feedback_age = feedback_now - getattr(self, "_phase_export_feedback_since", feedback_now)
-            hold_w = repeated_phase_export_hold_w(
-                same_phase_reading=bool(phase_status.get("same_phase_reading")),
-                same_control_reading=(
-                    feedback_signature is not None and feedback_signature == previous_signature
-                    and 0 <= feedback_age <= PHASE_EXPORT_SETTLE_S
+                else None
+            )
+            hold_w = feedback_hold.hold(
+                phase_key=phase_key,
+                now_s=self._clock.monotonic(),
+                measured_w=(
+                    phase_cap_ac_output.value
+                    if phase_cap_ac_output is not None and phase_cap_ac_output.valid
+                    else None
                 ),
-                phase_cap_w=phase_status.get("cap_w"),
-                previous_output_w=self._persist.get("last_set_output_w", 0.0),
-                proposed_output_w=regulation_power_result.final_power_w,
-                maximum_output_w=regulation_max_output_w,
-                requested_output_w=strategy_intent.requested_power_w,
+                observed_at=(
+                    phase_cap_ac_output.observed_at
+                    if phase_cap_ac_output is not None and phase_cap_ac_output.valid
+                    else None
+                ),
+                cap_w=phase_status.get("cap_w"),
+                previous_w=self._persist.get("last_set_output_w", 0.0),
+                proposed_w=regulation_power_result.final_power_w,
+                maximum_w=regulation_max_output_w,
+                requested_w=strategy_intent.requested_power_w,
                 reason=regulation_power_result.reason,
             )
             if hold_w is not None:
@@ -11456,7 +11456,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     applied_step_w=round(
                         hold_w - float(self._persist.get("last_set_output_w", 0.0) or 0.0), 2
                     ),
-                    reason="phase_export_hold_repeated_reading",
+                    reason="phase_export_hold_device_feedback",
                     metadata={
                         **regulation_power_result.metadata,
                         "phase_export_feedback_hold": True,
@@ -11928,11 +11928,25 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 command_started_at = self._clock.utc_now() if timing_enabled else None
                 try:
                     previous_command_mode = self._persist.get("last_set_mode")
+                    previous_phase_output_w = self._persist.get("last_set_output_w")
                     execution_result = await self._execute_device_command(
                         regulation_device_command,
                         force_power=True,
                         strategy_intent=strategy_intent,
                     )
+                    if (
+                        execution_result.status is CommandExecutionStatus.APPLIED
+                        and execution_result.output_written
+                        and phase_key is not None
+                        and regulation_device_command.ac_mode == ZENDURE_MODE_OUTPUT
+                    ):
+                        feedback_hold.record(
+                            phase_key=phase_key, now_s=self._clock.monotonic(),
+                            sent_at=self._clock.utc_now(),
+                            previous_w=previous_phase_output_w,
+                            sent_w=regulation_device_command.output_limit_w,
+                            cap_w=phase_status.get("cap_w"),
+                        )
                     confirmed_change_at = confirmed_mode_change_timestamp(
                         previous_mode=previous_command_mode,
                         confirmed_mode=self._persist.get("last_set_mode"),
@@ -13504,6 +13518,14 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             details["phase_export_unheld_power_w"] = regulation_power_result.metadata.get(
                 "unheld_power_w"
+            )
+            details["phase_export_feedback_pending"] = feedback_hold.diagnostics(
+                self._clock.monotonic()
+            )
+            details["phase_export_feedback_measured_w"] = (
+                phase_cap_ac_output.value
+                if phase_cap_ac_output is not None and phase_cap_ac_output.valid
+                else None
             )
             details["phase_export_limit_status"] = str(
                 details["phase_export_limit"].get("state") or "disabled"

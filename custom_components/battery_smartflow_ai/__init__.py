@@ -328,8 +328,10 @@ async def _async_setup_entry_once(hass: HomeAssistant, entry: ConfigEntry) -> bo
     )
     handed_off_recorder = handoff.get(entry.entry_id)
     coordinator = ZendureSmartFlowCoordinator(
-        hass, entry, debug_recorder=handed_off_recorder
+        hass, entry, debug_recorder=handed_off_recorder,
+        debug_last_package=handoff.get_package(entry.entry_id),
     )
+    handoff.discard_package(entry.entry_id)
     if cv is None:
         coordinator.native_zendure = _DisabledNativeRuntime()
     else:
@@ -466,6 +468,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             handoff.retain_if_active(
                 entry.entry_id, coordinator.debug_recorder_for_reload
             )
+            handoff.retain_package(entry.entry_id, coordinator.debug_last_package_path)
             await coordinator.native_zendure.async_stop()
             shutdown = getattr(coordinator, "async_shutdown", None)
             if shutdown is not None:
