@@ -352,6 +352,39 @@ class NativeZendureRuntime:
                 minimums[system_id] = min(values)
         return minimums
 
+    def group_health_readings(self):
+        """Return complete pack inventories with independently fresh health values."""
+        from .hardware.zendure.pack_inventory import normalize_pack_count
+
+        expected = {
+            item.candidate.candidate_id: item.pack_count
+            for item in self._bootstrap.devices
+        } if self._bootstrap else {}
+        readings = {}
+        for system_id, state in self.fresh_device_state_map().items():
+            device = self._inventory.devices.get(system_id)
+            age = _native_state_maximum_age_seconds(device)
+            count = expected.get(system_id)
+            reported = state.diagnostics.get("packNum")
+            if reported is not None and reported.valid:
+                count = normalize_pack_count(reported.value) or count
+            packs = {pack.pack_id: pack for pack in state.packs}
+            if not packs or count is None or len(packs) != count:
+                continue
+            readings[system_id] = [
+                {
+                    key: measured.value if _fresh_measured_value(
+                        measured, maximum_age_seconds=age
+                    ) else None
+                    for key, measured in (
+                        ("temperature_c", pack.temperature_c),
+                        ("cell_min_v", pack.cell_min_v),
+                    )
+                }
+                for pack in packs.values()
+            ]
+        return readings
+
     @property
     def discovered_device_ids(self) -> tuple[str, ...]:
         """Return stable IDs for every discovered main system."""

@@ -278,7 +278,21 @@ async def async_setup_entry(
         if not (native and description.runtime_key == SETTING_BATTERY_PACKS)
     ]
 
-    add_entities(entities)
+    from .battery_groups import reconcile_group_config
+    from .const import CONF_BATTERY_GROUPS
+
+    try:
+        groups = reconcile_group_config(entry.options.get(CONF_BATTERY_GROUPS))["groups"]
+    except (TypeError, ValueError):
+        groups = {}
+    group_entities = [
+        BatteryGroupSocNumber(entry, coordinator, group_id, group["name"], description)
+        for group_id, group in groups.items()
+        for description in NUMBERS
+        if description.runtime_key in (SETTING_SOC_MIN, SETTING_SOC_MAX)
+    ]
+
+    add_entities([*entities, *group_entities])
 
     for ent in entities:
         key = ent.entity_description.runtime_key
@@ -288,6 +302,60 @@ async def async_setup_entry(
                 key,
                 _default_for_key(key, coordinator.price_currency),
             )
+
+
+class BatteryGroupSocNumber(NumberEntity):
+    """A persistent operational SoC limit for one virtual battery group."""
+
+    _attr_has_entity_name = True
+    _attr_native_min_value = 0
+    _attr_native_max_value = 100
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = "%"
+    _attr_mode = "box"
+
+    def __init__(self, entry, coordinator, group_id, group_name, description):
+        self._entry = entry
+        self.coordinator = coordinator
+        self._group_id = group_id
+        self.entity_description = description
+        self._attr_unique_id = f"{DOMAIN}_{entry.entry_id}_group_{group_id}_{description.key}"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, f"{entry.entry_id}_group_{group_id}")},
+            "name": f"{group_name} · BSFAI",
+            "manufacturer": INTEGRATION_MANUFACTURER,
+        }
+
+    @property
+    def native_value(self):
+        low, high = self.coordinator.group_soc_bounds(self._group_id)
+        return low if self.entity_description.runtime_key == SETTING_SOC_MIN else high
+
+    async def async_set_native_value(self, value):
+        from homeassistant.exceptions import HomeAssistantError
+
+        from .group_health import CONF_GROUP_SOC_LIMITS, valid_soc_limits
+
+        low, high = self.coordinator.group_soc_bounds(self._group_id)
+        if self.entity_description.runtime_key == SETTING_SOC_MIN:
+            low = value
+        else:
+            high = value
+        pair = valid_soc_limits(low, high)
+        if pair is None:
+            raise HomeAssistantError("Group SoC minimum must be below maximum")
+        stored = self._entry.options.get(CONF_GROUP_SOC_LIMITS, {})
+        limits = dict(stored) if isinstance(stored, dict) else {}
+        limits[self._group_id] = {"min": pair[0], "max": pair[1]}
+        self.hass.config_entries.async_update_entry(
+            self._entry, options={**self._entry.options, CONF_GROUP_SOC_LIMITS: limits}
+        )
+        self.async_write_ha_state()
+
+    async def async_added_to_hass(self):
+        self.async_on_remove(
+            self.coordinator.async_add_listener(self.async_write_ha_state)
+        )
 
 
 class ZendureSmartFlowNumber(NumberEntity):
