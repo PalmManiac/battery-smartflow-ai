@@ -266,6 +266,8 @@ class ZendureNormalizerTests(unittest.IsolatedAsyncioTestCase):
         }))
         unknown_pack = next(pack for pack in unknown.state.packs if pack.pack_id == "pack-b")
         self.assertEqual(unknown_pack.discharge_power_w.validity, ValueValidity.INVALID)
+        self.assertEqual(unknown_pack.reported_power_w.value, 100)
+        self.assertEqual(unknown_pack.reported_power_w.observed_at, later + timedelta(seconds=1))
 
     async def test_hyper_split_pack_power_uses_only_recent_matching_current(self):
         normalizer = ZendureCloudNormalizer(await make_bootstrap("Hyper2000"))
@@ -299,6 +301,34 @@ class ZendureNormalizerTests(unittest.IsolatedAsyncioTestCase):
                 normalizer.pack_power_diagnostics("cloud_mqtt:device-1")["packs"]["pack-b"]["reason"],
                 "direction_unavailable",
             )
+
+    async def test_sparse_hyper_power_can_be_displayed_without_changing_normalized_direction(self):
+        from custom_components.battery_smartflow_ai.native_pack_display import (
+            infer_pack_display_direction,
+        )
+
+        normalizer = ZendureCloudNormalizer(await make_bootstrap("Hyper2000"))
+        result = normalizer.apply(report(self.at, {
+            "properties": {"packNum": 2, "outputPackPower": 84, "packInputPower": 0},
+            "packData": [
+                {"sn": "pack-a", "state": 1, "power": 39},
+                {"sn": "pack-b", "power": 39},
+            ],
+        }))
+        state = result.state
+        pack = next(p for p in state.packs if p.pack_id == "pack-b")
+        self.assertEqual(pack.charge_power_w.validity, ValueValidity.INVALID)
+        estimate = infer_pack_display_direction(
+            model="Hyper2000", online=True, now=self.at,
+            system={"charge_power_w": state.charge_power_w,
+                    "discharge_power_w": state.discharge_power_w},
+            pack={"reported_power_w": pack.reported_power_w,
+                  "charge_power_w": pack.charge_power_w,
+                  "discharge_power_w": pack.discharge_power_w,
+                  "state_code": pack.state_code, "current_a": pack.current_a},
+        )
+        self.assertEqual((estimate.charge_w, estimate.discharge_w), (39, 0))
+        self.assertEqual(pack.charge_power_w.validity, ValueValidity.INVALID)
 
     async def test_pack_power_diagnostics_do_not_copy_arbitrary_raw_fields(self):
         normalizer = ZendureCloudNormalizer(self.bootstrap)

@@ -263,6 +263,7 @@ def build_native_device_overview(
                             "soc_pct": observed.soc_pct,
                             "charge_power_w": observed.charge_power_w,
                             "discharge_power_w": observed.discharge_power_w,
+                            "reported_power_w": _measurement(observed, "reported_power_w"),
                             "voltage_v": observed.voltage_v,
                             "current_a": observed.current_a,
                             "cell_min_v": observed.cell_min_v,

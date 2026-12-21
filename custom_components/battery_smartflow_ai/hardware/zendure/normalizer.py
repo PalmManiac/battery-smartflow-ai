@@ -814,6 +814,12 @@ class ZendureCloudNormalizer:
         allow_recent_current: bool = False,
     ) -> None:
         power = raw_pack.get("power")
+        if "power" in raw_pack:
+            accumulator.values["reported_power_w"] = _Observed(
+                float(power) if _is_number(power) and power >= 0 else None,
+                ValueValidity.VALID if _is_number(power) and power >= 0 else ValueValidity.INVALID,
+                observed_at,
+            )
         state = raw_pack.get("state")
         direction_source = "state" if state is not None else None
         current_observed_at = None
@@ -927,6 +933,10 @@ class ZendureCloudNormalizer:
             soc_pct=value("soc_pct"),
             charge_power_w=value("charge_power_w"),
             discharge_power_w=value("discharge_power_w"),
+            reported_power_w=self._value(
+                accumulator.values, "reported_power_w",
+                supported | {"reported_power_w"}, online, now, system_id,
+            ),
             voltage_v=value("voltage_v"),
             current_a=value("current_a"),
             cell_min_v=value("cell_min_v"),
