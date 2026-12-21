@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
 import math
@@ -43,6 +43,7 @@ class ForecastSummary:
     peak_tomorrow_w: float = 0.0
 
     pv_outlook: str = PV_OUTLOOK_UNKNOWN
+    source_diagnostics: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def _to_float(v: Any, default: float | None = None) -> float | None:
@@ -542,7 +543,7 @@ def _energy_forecast_intervals(
         for raw_timestamp, raw_wh in values.items():
             timestamp = _normalize_dt(raw_timestamp)
             wh = _to_float(raw_wh, None)
-            if timestamp is None or wh is None or wh < 0:
+            if timestamp is None or wh is None or not math.isfinite(wh) or wh < 0:
                 continue
             bucket = timestamp.replace(minute=0, second=0, microsecond=0)
             merged[bucket] = merged.get(bucket, 0.0) + wh
@@ -700,39 +701,88 @@ async def async_build_forecast_summary(
         async_get_energy_platforms,
     )
 
+    diagnostics: dict[str, dict[str, Any]] = {}
+    now_local = (clock or SystemClock()).local_now()
     try:
         platforms = await async_get_energy_platforms(hass)
         forecasts = []
         source_names = []
-        for entry_id in config_entry_ids:
+        for entry_id in dict.fromkeys(config_entry_ids):
             entry = hass.config_entries.async_get_entry(entry_id)
-            if entry is None or entry.domain not in platforms:
+            source: dict[str, Any] = {"status": "missing_entry", "hour_count": 0}
+            diagnostics[entry_id] = source
+            if entry is None:
+                continue
+            source_names.append(entry.title)
+            if entry.domain not in platforms:
+                source["status"] = "unsupported_provider"
                 continue
             try:
                 forecast = await platforms[entry.domain](hass, entry_id)
             except Exception as error:
-                _LOGGER.warning(
-                    "Unable to read solar forecast %s: %s", entry.title, error
-                )
-                source_names.append(entry.title)
+                _LOGGER.warning("Unable to read solar forecast %s: %s", entry.title, error)
+                source["status"] = "provider_error"
                 continue
-            if forecast is not None:
-                forecasts.append(forecast)
-                if forecast_by_entry is not None:
-                    forecast_by_entry[entry_id] = forecast
-            source_names.append(entry.title)
-        return build_energy_forecast_summary(
+            if forecast is None:
+                source["status"] = "no_data"
+                continue
+            intervals = _energy_forecast_intervals([forecast])
+            source["hour_count"] = len(intervals)
+            if not intervals:
+                source["status"] = "invalid_or_empty"
+                continue
+            horizon_end = (now_local + timedelta(days=2)).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+            if not any(
+                start < horizon_end and start + timedelta(hours=duration) > now_local
+                for start, duration, _ in intervals
+            ):
+                source["status"] = "expired"
+                continue
+            source["status"] = "available"
+            source["first_hour"] = intervals[0][0].isoformat()
+            source["last_hour"] = intervals[-1][0].isoformat()
+            source["gross_remaining_today_kwh"] = round(
+                _energy_window_kwh(
+                    intervals, now_local,
+                    (now_local + timedelta(days=1)).replace(
+                        hour=0, minute=0, second=0, microsecond=0
+                    ), 0.0,
+                ), 3,
+            )
+            source["gross_tomorrow_kwh"] = round(
+                _energy_window_kwh(
+                    intervals,
+                    (now_local + timedelta(days=1)).replace(
+                        hour=0, minute=0, second=0, microsecond=0
+                    ), horizon_end, 0.0,
+                ), 3,
+            )
+            forecasts.append(forecast)
+            if forecast_by_entry is not None:
+                forecast_by_entry[entry_id] = forecast
+
+        summary = build_energy_forecast_summary(
             forecasts,
-            now_local=(clock or SystemClock()).local_now(),
+            now_local=now_local,
             installed_pv_wp=installed_pv_wp,
             forecast_base_load_w=forecast_base_load_w,
             source_name=", ".join(source_names) or "Home Assistant Energy",
         )
+        summary.source_diagnostics = diagnostics
+        # A partial sum can be useful for diagnosis, but is unsafe as a complete
+        # forecast for automatic planning. Preserve its values for inspection.
+        if any(source["status"] != "available" for source in diagnostics.values()):
+            summary.status = FORECAST_STATUS_UNAVAILABLE
+            summary.pv_outlook = PV_OUTLOOK_UNKNOWN
+        return summary
     except Exception as error:
         _LOGGER.warning("Unable to read Home Assistant solar forecast: %s", error)
         return ForecastSummary(
             status=FORECAST_STATUS_UNAVAILABLE,
             source_name="Home Assistant Energy",
+            source_diagnostics=diagnostics,
             pv_outlook=PV_OUTLOOK_UNKNOWN,
         )
 
@@ -764,6 +814,12 @@ def device_forecast_energy_until(
         intervals = _energy_forecast_intervals(
             [forecast_by_entry[entry_id] for entry_id in entry_ids]
         )
+        if not any(
+            start < deadline and start + timedelta(hours=duration) > now_local
+            for start, duration, _ in intervals
+        ):
+            result[device_id] = None
+            continue
         energy = _energy_window_kwh(
             intervals, now_local, deadline, per_source_load_w
         )
