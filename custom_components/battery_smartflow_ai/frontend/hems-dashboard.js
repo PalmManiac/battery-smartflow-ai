@@ -462,13 +462,17 @@ class BatterySmartFlowDashboard extends HTMLElement {
     }).join("");
     return `<nav class="portal-navigation" aria-label="${this._escape(this._t("dashboard_views"))}">
       <div class="portal-nav-bar">
+      <button type="button" class="portal-brand" data-view="overview" aria-label="Battery SmartFlow AI">
+        <img src="/battery_smartflow_ai/brand/dark_icon.png" alt="" width="32" height="32">
+        <span>Battery SmartFlow AI</span>
+      </button>
       <button type="button" class="portal-nav-toggle" data-portal-nav-toggle aria-expanded="${this._portalNavOpen}" aria-controls="portal-nav-items">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <span>${this._escape(this._t("dashboard_views"))}</span>
       </button>
+      <div id="portal-nav-items" class="portal-nav-items" ${this._portalNavOpen ? "" : "hidden"}>${items}</div>
       <time class="portal-clock" data-portal-clock aria-label="${this._escape(this._t("portal_clock"))}">${this._escape(this._portalClockText())}</time>
       </div>
-      <div id="portal-nav-items" class="portal-nav-items" ${this._portalNavOpen ? "" : "hidden"}>${items}</div>
     </nav>`;
   }
 
@@ -3735,24 +3739,39 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .autarky-gauge-fill{transition:stroke-dasharray .7s ease-in-out}
         .gauge-unavailable .autarky-gauge-fill{transition:none}
         @media(prefers-reduced-motion:reduce){.autarky-gauge-fill{transition:none}}
-        .portal-navigation{display:block;margin:0 0 22px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#1d2428;box-shadow:0 3px 12px #0003}
-        .portal-nav-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
-        .portal-nav-toggle,.portal-nav-expand,.portal-nav-children button{font:inherit;color:#e7e9eb;cursor:pointer;border:1px solid #414a50;background:#252d32;border-radius:8px}
-        .portal-nav-toggle{display:inline-flex;align-items:center;gap:9px;padding:8px 12px;min-height:40px}
-        .portal-nav-toggle svg{color:#40c5df;flex:none}
-        .portal-clock{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;color:#e7e9eb;padding:7px 10px;border:1px solid #35444b;border-radius:8px;background:#202b30}
-        .portal-nav-items{display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+        .portal-navigation{display:block;margin:0 0 16px;padding:0 0 4px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}
+        .portal-nav-bar{display:flex;align-items:center;gap:14px;min-height:38px}
+        .portal-brand{display:inline-flex;align-items:center;gap:8px;flex:none;padding:0 10px 0 0;border:0;border-inline-end:1px solid var(--line);background:transparent;color:#e7e9eb;font:inherit;font-size:15px;font-weight:650;cursor:pointer;white-space:nowrap}
+        .portal-brand img{display:block;width:32px;height:32px;border-radius:5px;object-fit:contain}
+        .portal-nav-toggle,.portal-nav-expand,.portal-nav-children button,.portal-nav-heading .tab{font:inherit;color:#c4c8cc;cursor:pointer;border:0;background:transparent;border-radius:4px}
+        .portal-nav-toggle{display:none;align-items:center;gap:6px;padding:3px 6px;min-height:28px;flex:none;font-size:13px}
+        .portal-nav-toggle svg{width:18px;height:18px;flex:none}
+        .portal-clock{font-variant-numeric:tabular-nums;font-weight:500;font-size:13px;white-space:nowrap;color:var(--muted);margin-inline-start:auto;padding:3px 2px}
+        .portal-nav-items{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin:0;padding:0}
+        @media(min-width:701px){.portal-navigation .portal-nav-items[hidden]{display:flex!important}}
         .portal-navigation [hidden]{display:none!important}
-        .portal-nav-item{min-width:0}
-        .portal-nav-heading{display:flex;align-items:stretch;gap:3px}
-        .portal-nav-heading .tab{font:inherit;min-height:40px}
-        .portal-nav-expand{padding:0 10px;min-height:40px}
-        .portal-nav-expand[aria-expanded="true"]{border-color:#28a7c2;color:#65d5e9}
-        .portal-nav-children{display:grid;gap:4px;padding:6px 0 0 10px}
-        .portal-nav-children button{text-align:start;padding:8px 10px;font-size:.92em;min-height:36px}
-        .portal-nav-children button[aria-current]{border-color:#28a7c2;color:#65d5e9;background:#18343d}
-        .portal-navigation button:focus-visible{outline:2px solid #40c5df;outline-offset:2px}
-        @media(max-width:700px){.portal-nav-items{display:grid;grid-template-columns:1fr}.portal-nav-heading .tab{flex:1;text-align:start}.portal-nav-children button{min-height:40px}}
+        .portal-nav-item{position:relative;min-width:0}
+        .portal-nav-heading{display:flex;align-items:center;gap:0}
+        .portal-nav-heading .tab{font-size:13px;min-height:28px;padding:3px 8px}
+        .portal-nav-heading .tab.active{color:#e5f8fc;background:transparent;box-shadow:inset 0 -2px 0 var(--cyan)}
+        .portal-nav-expand{padding:3px 5px;min-height:28px;font-size:12px}
+        .portal-navigation button:hover,.portal-nav-expand[aria-expanded="true"]{color:#e7e9eb;background:#292d31}
+        .portal-nav-children{position:absolute;top:100%;inset-inline-start:0;z-index:20;display:grid;gap:2px;min-width:190px;padding:5px;border:1px solid var(--line);border-radius:5px;background:#1b1e21;box-shadow:0 4px 12px #0005}
+        .portal-nav-item:last-child .portal-nav-children{inset-inline-start:auto;inset-inline-end:0}
+        .portal-nav-children button{text-align:start;padding:5px 8px;font-size:13px;min-height:26px;white-space:nowrap}
+        .portal-nav-children button[aria-current]{color:#65d5e9}
+        .portal-navigation button:focus-visible{outline:2px solid #40c5df;outline-offset:1px}
+        @media(max-width:700px){
+          .portal-nav-bar{flex-wrap:wrap;gap:6px;justify-content:space-between}
+          .portal-brand{border:0;padding:0}
+          .portal-nav-toggle{display:inline-flex;order:1}
+          .portal-clock{order:2}
+          .portal-nav-items{order:3;display:grid;grid-template-columns:1fr;width:100%;gap:2px}
+          .portal-nav-heading .tab{flex:1;text-align:start;min-height:36px}
+          .portal-nav-expand,.portal-nav-children button{min-height:36px}
+          .portal-nav-children{position:static;min-width:0;margin:0 0 3px 12px;box-shadow:none;border:0;background:transparent}
+          .portal-nav-children button{white-space:normal}
+        }
       </style>
       <main class="shell">
         ${this._portalNavigation()}
