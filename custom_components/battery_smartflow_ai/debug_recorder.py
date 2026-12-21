@@ -35,6 +35,18 @@ class DebugRecorderHandoff:
 
     def __init__(self) -> None:
         self._recorders: dict[str, DebugRecorder] = {}
+        self._packages: dict[str, str] = {}
+
+    def retain_package(self, entry_id: str, path: str | None) -> None:
+        """Keep the last completed package associated with its config entry."""
+        if path:
+            self._packages[entry_id] = path
+
+    def get_package(self, entry_id: str) -> str | None:
+        return self._packages.get(entry_id)
+
+    def discard_package(self, entry_id: str) -> None:
+        self._packages.pop(entry_id, None)
 
     def get(self, entry_id: str) -> DebugRecorder | None:
         """Return a recorder waiting to be reused by the reloaded entry."""

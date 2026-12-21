@@ -10,6 +10,7 @@ from support import bootstrap
 bootstrap()
 
 from custom_components.battery_smartflow_ai.phase_export_limit import (  # noqa: E402
+    PhaseExportFeedbackHold,
     PhaseExportCommandHistory,
     PhaseExportCommandTracker,
     PhaseExportPlausibility,
@@ -715,3 +716,48 @@ class RepeatedPhaseExportCorrectionTests(unittest.TestCase):
     def test_lower_current_ceiling_is_respected(self):
         self.assertEqual(self.hold(maximum_output_w=700), 700)
         self.assertEqual(self.hold(requested_output_w=700), 780)
+
+
+class PhaseExportFeedbackHoldTests(unittest.TestCase):
+    def setUp(self):
+        from datetime import UTC, datetime
+        self.sent_at = datetime(2026, 12, 21, 16, 36, 18, tzinfo=UTC)
+        self.guard = PhaseExportFeedbackHold()
+        self.guard.record(phase_key="l2", now_s=100, sent_at=self.sent_at,
+                          previous_w=2400, sent_w=1242, cap_w=1241.7)
+        self.values = dict(
+            phase_key="l2", now_s=101.4, measured_w=2398,
+            observed_at=self.sent_at, cap_w=1242, previous_w=1242,
+            proposed_w=558, maximum_w=1242, requested_w=2400,
+            reason="output_decrease_to_avoid_export",
+        )
+
+    def test_new_meter_reading_does_not_repeat_reduction(self):
+        self.assertEqual(self.guard.hold(**self.values), 1242)
+
+    def test_new_stricter_phase_cap_and_safety_ceiling_still_apply(self):
+        self.assertEqual(self.guard.hold(**{**self.values, "cap_w": 900}), 900)
+        self.assertEqual(self.guard.hold(**{**self.values, "maximum_w": 700}), 700)
+        self.assertIsNone(self.guard.hold(**{**self.values, "requested_w": 0}))
+
+    def test_feedback_must_be_fresh_and_close_to_target(self):
+        from datetime import timedelta
+        self.assertEqual(self.guard.hold(**{**self.values, "measured_w": 1242,
+                         "observed_at": self.sent_at - timedelta(seconds=1)}), 1242)
+        self.assertIsNone(self.guard.hold(**{**self.values, "measured_w": 1242,
+                          "observed_at": self.sent_at + timedelta(seconds=2)}))
+        self.assertIsNone(self.guard.hold(**self.values))
+
+    def test_timeout_and_mode_change_release_the_hold(self):
+        self.assertIsNone(self.guard.hold(**{**self.values, "now_s": 113}))
+        self.assertIsNone(self.guard.hold(**self.values))
+        self.guard.record(phase_key="l2", now_s=100, sent_at=self.sent_at,
+                          previous_w=2400, sent_w=1242, cap_w=1242)
+        self.assertIsNone(self.guard.hold(**{**self.values, "phase_key": None}))
+
+    def test_other_control_reasons_and_unrelated_writes_are_not_held(self):
+        self.assertIsNone(self.guard.hold(**{**self.values, "reason": "cell_voltage_protection"}))
+        guard = PhaseExportFeedbackHold()
+        guard.record(phase_key="l2", now_s=100, sent_at=self.sent_at,
+                     previous_w=2400, sent_w=800, cap_w=1242)
+        self.assertIsNone(guard.hold(**self.values))

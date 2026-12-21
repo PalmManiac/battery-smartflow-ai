@@ -827,3 +827,72 @@ def resolve_phase_pv_power(
             continue
         total += max(0.0, number)
     return total, valid
+
+
+class PhaseExportFeedbackHold:
+    """Avoid duplicate ordinary export reductions while a phase cap takes effect."""
+
+    def __init__(self, settle_s: float = PHASE_EXPORT_SETTLE_S) -> None:
+        self._settle_s = max(0.0, float(settle_s))
+        self._pending: tuple[str, float, float, Any] | None = None
+
+    def record(
+        self, *, phase_key: str, now_s: float, sent_at: Any,
+        previous_w: Any, sent_w: Any, cap_w: Any,
+    ) -> None:
+        previous, sent, cap = _finite(previous_w), _finite(sent_w), _finite(cap_w)
+        if (
+            not phase_key or previous is None or sent is None or cap is None
+            or sent < 0 or previous <= sent + PHASE_EXPORT_SETTLE_TOLERANCE_W
+            or abs(sent - cap) > PHASE_EXPORT_SETTLE_TOLERANCE_W
+        ):
+            return
+        self._pending = (phase_key, float(now_s), sent, sent_at)
+
+    def diagnostics(self, now_s: float) -> dict[str, Any]:
+        if self._pending is None:
+            return {}
+        key, started, target, sent_at = self._pending
+        return {
+            "phase_key": key,
+            "target_w": target,
+            "age_seconds": round(max(0.0, now_s - started), 3),
+            "sent_at": sent_at.isoformat() if hasattr(sent_at, "isoformat") else None,
+        }
+
+    def hold(
+        self, *, phase_key: str | None, now_s: float, measured_w: Any,
+        observed_at: Any, cap_w: Any, previous_w: Any, proposed_w: Any,
+        maximum_w: Any, requested_w: Any, reason: str,
+    ) -> float | None:
+        if self._pending is None:
+            return None
+        key, started, target, sent_at = self._pending
+        age = now_s - started
+        measured = _finite(measured_w)
+        try:
+            reached = (
+                measured is not None and observed_at is not None and sent_at is not None
+                and observed_at >= sent_at
+                and abs(measured - target) <= 80.0
+            )
+        except TypeError:
+            reached = False
+        previous, proposed = _finite(previous_w), _finite(proposed_w)
+        cap, maximum, requested = _finite(cap_w), _finite(maximum_w), _finite(requested_w)
+        if (
+            phase_key != key or age < 0 or age > self._settle_s or reached
+            or previous is None or abs(previous - target) > PHASE_EXPORT_SETTLE_TOLERANCE_W
+        ):
+            self._pending = None
+            return None
+        if (
+            proposed is None or cap is None or maximum is None or requested is None
+            or requested <= 0
+            or not reason.startswith(("output_decrease_to_avoid_export",
+                                      "output_fast_decrease_to_avoid_export"))
+        ):
+            return None
+        # The current phase cap and all lower safety/strategy limits still apply.
+        held = min(target, max(0.0, cap), max(0.0, maximum), requested)
+        return held if held > proposed else None
