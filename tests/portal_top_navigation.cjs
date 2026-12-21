@@ -62,3 +62,8 @@ for (const language of ["de", "en", "fr", "nl"]) {
     assert.ok(translations[key], `${language}: ${key}`);
   }
 }
+
+/* The menu bar shares the page background and uses a separator. */
+assert.match(source, /\.portal-navigation\{[^}]*border-bottom:1px solid var\(--line\)[^}]*background:transparent/);
+assert.match(source, /\.portal-nav-bar\{display:flex;align-items:center/);
+assert.match(source, /\.portal-nav-heading \.tab\.active\{[^}]*box-shadow:inset 0 -2px/);
