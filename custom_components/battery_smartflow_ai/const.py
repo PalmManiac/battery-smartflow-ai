@@ -39,7 +39,7 @@ def virtual_device_model(language: str | None) -> str:
 
 INTEGRATION_MANUFACTURER = "PalmManiac"
 INTEGRATION_MODEL = "Home Assistant Integration"
-INTEGRATION_VERSION = "6.2.0-dev10"
+INTEGRATION_VERSION = "6.2.0-dev11"
 
 # V5 native Zendure discovery is observation-only in the first development
 # build. The App Token is account discovery material and must never be copied
@@ -668,6 +668,7 @@ TECHNICAL_REASON_ENUMS = [
     "output_inside_deadband",
     "output_increase_to_reduce_import",
     "output_fast_increase_to_reduce_import",
+    "phase_export_hold_repeated_reading",
     "output_decrease_to_avoid_export",
     "output_fast_decrease_to_avoid_export",
     "output_inside_deadband_near_zero_persistent_import_trim",

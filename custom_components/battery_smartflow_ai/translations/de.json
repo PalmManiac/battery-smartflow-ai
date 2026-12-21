@@ -1352,6 +1352,7 @@
           "output_inside_deadband": "Ausgang innerhalb der Totzone",
           "output_increase_to_reduce_import": "Ausgang erhöhen, um Netzbezug zu senken",
           "output_fast_increase_to_reduce_import": "Ausgang schnell erhöhen, um Netzbezug zu senken",
+          "phase_export_hold_repeated_reading": "Ausgang während der Beruhigung des Phasenmesswerts gehalten",
           "output_decrease_to_avoid_export": "Ausgang senken, um Einspeisung zu vermeiden",
           "output_fast_decrease_to_avoid_export": "Ausgang schnell senken, um Einspeisung zu vermeiden",
           "output_inside_deadband_near_zero_persistent_import_trim": "Ausgang in Totzone mit Nullpunkt-Nachregelung",

@@ -2,6 +2,7 @@
 
 import ast
 import asyncio
+import time
 import unittest
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -64,6 +65,7 @@ class PhaseCoordinatorTests(unittest.IsolatedAsyncioTestCase):
     async def test_control_cycles_do_not_overlap_even_after_failure(self):
         coordinator = coordinator_methods()()
         coordinator._control_cycle_lock = asyncio.Lock()
+        coordinator._clock = SimpleNamespace(monotonic=time.monotonic)
         active = 0
         peak = 0
         calls = 0

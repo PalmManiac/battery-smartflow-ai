@@ -28,6 +28,7 @@ from custom_components.battery_smartflow_ai.phase_export_limit import (  # noqa:
     phase_export_limit_input_error,
     phase_reading_is_stale,
     power_to_watts,
+    repeated_phase_export_hold_w,
     resolve_phase_pv_power,
     select_phase_limits_for_device,
     topology_with_phase_export_caps,
@@ -680,3 +681,37 @@ class PhaseSensorInputTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepeatedPhaseExportCorrectionTests(unittest.TestCase):
+    def hold(self, **overrides):
+        values = {
+            "same_phase_reading": True, "same_control_reading": True,
+            "phase_cap_w": 1021.5, "previous_output_w": 1022,
+            "proposed_output_w": 222, "maximum_output_w": 1021.5,
+            "requested_output_w": 1035.8,
+            "reason": "output_decrease_to_avoid_export_discharge_keepalive",
+        }
+        values.update(overrides)
+        return repeated_phase_export_hold_w(**values)
+
+    def test_field_report_repeated_correction_is_held(self):
+        self.assertEqual(self.hold(), 1021.5)
+
+    def test_new_phase_or_grid_reading_allows_further_reduction(self):
+        self.assertIsNone(self.hold(same_phase_reading=False))
+        self.assertIsNone(self.hold(same_control_reading=False))
+
+    def test_other_limits_and_modes_remain_authoritative(self):
+        self.assertIsNone(self.hold(reason="blocked_by_arbiter_cell_voltage"))
+        self.assertIsNone(self.hold(reason="output_increase_to_reduce_import"))
+        self.assertIsNone(self.hold(phase_cap_w=800))
+        self.assertIsNone(self.hold(maximum_output_w=0))
+        self.assertIsNone(self.hold(requested_output_w=100))
+        self.assertIsNone(self.hold(previous_output_w=2400))
+        self.assertIsNone(self.hold(phase_cap_w=None))
+        self.assertIsNone(self.hold(proposed_output_w=float("nan")))
+
+    def test_lower_current_ceiling_is_respected(self):
+        self.assertEqual(self.hold(maximum_output_w=700), 700)
+        self.assertEqual(self.hold(requested_output_w=700), 780)

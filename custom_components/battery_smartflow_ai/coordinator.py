@@ -280,6 +280,7 @@ from .feedforward_shadow import evaluate_feedforward_shadow
 from .device_command import DeviceCommandBuilder
 from .phase_export_limit import (
     PHASE_EXPORT_STATE_LIMITING,
+    PHASE_EXPORT_SETTLE_S,
     PhaseExportCommandHistory,
     PhaseExportCommandTracker,
     PhaseExportPlausibility,
@@ -291,6 +292,7 @@ from .phase_export_limit import (
     phase_assignment_status,
     phase_assignment_unknown,
     power_to_watts,
+    repeated_phase_export_hold_w,
     resolve_phase_pv_power,
     select_phase_limits_for_device,
     topology_with_phase_export_caps,
@@ -2310,6 +2312,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Queue a regulation refresh only when a selected grid value changes."""
 
         data = getattr(event, "data", {})
+        self._grid_event_observed_at = self._clock.utc_now()
         old_state = data.get("old_state")
         new_state = data.get("new_state")
         if self._phase_export_urgent_refresh_due(
@@ -5497,9 +5500,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         guard = guards.setdefault(
             f"{history_key}:{config.get('phase')}", PhaseExportReadingGuard()
         )
+        previous_phase_cap = guard.previous_cap(phase_reading_id)
         cap_w, status = evaluate_phase_export_limit(
             config,
-            same_reading_cap_w=guard.previous_cap(phase_reading_id),
+            same_reading_cap_w=previous_phase_cap,
             recent_output_range_w=recent_output_range_w,
             phase_power_w=self._phase_export_sensor_watts(phase_state),
             phase_power_age_s=phase_power_age_s,
@@ -5508,6 +5512,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             phase_pv_power_w=phase_pv_power_w,
             phase_pv_valid=phase_pv_valid,
             requested_max_output_w=requested_max_output_w,
+        )
+        status["same_phase_reading"] = previous_phase_cap is not None
+        status["phase_reading_changed_at"] = (
+            phase_reading_id.isoformat() if phase_reading_id is not None else None
         )
         guard.record(
             phase_reading_id,
@@ -8266,7 +8274,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         # An urgent phase export refresh must not start a second control
         # cycle while this one is still writing device commands.
+        lock_requested = self._clock.monotonic()
         async with self._control_cycle_lock:
+            self._control_lock_wait_seconds = max(0.0, self._clock.monotonic() - lock_requested)
             self._control_cycle_running = True
             try:
                 return await self._async_run_control_cycle()
@@ -8286,6 +8296,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         grid_state_age_seconds: float | None = None
         technical_decision_seconds: float | None = None
         command_execution_seconds: float | None = None
+        command_started_at = None
+        command_completed_at = None
         try:
             if self._persist.get("last_ts") is None:
                 await self._load()
@@ -11399,6 +11411,59 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
             )
 
+            # A phase cap may already have corrected this exact meter sample.
+            # Do not let the ordinary grid controller subtract the same export
+            # again before the meter or device has reflected that command.
+            phase_status = getattr(self, "_last_phase_export_status", {}) or {}
+            feedback_signature = None
+            if (
+                grid_sensor_valid and group_max_output_w is None
+                and phase_status.get("state") == "limiting"
+                and phase_status.get("phase_power_w") is not None
+                and phase_status.get("entity_id")
+                and mode_arbiter_result.allowed
+                and mode_arbiter_result.resolved_mode == "output"
+            ):
+                feedback_signature = (
+                    phase_status["entity_id"], round(float(grid_history_state.grid_now_w), 2),
+                    str(strategy_intent.intent),
+                )
+            previous_signature = getattr(self, "_phase_export_feedback_signature", None)
+            feedback_now = self._clock.monotonic()
+            if feedback_signature != previous_signature:
+                self._phase_export_feedback_since = feedback_now
+            self._phase_export_feedback_signature = feedback_signature
+            feedback_age = feedback_now - getattr(self, "_phase_export_feedback_since", feedback_now)
+            hold_w = repeated_phase_export_hold_w(
+                same_phase_reading=bool(phase_status.get("same_phase_reading")),
+                same_control_reading=(
+                    feedback_signature is not None and feedback_signature == previous_signature
+                    and 0 <= feedback_age <= PHASE_EXPORT_SETTLE_S
+                ),
+                phase_cap_w=phase_status.get("cap_w"),
+                previous_output_w=self._persist.get("last_set_output_w", 0.0),
+                proposed_output_w=regulation_power_result.final_power_w,
+                maximum_output_w=regulation_max_output_w,
+                requested_output_w=strategy_intent.requested_power_w,
+                reason=regulation_power_result.reason,
+            )
+            if hold_w is not None:
+                regulation_power_result = replace(
+                    regulation_power_result,
+                    raw_target_w=round(hold_w, 2),
+                    limited_target_w=round(hold_w, 2),
+                    final_power_w=round(hold_w, 2),
+                    applied_step_w=round(
+                        hold_w - float(self._persist.get("last_set_output_w", 0.0) or 0.0), 2
+                    ),
+                    reason="phase_export_hold_repeated_reading",
+                    metadata={
+                        **regulation_power_result.metadata,
+                        "phase_export_feedback_hold": True,
+                        "unheld_power_w": regulation_power_result.final_power_w,
+                    },
+                )
+
             native_power_observed_at = None
             if (
                 battery_power_source == "native_zendure"
@@ -11709,6 +11774,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     command_execution_started = (
                         self._clock.monotonic() if timing_enabled else None
                     )
+                    command_started_at = self._clock.utc_now() if timing_enabled else None
                     await self._execute_device_command(
                         standby_command,
                         force_power=True,
@@ -11717,6 +11783,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         power_before_mode=standby_direction == "input",
                     )
                     if command_execution_started is not None:
+                        command_completed_at = self._clock.utc_now()
                         command_execution_seconds = max(
                             0.0,
                             self._clock.monotonic() - command_execution_started,
@@ -11858,6 +11925,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 command_execution_started = (
                     self._clock.monotonic() if timing_enabled else None
                 )
+                command_started_at = self._clock.utc_now() if timing_enabled else None
                 try:
                     previous_command_mode = self._persist.get("last_set_mode")
                     execution_result = await self._execute_device_command(
@@ -11896,6 +11964,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         err.result.error or err.result.reason,
                     )
                 if command_execution_started is not None:
+                    command_completed_at = self._clock.utc_now()
                     command_execution_seconds = max(
                         0.0,
                         self._clock.monotonic() - command_execution_started,
@@ -13429,6 +13498,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             details["phase_export_limit"] = getattr(
                 self, "_last_phase_export_status", {}
             )
+            details["phase_export_feedback_hold"] = bool(
+                regulation_power_result.metadata.get("phase_export_feedback_hold")
+            )
+            details["phase_export_unheld_power_w"] = regulation_power_result.metadata.get(
+                "unheld_power_w"
+            )
             details["phase_export_limit_status"] = str(
                 details["phase_export_limit"].get("state") or "disabled"
             )
@@ -13443,6 +13518,24 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if timing_enabled and cycle_started_monotonic is not None:
                 details.update(
                     {
+                        "timing_grid_event_observed_at": (
+                            dt_util.as_utc(self._grid_event_observed_at).isoformat()
+                            if getattr(self, "_grid_event_observed_at", None) else None
+                        ),
+                        "timing_device_output_observed_at": (
+                            dt_util.as_utc(native_state.ac_output_power_w.observed_at).isoformat()
+                            if native_state is not None
+                            and native_state.ac_output_power_w.observed_at else None
+                        ),
+                        "timing_control_lock_wait_seconds": getattr(
+                            self, "_control_lock_wait_seconds", None
+                        ),
+                        "timing_command_started_at": (
+                            dt_util.as_utc(command_started_at).isoformat() if command_started_at else None
+                        ),
+                        "timing_command_completed_at": (
+                            dt_util.as_utc(command_completed_at).isoformat() if command_completed_at else None
+                        ),
                         "timing_cycle_observed_at": dt_util.as_utc(now).isoformat(),
                         "timing_cycle_completed_at": dt_util.as_utc(
                             self._clock.utc_now()
