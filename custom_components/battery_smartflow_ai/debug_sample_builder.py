@@ -83,6 +83,11 @@ _STRATEGY_KEYS = (
 )
 
 _TIMING_KEYS = (
+    "timing_grid_event_observed_at",
+    "timing_device_output_observed_at",
+    "timing_control_lock_wait_seconds",
+    "timing_command_started_at",
+    "timing_command_completed_at",
     "timing_cycle_observed_at",
     "timing_cycle_completed_at",
     "timing_cycle_duration_seconds",

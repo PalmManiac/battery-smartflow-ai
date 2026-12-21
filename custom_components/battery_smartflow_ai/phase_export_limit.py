@@ -399,6 +399,41 @@ class PhaseExportReadingGuard:
         self._cap_w = cap
 
 
+def repeated_phase_export_hold_w(
+    *,
+    same_phase_reading: bool,
+    same_control_reading: bool,
+    phase_cap_w: Any,
+    previous_output_w: Any,
+    proposed_output_w: Any,
+    maximum_output_w: Any,
+    requested_output_w: Any,
+    reason: str,
+) -> float | None:
+    """Hold a phase-limited output against a duplicate export correction.
+
+    Only the technical export correction is eligible. A new measurement,
+    lower safety ceiling or lower strategic request must still be respected.
+    """
+    cap = _finite(phase_cap_w)
+    previous = _finite(previous_output_w)
+    proposed = _finite(proposed_output_w)
+    maximum = _finite(maximum_output_w)
+    requested = _finite(requested_output_w)
+    if (
+        not same_phase_reading or not same_control_reading
+        or cap is None or previous is None or proposed is None or maximum is None
+        or not reason.startswith(("output_decrease_to_avoid_export",
+                                  "output_fast_decrease_to_avoid_export"))
+        or previous <= 0 or abs(previous - cap) > 1.0 or proposed >= previous
+    ):
+        return None
+    hold = min(previous, max(0.0, cap), max(0.0, maximum))
+    if requested is not None and requested > 0:
+        hold = min(hold, requested + 80.0)
+    return hold if hold > proposed else None
+
+
 class PhaseExportCommandTracker:
     """Tell whether the commanded output has been stable long enough.
 

@@ -1533,6 +1533,7 @@
           "output_inside_deadband": "Output inside deadband",
           "output_increase_to_reduce_import": "Output increase to reduce import",
           "output_fast_increase_to_reduce_import": "Output fast increase to reduce import",
+          "phase_export_hold_repeated_reading": "Output held while the phase reading settles",
           "output_decrease_to_avoid_export": "Output decrease to avoid export",
           "output_fast_decrease_to_avoid_export": "Output fast decrease to avoid export",
           "output_inside_deadband_near_zero_persistent_import_trim": "Output inside deadband near zero persistent import trim",
