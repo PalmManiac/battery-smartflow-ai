@@ -399,6 +399,53 @@ class PhaseExportReadingGuard:
         self._cap_w = cap
 
 
+def pending_command_hold_w(
+    *,
+    command_age_s: Any,
+    previous_output_w: Any,
+    measured_output_w: Any,
+    proposed_output_w: Any,
+    phase_cap_w: Any,
+    maximum_output_w: Any,
+    requested_output_w: Any,
+    reason: str,
+    settle_s: float = PHASE_EXPORT_SETTLE_S,
+    tolerance_w: float = 30.0,
+) -> float | None:
+    """Do not subtract export the last command is already removing.
+
+    While the device still delivers more than the last command, the meter
+    shows export that this command will remove. That pending part is added
+    back to a technical export reduction, never above the last command.
+    A new reading therefore cannot repeat the reduction, while export beyond
+    the pending part still lowers the output. Ends once the measured output
+    has reached the command or the settle window has passed.
+    """
+    age = _finite(command_age_s)
+    previous = _finite(previous_output_w)
+    measured = _finite(measured_output_w)
+    proposed = _finite(proposed_output_w)
+    if (
+        age is None or previous is None or measured is None or proposed is None
+        or not 0 <= age <= settle_s
+        or previous <= 0 or proposed >= previous
+        or not reason.startswith(("output_decrease_to_avoid_export",
+                                  "output_fast_decrease_to_avoid_export"))
+    ):
+        return None
+    pending = measured - previous
+    if pending <= tolerance_w:
+        return None
+    hold = min(previous, proposed + pending)
+    for ceiling in (_finite(phase_cap_w), _finite(maximum_output_w)):
+        if ceiling is not None:
+            hold = min(hold, max(0.0, ceiling))
+    requested = _finite(requested_output_w)
+    if requested is not None and requested > 0:
+        hold = min(hold, requested + 80.0)
+    return hold if hold > proposed else None
+
+
 def repeated_phase_export_hold_w(
     *,
     same_phase_reading: bool,

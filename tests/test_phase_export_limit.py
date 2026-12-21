@@ -715,3 +715,26 @@ class RepeatedPhaseExportCorrectionTests(unittest.TestCase):
     def test_lower_current_ceiling_is_respected(self):
         self.assertEqual(self.hold(maximum_output_w=700), 700)
         self.assertEqual(self.hold(requested_output_w=700), 780)
+
+
+def test_pending_command_hold_field_cases():
+    from custom_components.battery_smartflow_ai.phase_export_limit import pending_command_hold_w as f
+    base = dict(phase_cap_w=1242.0, maximum_output_w=2400.0, requested_output_w=2400.0,
+                reason="output_decrease_to_avoid_export")
+    # Field drop 2026-12-21: command 1242 W, device still at 2400 W, controller wants 558 W.
+    assert f(command_age_s=1.3, previous_output_w=1242.0, measured_output_w=2400.0,
+             proposed_output_w=558.0, **base) == 1242.0
+    # Device has followed: nothing pending, the reduction stands.
+    assert f(command_age_s=3.0, previous_output_w=1242.0, measured_output_w=1245.0,
+             proposed_output_w=558.0, **base) is None
+    # Export beyond the pending part still lowers the output.
+    assert f(command_age_s=1.3, previous_output_w=1242.0, measured_output_w=1500.0,
+             proposed_output_w=558.0, **base) == 816.0
+    # Outside the settle window or for other reasons: untouched.
+    assert f(command_age_s=13.0, previous_output_w=1242.0, measured_output_w=2400.0,
+             proposed_output_w=558.0, **base) is None
+    assert f(command_age_s=1.3, previous_output_w=1242.0, measured_output_w=2400.0,
+             proposed_output_w=558.0, **{**base, "reason": "output_inside_deadband"}) is None
+    # A lower phase cap wins.
+    assert f(command_age_s=1.3, previous_output_w=1242.0, measured_output_w=2400.0,
+             proposed_output_w=558.0, **{**base, "phase_cap_w": 900.0}) == 900.0

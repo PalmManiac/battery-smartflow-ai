@@ -290,6 +290,7 @@ from .phase_export_limit import (
     device_phases,
     evaluate_phase_export_limit,
     phase_assignment_status,
+    pending_command_hold_w,
     phase_assignment_unknown,
     power_to_watts,
     repeated_phase_export_hold_w,
@@ -11460,6 +11461,51 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     metadata={
                         **regulation_power_result.metadata,
                         "phase_export_feedback_hold": True,
+                        "unheld_power_w": regulation_power_result.final_power_w,
+                    },
+                )
+
+            # A new meter reading can arrive before the device has
+            # followed the last command. Add the part of that command which
+            # is still pending back to a technical export reduction.
+            pending_previous_w = float(self._persist.get("last_set_output_w", 0.0) or 0.0)
+            if pending_previous_w != getattr(self, "_pending_command_value_w", None):
+                self._pending_command_value_w = pending_previous_w
+                self._pending_command_changed_at = feedback_now
+            pending_hold_w = None
+            if (
+                grid_sensor_valid and group_max_output_w is None
+                and phase_status.get("state") == "limiting"
+                and mode_arbiter_result.allowed
+                and mode_arbiter_result.resolved_mode == "output"
+                and phase_cap_ac_output is not None
+                and phase_cap_ac_output.valid
+                and phase_cap_ac_output.value is not None
+            ):
+                pending_hold_w = pending_command_hold_w(
+                    command_age_s=feedback_now - self._pending_command_changed_at,
+                    previous_output_w=pending_previous_w,
+                    measured_output_w=phase_cap_ac_output.value,
+                    proposed_output_w=regulation_power_result.final_power_w,
+                    phase_cap_w=phase_status.get("cap_w"),
+                    maximum_output_w=regulation_max_output_w,
+                    requested_output_w=strategy_intent.requested_power_w,
+                    reason=regulation_power_result.reason,
+                )
+            if pending_hold_w is not None:
+                regulation_power_result = replace(
+                    regulation_power_result,
+                    raw_target_w=round(pending_hold_w, 2),
+                    limited_target_w=round(pending_hold_w, 2),
+                    final_power_w=round(pending_hold_w, 2),
+                    applied_step_w=round(pending_hold_w - pending_previous_w, 2),
+                    reason="phase_export_hold_repeated_reading",
+                    metadata={
+                        **regulation_power_result.metadata,
+                        "phase_export_pending_command_hold": True,
+                        "pending_command_w": round(
+                            float(phase_cap_ac_output.value) - pending_previous_w, 2
+                        ),
                         "unheld_power_w": regulation_power_result.final_power_w,
                     },
                 )
