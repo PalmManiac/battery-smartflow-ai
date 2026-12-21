@@ -1431,12 +1431,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if group_domains.intersection(other_domains):
                     return ("group_ups_load_domain_conflict", None)
 
-        base_reserve_soc = float(
-            self._get_setting(SETTING_SOC_MIN, DEFAULT_SOC_MIN)
-        )
-        base_maximum_soc = float(
-            self._get_setting(SETTING_SOC_MAX, DEFAULT_SOC_MAX)
-        )
+        base_reserve_soc, base_maximum_soc = self.group_soc_bounds(selected_group_id)
         if objective == GROUP_OBJECTIVE_UPS_PRICE_ARBITRAGE:
             base_reserve_soc = max(
                 base_reserve_soc,
@@ -2550,10 +2545,36 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 save_result.error or "unknown error",
             )
 
+    def group_soc_bounds(self, group_id):
+        """Resolve group settings, retaining the instance settings as defaults."""
+        from .group_health import CONF_GROUP_SOC_LIMITS, group_soc_limits
+
+        return group_soc_limits(
+            self.entry.options.get(CONF_GROUP_SOC_LIMITS), group_id,
+            self._get_setting(SETTING_SOC_MIN, DEFAULT_SOC_MIN),
+            self._get_setting(SETTING_SOC_MAX, DEFAULT_SOC_MAX),
+        )
+
+    def _selected_soc_bounds(self, default_min, default_max):
+        """Apply group limits only to the explicitly controlled selected group."""
+        from .battery_groups import reconcile_group_config
+        from .group_health import CONF_GROUP_SOC_LIMITS, selected_group_soc_limits
+
+        selected = getattr(getattr(self, "native_zendure", None), "selected_device_id", None)
+        try:
+            groups = reconcile_group_config(self.entry.options.get(CONF_BATTERY_GROUPS))["groups"]
+        except (TypeError, ValueError):
+            return default_min, default_max
+        return selected_group_soc_limits(
+            groups, selected, self.entry.options.get(CONF_GROUP_SOC_LIMITS),
+            default_min, default_max,
+        )
+
     def _group_system_metrics(self) -> dict[str, Any]:
         """Build read-only group totals using system-level native measurements."""
         from .battery_groups import reconcile_group_config
         from .group_system_metrics import group_system_metrics
+        from .group_health import group_health_metrics
 
         try:
             groups = reconcile_group_config(self.entry.options.get(CONF_BATTERY_GROUPS))["groups"]
@@ -2563,6 +2584,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return {}
         native_overviews = getattr(self.native_zendure, "group_system_overviews", None)
         systems = native_overviews() if callable(native_overviews) else {}
+        health_reader = getattr(self.native_zendure, "group_health_readings", None)
+        health = health_reader() if callable(health_reader) else {}
         ledgers = self._persist.setdefault("group_system_energy_ledgers", {})
         if not isinstance(ledgers, dict):
             ledgers = self._persist["group_system_energy_ledgers"] = {}
@@ -2575,6 +2598,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not isinstance(ledger, dict):
                 ledger = ledgers[group_id] = {}
             result[group_id] = group_system_metrics(group["members"], systems, ledger)
+            result[group_id].update(group_health_metrics(group["members"], health))
         return result
         
     def _charge_pricing_reason(self, decision_reason: str | None) -> str:
@@ -8387,6 +8411,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 SETTING_SOC_MAX,
                 profile.get("SOC_MAX", DEFAULT_SOC_MAX),
             )
+            soc_min, soc_max = self._selected_soc_bounds(soc_min, soc_max)
             resume_margin = float(profile.get("SOC_DISCHARGE_RESUME_MARGIN", 3.0))
 
             max_charge = self._get_setting(

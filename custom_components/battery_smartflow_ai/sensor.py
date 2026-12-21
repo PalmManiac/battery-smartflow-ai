@@ -2148,6 +2148,18 @@ async def async_setup_entry(
             for description in NATIVE_MAIN_SENSORS
             if description.key in GROUP_METRIC_KEYS
         )
+        entities.extend(
+            BatteryGroupSystemSensor(
+                entry, coordinator, group_id, group["name"],
+                replace(description, key=group_key),
+            )
+            for description in NATIVE_PACK_SENSORS
+            for pack_key, group_key in (
+                ("temperature_c", "battery_max_temperature_c"),
+                ("cell_min_v", "battery_min_cell_voltage_v"),
+            )
+            if description.key == pack_key
+        )
     if coordinator.entities.grid_mode in GRID_MODE_SHELLY_PRO_3EM_OPTIONS:
         entities.extend(
             ZendureSmartFlowSensor(entry, coordinator, description)
