@@ -2895,6 +2895,14 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
     @property
     def native_value(self):
         key = self.entity_description.runtime_key
+        details = (self.coordinator.data or {}).get("details") or {}
+        if key in {
+            "forecast_remaining_today_kwh", "forecast_tomorrow_kwh",
+            "forecast_next_3h_kwh", "forecast_next_6h_kwh",
+            "forecast_gross_remaining_today_kwh", "forecast_gross_tomorrow_kwh",
+            "forecast_gross_next_3h_kwh", "forecast_gross_next_6h_kwh",
+        } and details.get("forecast_status") != "available":
+            return None
         if key in NATIVE_ZENDURE_SENSOR_KEYS:
             val = self.coordinator.native_zendure.sensor_data().get(key)
             if self.device_class == SensorDeviceClass.TIMESTAMP:

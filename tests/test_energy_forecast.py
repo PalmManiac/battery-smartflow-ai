@@ -96,6 +96,11 @@ class EnergyForecastTests(unittest.TestCase):
             deadline=now.replace(hour=11), forecast_base_load_w=0,
         )
         self.assertEqual(result, {"east": 2.0, "south": 0.5, "missing": None})
+        self.assertIsNone(device_forecast_energy_until(
+            [{"device_id": "east", "forecast_entry_ids": ["roof_east"]}],
+            forecasts, now_local=now, deadline=now.replace(hour=9),
+            forecast_base_load_w=0,
+        )["east"])
 
     def test_remaining_daily_forecast_ignores_elapsed_intervals(self):
         intervals = [
@@ -240,10 +245,73 @@ class EnergyForecastApiTests(unittest.IsolatedAsyncioTestCase):
             forecast_base_load_w=0,
             clock=FixedClock(),
         )
-        self.assertEqual(result.status, FORECAST_STATUS_AVAILABLE)
+        self.assertEqual(result.status, FORECAST_STATUS_UNAVAILABLE)
         self.assertEqual(result.remaining_today_kwh, 1.0)
         self.assertEqual(result.gross_remaining_today_kwh, 1.0)
         self.assertEqual(result.source_name, "Broken roof, East roof")
+        self.assertEqual(result.source_diagnostics["broken"]["status"], "provider_error")
+        self.assertEqual(result.source_diagnostics["east"]["status"], "available")
+        self.assertEqual(result.source_diagnostics["east"]["hour_count"], 1)
+
+    async def test_two_forecast_solar_entries_are_combined_and_kept_separate(self):
+        from unittest.mock import patch
+        async def forecast(_hass, entry_id):
+            value = 100 if entry_id == "east" else 150
+            return {"wh_hours": {"2026-09-10T10:00:00+00:00": value}}
+        async def platforms(_hass):
+            return {"forecast_solar": forecast}
+        import homeassistant.components.energy.websocket_api as websocket
+        by_entry = {}
+        with patch.object(websocket, "async_get_energy_platforms", platforms):
+            result = await async_build_forecast_summary(
+                self.hass, ("east", "broken"), None, None,
+                forecast_base_load_w=300, clock=FixedClock(), forecast_by_entry=by_entry,
+            )
+        self.assertEqual(result.status, FORECAST_STATUS_AVAILABLE)
+        self.assertEqual(result.gross_tomorrow_kwh, 0.25)
+        self.assertEqual(result.tomorrow_kwh, 0)
+        self.assertEqual(result.source_diagnostics["east"]["gross_tomorrow_kwh"], 0.1)
+        self.assertEqual(result.source_diagnostics["broken"]["gross_tomorrow_kwh"], 0.15)
+        self.assertEqual(set(by_entry), {"east", "broken"})
+
+    async def test_missing_and_unsupported_sources_are_reported(self):
+        result = await async_build_forecast_summary(
+            self.hass, ("missing", "other", "east"), None, None,
+            forecast_base_load_w=0, clock=FixedClock(),
+        )
+        self.assertEqual(result.status, FORECAST_STATUS_UNAVAILABLE)
+        self.assertEqual(result.source_diagnostics["missing"]["status"], "missing_entry")
+        self.assertEqual(result.source_diagnostics["other"]["status"], "unsupported_provider")
+        self.assertEqual(result.source_diagnostics["east"]["status"], "available")
+
+    async def test_two_winter_sources_keep_gross_values_when_usable_is_zero(self):
+        result = build_energy_forecast_summary(
+            [
+                {"wh_hours": {"2026-09-10T10:00:00+00:00": 100}},
+                {"wh_hours": {"2026-09-10T10:00:00+00:00": 150}},
+            ],
+            now_local=FixedClock().local_now(), forecast_base_load_w=300,
+        )
+        self.assertEqual(result.status, FORECAST_STATUS_AVAILABLE)
+        self.assertEqual(result.gross_tomorrow_kwh, 0.25)
+        self.assertEqual(result.tomorrow_kwh, 0.0)
+
+    async def test_expired_or_invalid_source_does_not_count_as_zero(self):
+        from unittest.mock import patch
+        async def stale(_hass, _entry_id):
+            return {"wh_hours": {"2026-09-08T10:00:00+00:00": 100}}
+        async def invalid(_hass, _entry_id):
+            return {"wh_hours": {"2026-09-09T10:00:00+00:00": float("nan")}}
+        async def platforms(_hass):
+            return {"forecast_solar": stale, "helios_forecast": invalid}
+        import homeassistant.components.energy.websocket_api as websocket
+        with patch.object(websocket, "async_get_energy_platforms", platforms):
+            result = await async_build_forecast_summary(
+                self.hass, ("east", "helios"), None, None, clock=FixedClock(),
+            )
+        self.assertEqual(result.status, FORECAST_STATUS_UNAVAILABLE)
+        self.assertEqual(result.source_diagnostics["east"]["status"], "expired")
+        self.assertEqual(result.source_diagnostics["helios"]["status"], "invalid_or_empty")
 
 
 if __name__ == "__main__":

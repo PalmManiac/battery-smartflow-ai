@@ -13197,6 +13197,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "forecast_peak_today_w": float(forecast_summary.peak_today_w),
                 "forecast_peak_tomorrow_w": float(forecast_summary.peak_tomorrow_w),
                 "forecast_source_name": forecast_summary.source_name,
+                "forecast_sources": forecast_summary.source_diagnostics,
                 "forecast_wait_block_counter": int(
                     self._persist.get("forecast_wait_block_counter", 0)
                 ),
