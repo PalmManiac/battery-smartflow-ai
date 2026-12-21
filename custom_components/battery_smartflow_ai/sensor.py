@@ -2162,6 +2162,15 @@ async def async_setup_entry(
             )
             if description.key == pack_key
         )
+        entities.extend(
+            BatteryGroupSystemSensor(
+                entry, coordinator, group_id, group["name"],
+                replace(description, key="system_max_temperature_c",
+                        translation_key="group_system_max_temperature_c"),
+            )
+            for description in NATIVE_MAIN_SENSORS
+            if description.key == "temperature_c"
+        )
     if coordinator.entities.grid_mode in GRID_MODE_SHELLY_PRO_3EM_OPTIONS:
         entities.extend(
             ZendureSmartFlowSensor(entry, coordinator, description)
@@ -2314,10 +2323,13 @@ class BatteryGroupSystemSensor(CoordinatorEntity, SensorEntity):
     def extra_state_attributes(self):
         details = (self.coordinator.data or {}).get("details") or {}
         group = (details.get("group_system_metrics") or {}).get(self._group_id) or {}
-        return {
+        attributes = {
             "member_count": group.get("member_count"),
             "missing_member_count": group.get("missing_member_count"),
         }
+        if self.entity_description.key == "system_max_temperature_c":
+            attributes.update(group.get("system_temperature_details") or {})
+        return attributes
 
 
 class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):

@@ -636,6 +636,8 @@
   "option_adaptive_cell_protection": "Adaptieve celspanningsbeveiliging inschakelen",
   "cell_notice_telemetry": "Celspannings- of SoC-gegevens ontbreken. Adaptief ontladen is geblokkeerd totdat geldige gegevens terugkeren.",
   "cell_notice_bms": "Het BMS meldt actieve beveiliging.",
+  "cell_notice_warning_threshold": "Waarschuwingsgrens",
+  "cell_notice_event_time": "Tijdstip van de melding",
   "cell_notice_taper": "Ontladen beperkt door lage celspanning",
   "cell_notice_released": "Tijdelijk minimum-SoC opgeheven",
   "cell_notice_settings_help": "Deze opties gelden voor deze BSFAI-configuratie. Adaptieve beveiliging vereist de expertenmodus, celspanningsbeveiliging en native besturing. Onderhoud kan laden tot 100% aanvragen."

@@ -49,6 +49,7 @@ class GroupControlDiagnosticsTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "group_handover")
         self.assertEqual(result["phase"], "handover_stop")
+        self.assertEqual(result["allocated_signed_w"], 400)
         member = result["members"][public_device_id("serial-a")]
         self.assertEqual(member["target_input_w"], 300)
         self.assertEqual(member["requested_input_w"], 0)
@@ -64,3 +65,14 @@ class GroupControlDiagnosticsTests(unittest.TestCase):
             "not_sent",
         )
         self.assertNotIn("serial-a", str(result))
+
+    def test_group_target_is_separate_from_allocated_power(self):
+        result = build_group_control_diagnostics(
+            {"a": DeviceCommand("output", output_limit_w=400,
+                                metadata={"group_target_w": -500}),
+             "b": DeviceCommand("output", output_limit_w=80,
+                                metadata={"group_target_w": -500})},
+            {}, status="group_control_active",
+        )
+        self.assertEqual(result["group_target_w"], -500)
+        self.assertEqual(result["allocated_signed_w"], -480)

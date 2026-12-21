@@ -19,6 +19,7 @@ sys.modules.setdefault("homeassistant.helpers.aiohttp_client", aiohttp)
 from custom_components.battery_smartflow_ai.group_health import (
     group_health_metrics,
     group_soc_limits,
+    group_system_temperature,
     selected_group_soc_limits,
     valid_soc_limits,
 )
@@ -28,6 +29,31 @@ from custom_components.battery_smartflow_ai.native_zendure_runtime import (
 
 
 class GroupHealthTests(unittest.TestCase):
+    def test_system_temperature_is_separate_from_pack_temperature(self):
+        now = datetime.now(UTC)
+
+        def system(name, temperature, age=0, online=True):
+            return SimpleNamespace(
+                public_id=name, display_name=name, online=online,
+                measurements={"temperature_c": SimpleNamespace(
+                    valid=True, value=temperature, observed_at=now - timedelta(seconds=age)
+                )},
+            )
+
+        systems = {"a": system("A", 32.5), "b": system("B", 41.2),
+                   "other": system("Other", 90)}
+        value, details = group_system_temperature(["a", "b"], systems, now=now)
+        self.assertEqual(value, 41.2)
+        self.assertEqual(details["hottest_system_name"], "B")
+        self.assertEqual(details["temperatures_c"], {"A": 32.5, "B": 41.2})
+        for invalid in (system("B", 41, age=181), system("B", 41, online=False),
+                        system("B", float("nan")), system("B", True)):
+            systems["b"] = invalid
+            self.assertEqual(group_system_temperature(["a", "b"], systems, now=now),
+                             (None, None))
+        self.assertEqual(group_system_temperature(["a", "missing"], systems, now=now),
+                         (None, None))
+
     def test_group_extremes_use_only_members(self):
         readings = {
             "a": [{"temperature_c": 24.1, "cell_min_v": 3.21}],

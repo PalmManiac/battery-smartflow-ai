@@ -73,5 +73,14 @@ def build_group_control_diagnostics(
         "status": status.split(":", 1)[0],
         "phase": phase,
         "telemetry_observed": "before_command",
+        "group_target_w": next(
+            (command.metadata.get("group_target_w") for command in commands.values()
+             if "group_target_w" in command.metadata),
+            None,
+        ),
+        "allocated_signed_w": sum(
+            float(command.input_limit_w or 0) - float(command.output_limit_w or 0)
+            for command in commands.values()
+        ) if commands else None,
         "members": members,
     }

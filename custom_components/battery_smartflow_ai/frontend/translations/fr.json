@@ -652,6 +652,8 @@
   "option_adaptive_cell_protection": "Activer la protection adaptative par tension de cellule",
   "cell_notice_telemetry": "Les données de tension ou de SoC sont absentes. La décharge adaptative est bloquée jusqu’au retour de données valides.",
   "cell_notice_bms": "Le BMS signale une protection active.",
+  "cell_notice_warning_threshold": "Seuil d’avertissement",
+  "cell_notice_event_time": "Heure de l’événement",
   "cell_notice_taper": "Décharge limitée en raison d’une tension faible",
   "cell_notice_released": "SoC minimal temporaire supprimé",
   "cell_notice_settings_help": "Ces options concernent cette entrée BSFAI. La protection adaptative nécessite le mode expert, la protection des cellules et la commande native. La maintenance peut demander une charge à 100 %."
