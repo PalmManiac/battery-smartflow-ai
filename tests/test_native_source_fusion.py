@@ -173,6 +173,25 @@ class NativeSourceFusionTests(unittest.IsolatedAsyncioTestCase):
             "active",
         )
 
+    def test_debug_snapshot_keeps_last_pack_power_decision_after_sparse_report(self):
+        self.fusion.apply(report(
+            self.now, {"electricLevel": 50}, transport="local_mqtt",
+            packs=[{"sn": "pack-2", "power": 29}],
+        ))
+        self.fusion.apply(report(
+            self.now + timedelta(seconds=1), {"electricLevel": 51},
+            transport="local_mqtt",
+        ))
+        snapshot = self.fusion.debug_property_snapshot("cloud_mqtt:device-1")
+        diagnostic = snapshot["local_mqtt"]["pack_power_diagnostics"]["packs"]["pack-2"]
+        self.assertEqual(diagnostic["reason"], "direction_unavailable")
+        self.assertEqual(diagnostic["raw_fields"], {"power": 29})
+        self.assertEqual(diagnostic["observed_at"], self.now)
+        from custom_components.battery_smartflow_ai.debug_package import redact_secrets
+
+        sanitized = redact_secrets(snapshot)
+        self.assertNotIn("pack-2", str(sanitized))
+
     def test_fresh_cloud_value_replaces_stale_zensdk_value(self):
         self.fusion.apply(report(self.now, {"electricLevel": 40}, transport="zensdk"))
         later = self.now + timedelta(seconds=91)

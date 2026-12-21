@@ -267,6 +267,70 @@ class ZendureNormalizerTests(unittest.IsolatedAsyncioTestCase):
         unknown_pack = next(pack for pack in unknown.state.packs if pack.pack_id == "pack-b")
         self.assertEqual(unknown_pack.discharge_power_w.validity, ValueValidity.INVALID)
 
+    async def test_hyper_split_pack_power_uses_only_recent_matching_current(self):
+        normalizer = ZendureCloudNormalizer(await make_bootstrap("Hyper2000"))
+        normalizer.apply(report(self.at, {
+            "properties": {"packNum": 2, "electricLevel": 41},
+            "packData": [
+                {"sn": "pack-a", "totalVol": 4960, "batcur": 6, "state": 1, "power": 29},
+                {"sn": "pack-b", "totalVol": 4960, "batcur": 6, "state": 1, "power": 29},
+            ],
+        }))
+        later = self.at + timedelta(seconds=10)
+        result = normalizer.apply(report(later, {"packData": [{"sn": "pack-b", "power": 29}]}))
+        pack = next(p for p in result.state.packs if p.pack_id == "pack-b")
+        self.assertEqual(pack.charge_power_w.value, 29)
+        self.assertEqual(pack.discharge_power_w.value, 0)
+        self.assertEqual(pack.current_a.observed_at, self.at)
+        diagnostic = normalizer.pack_power_diagnostics("cloud_mqtt:device-1")["packs"]["pack-b"]
+        self.assertEqual(diagnostic["direction_source"], "recent_pack_current")
+        self.assertEqual(diagnostic["current_observed_at"], self.at)
+        self.assertEqual(diagnostic["raw_fields"], {"power": 29})
+
+        for seconds, power in ((31, 29), (15, 200)):
+            result = normalizer.apply(report(
+                self.at + timedelta(seconds=seconds),
+                {"packData": [{"sn": "pack-b", "power": power}]},
+            ))
+            pack = next(p for p in result.state.packs if p.pack_id == "pack-b")
+            self.assertEqual(pack.charge_power_w.validity, ValueValidity.INVALID)
+            self.assertEqual(pack.discharge_power_w.validity, ValueValidity.INVALID)
+            self.assertEqual(
+                normalizer.pack_power_diagnostics("cloud_mqtt:device-1")["packs"]["pack-b"]["reason"],
+                "direction_unavailable",
+            )
+
+    async def test_pack_power_diagnostics_do_not_copy_arbitrary_raw_fields(self):
+        normalizer = ZendureCloudNormalizer(self.bootstrap)
+        normalizer.apply(report(self.at, {
+            "packData": [{"sn": "pack-b", "power": "unexpected secret", "token": "secret"}],
+        }))
+        diagnostic = normalizer.pack_power_diagnostics("cloud_mqtt:device-1")["packs"]["pack-b"]
+        self.assertEqual(diagnostic["reason"], "power_not_numeric")
+        self.assertEqual(diagnostic["raw_fields"], {"power": {"type": "str"}})
+
+    async def test_split_power_direction_is_pack_local_and_model_scoped(self):
+        for model, expected in (
+            ("Hyper 2000", ValueValidity.VALID),
+            ("SolarFlow2400AC", ValueValidity.INVALID),
+        ):
+            normalizer = ZendureCloudNormalizer(await make_bootstrap(model))
+            normalizer.apply(report(self.at, {
+                "packData": [
+                    {"sn": "pack-a", "totalVol": 4960, "batcur": 6},
+                    {"sn": "pack-b", "totalVol": 4960, "batcur": 65530},
+                ],
+            }))
+            result = normalizer.apply(report(
+                self.at + timedelta(seconds=5),
+                {"packData": [{"sn": "pack-b", "power": 29}]},
+            ))
+            pack = next(p for p in result.state.packs if p.pack_id == "pack-b")
+            self.assertEqual(pack.discharge_power_w.validity, expected)
+            if expected is ValueValidity.VALID:
+                self.assertEqual(pack.discharge_power_w.value, 29)
+                self.assertEqual(pack.charge_power_w.value, 0)
+
     async def test_complete_report_retires_packs_missing_from_inventory(self):
         normalizer = ZendureCloudNormalizer(self.bootstrap)
         initial = normalizer.apply(report(self.at, self.full_payload()))

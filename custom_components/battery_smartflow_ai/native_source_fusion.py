@@ -151,7 +151,12 @@ class NativeSourceFusion:
         """Return the latest raw main/pack properties received per transport."""
 
         return {
-            transport.value: self._debug_properties[(transport, system_id)]
+            transport.value: {
+                **self._debug_properties[(transport, system_id)],
+                "pack_power_diagnostics": self._normalizers[
+                    transport
+                ].pack_power_diagnostics(system_id),
+            }
             for transport in _TRANSPORTS
             if (transport, system_id) in self._debug_properties
         }
