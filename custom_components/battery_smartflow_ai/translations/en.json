@@ -954,7 +954,7 @@
           "unknown": "Unknown"
         }
       },
-      "native_hardware_temperature_c": {
+      "group_system_max_temperature_c": {"name": "Highest system temperature"}, "native_hardware_temperature_c": {
         "name": "Temperature"
       },
       "native_hardware_cell_temperature_c": {

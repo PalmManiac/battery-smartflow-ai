@@ -23,7 +23,11 @@ from homeassistant.util import dt as dt_util
 from .ai_status import map_ai_status
 from .surplus_loads import SurplusLoadPlanner, SurplusObservation, configured_surplus_loads, measured_rated_power
 from .cold_wakeup import cold_wakeup_50w_should_stop, cold_wakeup_evidence
-from .adaptive_cell_protection import discharge_limit, update_protection
+from .adaptive_cell_protection import (
+    VOLTAGE_TAPER_BAND_V,
+    discharge_limit,
+    update_protection,
+)
 from .soc_plausibility import SocAccountingDecision, evaluate_soc_for_accounting
 from .const import (
     DOMAIN,
@@ -2574,7 +2578,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Build read-only group totals using system-level native measurements."""
         from .battery_groups import reconcile_group_config
         from .group_system_metrics import group_system_metrics
-        from .group_health import group_health_metrics
+        from .group_health import group_health_metrics, group_system_temperature
 
         try:
             groups = reconcile_group_config(self.entry.options.get(CONF_BATTERY_GROUPS))["groups"]
@@ -2599,6 +2603,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ledger = ledgers[group_id] = {}
             result[group_id] = group_system_metrics(group["members"], systems, ledger)
             result[group_id].update(group_health_metrics(group["members"], health))
+            temperature, temperature_details = group_system_temperature(
+                group["members"], systems, now=self._clock.utc_now()
+            )
+            result[group_id]["system_max_temperature_c"] = temperature
+            result[group_id]["system_temperature_details"] = temperature_details
         return result
         
     def _charge_pricing_reason(self, decision_reason: str | None) -> str:
@@ -4541,6 +4550,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _update_adaptive_cell_protection(self, runtime: Any, *, base_min: float,
                                          max_soc: float) -> None:
         self._adaptive_cell_samples = {}
+        self._adaptive_cell_diagnostics = {}
         if (not self._adaptive_cell_enabled() or runtime is None
             or not hasattr(runtime, "fresh_device_state_map")):
             return
@@ -4601,8 +4611,21 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             label = f"{state.model or 'Zendure'} · {sha256(device_id.encode()).hexdigest()[:6]}"
             record["system_label"] = label
             records[device_id] = record
+            self._adaptive_cell_diagnostics[label] = {
+                **sample,
+                "warning_v": warning,
+                "cutoff_v": cutoff,
+                "taper_end_v": warning + VOLTAGE_TAPER_BAND_V,
+                "voltage_level": record.get("voltage_level"),
+                "telemetry_valid": record.get("telemetry_valid"),
+                "learned_floor_pct": record.get("floor"),
+            }
             for event in events:
-                notices.append({**event, "id": uuid4().hex, "system": label})
+                notices.append({
+                    **event, "id": uuid4().hex, "system": label,
+                    "warning_v": warning, "cutoff_v": cutoff,
+                    "soc": soc_value, "cell_observed_at": cell_at,
+                })
         for device_id in controlled.difference(fresh_states):
             previous = records.get(device_id, {})
             record, events = update_protection(
@@ -5733,6 +5756,44 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
             )
             self._last_phase_export_status = {**worst, "phases": statuses}
+
+    def _group_grid_debug_sources(self) -> dict[str, list[dict[str, Any]]]:
+        """Record grid inputs in configured order without exposing entity IDs."""
+        mode = self.entities.grid_mode
+        if mode == GRID_MODE_NONE or mode in GRID_MODE_DIRECT_SHELLY:
+            return {}
+        if self.entities.grid_power_entities:
+            sources = {"signed": self.entities.grid_power_entities}
+        elif self.entities.grid_phase_power_entities:
+            sources = {"phase": self.entities.grid_phase_power_entities}
+        elif self.entities.grid_import_entities or self.entities.grid_export_entities:
+            sources = {
+                "import": self.entities.grid_import_entities,
+                "export": self.entities.grid_export_entities,
+            }
+        elif mode == GRID_MODE_SINGLE and self.entities.grid_power:
+            sources = {"signed": [self.entities.grid_power]}
+        elif mode == GRID_MODE_SPLIT:
+            sources = {
+                "import": [self.entities.grid_import] if self.entities.grid_import else [],
+                "export": [self.entities.grid_export] if self.entities.grid_export else [],
+            }
+        else:
+            return {}
+        now = self._clock.utc_now()
+        result = {}
+        for role, entity_ids in sources.items():
+            readings = []
+            for index, entity_id in enumerate(entity_ids or (), 1):
+                state = self.hass.states.get(entity_id)
+                value = _to_float(self._state(entity_id), None)
+                if value is not None and not math.isfinite(value):
+                    value = None
+                updated = getattr(state, "last_updated", None)
+                age = (now - updated).total_seconds() if updated is not None else None
+                readings.append({"index": index, "power_w": value, "age_s": age})
+            result[role] = readings
+        return result
 
     def _get_grid(self) -> tuple[float | None, float | None]:
         """
@@ -9068,6 +9129,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
             else:
                 self._adaptive_cell_samples = {}
+                self._adaptive_cell_diagnostics = {}
             if native_runtime is not None and ai_mode != AI_MODE_MANUAL:
                 max_discharge = self._adaptive_cell_limit(
                     getattr(native_runtime, "selected_device_id", None),
@@ -13336,8 +13398,23 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 soc_min=float(soc_min),
                 soc_max=float(soc_max),
             )
-            details["group_control_diagnostics"] = getattr(
-                self, "_last_group_control_diagnostics", {}
+            group_diagnostics = getattr(self, "_last_group_control_diagnostics", {})
+            if group_diagnostics:
+                grid_import, grid_export = self._get_grid()
+                group_diagnostics = {
+                    **group_diagnostics,
+                    "grid_import_w": grid_import,
+                    "grid_export_w": grid_export,
+                    "grid_signed_w": (
+                        grid_import - grid_export
+                        if grid_import is not None and grid_export is not None else None
+                    ),
+                    "grid_mode": self.entities.grid_mode,
+                    "grid_sources": self._group_grid_debug_sources(),
+                }
+            details["group_control_diagnostics"] = group_diagnostics
+            details["adaptive_cell_diagnostics"] = getattr(
+                self, "_adaptive_cell_diagnostics", {}
             )
             details["phase_export_limit"] = getattr(
                 self, "_last_phase_export_status", {}

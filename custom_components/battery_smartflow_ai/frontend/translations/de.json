@@ -635,6 +635,8 @@
   "option_adaptive_cell_protection": "Adaptiven Zellspannungsschutz aktivieren",
   "cell_notice_telemetry": "Zellspannungs- oder SoC-Daten fehlen. Die adaptive Entladung ist gesperrt, bis wieder gültige Daten vorliegen.",
   "cell_notice_bms": "Das BMS meldet einen aktiven Schutz.",
+  "cell_notice_warning_threshold": "Warnschwelle",
+  "cell_notice_event_time": "Zeitpunkt der Meldung",
   "cell_notice_taper": "Entladeleistung wegen niedriger Zellspannung begrenzt",
   "cell_notice_released": "Vorübergehendes SoC-Minimum aufgehoben",
   "cell_notice_settings_help": "Die Optionen gelten für diesen BSFAI-Eintrag. Der adaptive Schutz benötigt Expertenmodus, Zellspannungsschutz und native Steuerung. Die Vollladungswartung kann eine Ladung auf 100 % anfordern."

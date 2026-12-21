@@ -1,6 +1,7 @@
 """Group-specific SoC settings and conservative battery health summaries."""
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from math import isfinite
 
 CONF_GROUP_SOC_LIMITS = "group_soc_limits"
@@ -62,3 +63,31 @@ def group_health_metrics(members: Sequence[str], readings: Mapping) -> dict:
             if values:
                 result[key] = round(aggregate(values), 3)
     return result
+
+
+def group_system_temperature(members, systems, *, now: datetime, max_age_s=180):
+    """Return the highest fresh system temperature and its source when complete."""
+    if not members or len(set(members)) != len(members):
+        return None, None
+    readings = []
+    for member in members:
+        system = systems.get(member)
+        if system is None or not system.online:
+            return None, None
+        measured = system.measurements.get("temperature_c")
+        if measured is None or not measured.valid or measured.observed_at is None:
+            return None, None
+        try:
+            age = (now - measured.observed_at).total_seconds()
+            value = float(measured.value)
+        except (TypeError, ValueError, OverflowError):
+            return None, None
+        if isinstance(measured.value, bool) or not isfinite(value) or not 0 <= age <= max_age_s:
+            return None, None
+        readings.append((value, system.public_id, system.display_name))
+    highest = max(readings, key=lambda item: (item[0], item[1]))
+    return round(highest[0], 3), {
+        "hottest_system_id": highest[1],
+        "hottest_system_name": highest[2],
+        "temperatures_c": {public_id: round(value, 3) for value, public_id, _ in readings},
+    }
