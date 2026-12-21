@@ -1,4 +1,5 @@
 {
+  "portal_clock": "Local time",
   "grid_connection_warning_title": "No mains connection",
   "grid_connection_warning_body": "The device reports no mains connection. AC power is requested, but no corresponding flow is measured. Check the mains connection and any upstream switched socket. The data connection may still work.",
   "surplus_loads": "Surplus consumers",

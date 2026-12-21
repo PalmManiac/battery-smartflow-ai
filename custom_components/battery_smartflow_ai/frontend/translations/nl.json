@@ -1,4 +1,5 @@
 {
+  "portal_clock": "Lokale tijd",
   "grid_connection_warning_title": "Geen verbinding met het elektriciteitsnet",
   "grid_connection_warning_body": "Het apparaat meldt geen netverbinding. Er wordt AC-vermogen gevraagd, maar er wordt geen overeenkomstige energiestroom gemeten. Controleer de netaansluiting en een eventuele geschakelde stekker ervoor. De dataverbinding kan nog werken.",
   "surplus_loads": "Overschotverbruikers",

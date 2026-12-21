@@ -43,6 +43,10 @@ class BatterySmartFlowDashboard extends HTMLElement {
       this._view = "overview";
     }
     this._renderQueued = false;
+    this._portalNavOpen = !window.matchMedia("(max-width: 700px)").matches;
+    this._portalNavExpanded = null;
+    this._portalNavAnchor = null;
+    this._portalNavPage = null;
     this._renderStyleReady = false;
     this._openDetailId = null;
     this._chartEntityId = null;
@@ -100,14 +104,27 @@ class BatterySmartFlowDashboard extends HTMLElement {
     this.shadowRoot.addEventListener("click", (event) => {
       const path = event.composedPath();
       const nodeFor = (selector) => path.find((node) => node instanceof Element && node.matches(selector));
+      if (nodeFor("[data-portal-nav-toggle]")) {
+        this._portalNavOpen = !this._portalNavOpen;
+        if (!this._portalNavOpen) this._portalNavExpanded = null;
+        this._scheduleRender();
+        return;
+      }
+      const navExpand = nodeFor("[data-portal-nav-expand]");
+      if (navExpand) {
+        const section = navExpand.dataset.portalNavExpand;
+        this._portalNavExpanded = this._portalNavExpanded === section ? null : section;
+        this._scheduleRender();
+        return;
+      }
+      const navPage = nodeFor("[data-portal-nav-page]");
+      if (navPage) {
+        this._selectPortalView(navPage.dataset.portalNavParent, navPage.dataset.portalNavPage);
+        return;
+      }
       const viewButton = nodeFor("[data-view]");
       if (viewButton) {
-        this._view = viewButton.dataset.view;
-        try { window.sessionStorage.setItem("battery_smartflow_ai_portal_view", this._view); } catch { /* Storage may be disabled. */ }
-        this.shadowRoot.querySelectorAll("[data-view]").forEach((tab) => {
-          tab.classList.toggle("active", tab.dataset.view === this._view);
-        });
-        this._scheduleRender();
+        this._selectPortalView(viewButton.dataset.view);
         return;
       }
       const trainingStart = nodeFor("[data-training-start]");
@@ -334,6 +351,15 @@ class BatterySmartFlowDashboard extends HTMLElement {
         this._closeOptionsFlow();
         return;
       }
+      if (event.key === "Escape" && this._portalNavOpen && event.target instanceof Element
+        && event.target.closest(".portal-navigation")) {
+        event.preventDefault();
+        this._portalNavOpen = false;
+        this._portalNavExpanded = null;
+        this._scheduleRender();
+        this.shadowRoot.querySelector("[data-portal-nav-toggle]")?.focus();
+        return;
+      }
       if (event.key === "Tab" && this._isOptionsDialogOpen()) {
         const dialog = this.shadowRoot.querySelector(".options-modal");
         const focusable = [...(dialog?.querySelectorAll(
@@ -361,11 +387,89 @@ class BatterySmartFlowDashboard extends HTMLElement {
   connectedCallback() {
     window.addEventListener("pointerup", this._finishPointer, true);
     window.addEventListener("pointercancel", this._finishPointer, true);
+    this._updatePortalClock();
+    this._portalClockTimer = window.setInterval(() => this._updatePortalClock(), 1000);
   }
 
   disconnectedCallback() {
     window.removeEventListener("pointerup", this._finishPointer, true);
     window.removeEventListener("pointercancel", this._finishPointer, true);
+    window.clearInterval(this._portalClockTimer);
+    this._portalClockTimer = null;
+  }
+
+  _selectPortalView(view, page = null) {
+    if (!["overview", "energy", "economics", "groups", "controls", "settings"].includes(view)) return;
+    this._view = view;
+    this._portalNavPage = page;
+    this._portalNavAnchor = page;
+    if (!page && this._portalNavExpanded !== view) this._portalNavExpanded = null;
+    try { window.sessionStorage.setItem("battery_smartflow_ai_portal_view", view); } catch { /* Storage may be disabled. */ }
+    if (window.matchMedia("(max-width: 700px)").matches) {
+      this._portalNavOpen = false;
+      this._portalNavExpanded = null;
+    }
+    this._scheduleRender();
+  }
+
+  _portalClockText(now = new Date()) {
+    const language = this._hass?.locale?.language;
+    try {
+      return new Intl.DateTimeFormat(language || undefined, {
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
+        hour12: this._hass?.locale?.time_format === "12" ? true
+          : this._hass?.locale?.time_format === "24" ? false : undefined,
+      }).format(now);
+    } catch {
+      return now.toLocaleTimeString();
+    }
+  }
+
+  _updatePortalClock() {
+    const clock = this.shadowRoot?.querySelector("[data-portal-clock]");
+    if (!clock) return;
+    const now = new Date();
+    clock.textContent = this._portalClockText(now);
+    clock.dateTime = now.toISOString();
+  }
+
+  _portalNavigation() {
+    const sections = [
+      ["overview", "overview"], ["energy", "energy"], ["economics", "economics"],
+      ["groups", "systems_groups", [
+        ["group_management", "manage_groups"], ["sensor_assignments", "group_wizard_sensors"],
+        ["electrical_topology", "electrical_topology"],
+      ]],
+      ["controls", "controls"],
+      ["settings", "menu_settings", [
+        ["general", "general_settings"], ["expert", "expert_settings"],
+        ["smart_mode", "smart_mode_settings"], ["surplus_loads", "surplus_loads"],
+        ["cell_protection_settings", "cell_protection_settings"],
+      ]],
+    ];
+    const active = this._view === "history" ? this._chartOriginView : this._view;
+    const items = sections.map(([view, label, children]) => {
+      const expanded = this._portalNavExpanded === view;
+      return `<div class="portal-nav-item">
+        <div class="portal-nav-heading">
+          <button type="button" class="tab ${active === view ? "active" : ""}" data-view="${view}" ${active === view ? 'aria-current="page"' : ""}>${this._escape(this._t(label))}</button>
+          ${children ? `<button type="button" class="portal-nav-expand" data-portal-nav-expand="${view}" aria-expanded="${expanded}" aria-controls="portal-nav-${view}" aria-label="${this._escape(this._t(label))}">▾</button>` : ""}
+        </div>
+        ${children ? `<div id="portal-nav-${view}" class="portal-nav-children" ${expanded ? "" : "hidden"}>
+          ${children.map(([page, key]) => `<button type="button" data-portal-nav-parent="${view}" data-portal-nav-page="${page}" ${active === view && this._portalNavPage === page ? 'aria-current="location"' : ""}>${this._escape(this._t(key))}</button>`).join("")}
+        </div>` : ""}
+      </div>`;
+    }).join("");
+    return `<nav class="portal-navigation" aria-label="${this._escape(this._t("dashboard_views"))}">
+      <div class="portal-nav-bar">
+      <button type="button" class="portal-nav-toggle" data-portal-nav-toggle aria-expanded="${this._portalNavOpen}" aria-controls="portal-nav-items">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span>${this._escape(this._t("dashboard_views"))}</span>
+      </button>
+      <time class="portal-clock" data-portal-clock aria-label="${this._escape(this._t("portal_clock"))}">${this._escape(this._portalClockText())}</time>
+      </div>
+      <div id="portal-nav-items" class="portal-nav-items" ${this._portalNavOpen ? "" : "hidden"}>${items}</div>
+    </nav>`;
   }
 
   _scheduleRender() {
@@ -1400,8 +1504,8 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const topology = entry.electrical_topology || {};
       const topologyDiagram = this._topologyDiagram(topology);
       const shadowAllocation = this._shadowAllocationCard(entry);
-      const groupActions = `<div class="group-wizard-actions" role="group" aria-label="${this._escape(this._t("systems_groups"))}"><button class="apply" type="button" data-group-action="group_create" data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("group_create"))}</button><button class="apply" type="button" data-group-action="group_edit_select" data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("group_edit_select"))}</button><button class="apply" type="button" data-group-action="group_remove" data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("group_remove"))}</button></div>`;
-      return `<div class="group-summary-entry">${entry.system ? `<small>${this._escape(entry.system)}</small>` : ""}<div class="group-summary-grid">${groups}${ungrouped}${empty}</div>${shadowAllocation}${groupActions}<p class="muted group-config-hint">${this._escape(this._t("group_config_hint"))}</p><div class="section-head"><h3>${this._escape(this._t("energy_scopes"))}</h3><button class="apply" type="button" data-energy-scope-manage data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("manage_energy_scopes"))}</button></div><div class="group-summary-grid">${scopes}${scopeEmpty}</div><h3>${this._escape(this._t("electrical_topology"))}</h3>${topologyDiagram}</div>`;
+      const groupActions = `<div class="group-wizard-actions" tabindex="-1" data-nav-anchor="group_management" role="group" aria-label="${this._escape(this._t("systems_groups"))}"><button class="apply" type="button" data-group-action="group_create" data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("group_create"))}</button><button class="apply" type="button" data-group-action="group_edit_select" data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("group_edit_select"))}</button><button class="apply" type="button" data-group-action="group_remove" data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("group_remove"))}</button></div>`;
+      return `<div class="group-summary-entry">${entry.system ? `<small>${this._escape(entry.system)}</small>` : ""}<div class="group-summary-grid">${groups}${ungrouped}${empty}</div>${shadowAllocation}${groupActions}<p class="muted group-config-hint" tabindex="-1" data-nav-anchor="sensor_assignments">${this._escape(this._t("group_config_hint"))}</p><div class="section-head"><h3>${this._escape(this._t("energy_scopes"))}</h3><button class="apply" type="button" data-energy-scope-manage data-entry-id="${this._escape(entry.entry_id)}">${this._escape(this._t("manage_energy_scopes"))}</button></div><div class="group-summary-grid">${scopes}${scopeEmpty}</div><h3 tabindex="-1" data-nav-anchor="electrical_topology">${this._escape(this._t("electrical_topology"))}</h3>${topologyDiagram}</div>`;
     }).join("");
     return `<section class="section"><div class="section-head"><h2>${this._escape(this._t("battery_groups"))}</h2></div>${content}</section>`;
   }
@@ -3628,11 +3732,29 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .autarky-gauge-fill{transition:stroke-dasharray .7s ease-in-out}
         .gauge-unavailable .autarky-gauge-fill{transition:none}
         @media(prefers-reduced-motion:reduce){.autarky-gauge-fill{transition:none}}
+        .portal-navigation{display:block;margin:0 0 22px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#1d2428;box-shadow:0 3px 12px #0003}
+        .portal-nav-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+        .portal-nav-toggle,.portal-nav-expand,.portal-nav-children button{font:inherit;color:#e7e9eb;cursor:pointer;border:1px solid #414a50;background:#252d32;border-radius:8px}
+        .portal-nav-toggle{display:inline-flex;align-items:center;gap:9px;padding:8px 12px;min-height:40px}
+        .portal-nav-toggle svg{color:#40c5df;flex:none}
+        .portal-clock{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;color:#e7e9eb;padding:7px 10px;border:1px solid #35444b;border-radius:8px;background:#202b30}
+        .portal-nav-items{display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+        .portal-navigation [hidden]{display:none!important}
+        .portal-nav-item{min-width:0}
+        .portal-nav-heading{display:flex;align-items:stretch;gap:3px}
+        .portal-nav-heading .tab{font:inherit;min-height:40px}
+        .portal-nav-expand{padding:0 10px;min-height:40px}
+        .portal-nav-expand[aria-expanded="true"]{border-color:#28a7c2;color:#65d5e9}
+        .portal-nav-children{display:grid;gap:4px;padding:6px 0 0 10px}
+        .portal-nav-children button{text-align:start;padding:8px 10px;font-size:.92em;min-height:36px}
+        .portal-nav-children button[aria-current]{border-color:#28a7c2;color:#65d5e9;background:#18343d}
+        .portal-navigation button:focus-visible{outline:2px solid #40c5df;outline-offset:2px}
+        @media(max-width:700px){.portal-nav-items{display:grid;grid-template-columns:1fr}.portal-nav-heading .tab{flex:1;text-align:start}.portal-nav-children button{min-height:40px}}
       </style>
       <main class="shell">
+        ${this._portalNavigation()}
         <header><div><p class="sub">${this._escape(this._t("subtitle"))}</p><small class="versionline">${this._escape(this._t("version"))} ${this._escape(this._panel?.config?.integration_version || "—")} · ${this._escape(this._t("dashboard_version"))} ${this._escape(this._panel?.config?.dashboard_version || "—")}</small><a class="home-link" href="/" data-home>← ${this._escape(this._t("home_assistant"))}</a></div><div class="badge">● ${this._escape(this._t("live"))} ${this._escape(updated)}</div></header>
         <section class="section"><div class="section-head"><h2>${this._escape(this._t("energy_overview"))}</h2><small>${this._escape(this._t("live_values"))}</small></div><div class="metric-groups">${cards}</div></section>
-        <nav aria-label="${this._escape(this._t("dashboard_views"))}"><button class="tab ${this._view === "overview" ? "active" : ""}" data-view="overview">${this._escape(this._t("overview"))}</button><button class="tab ${this._view === "energy" ? "active" : ""}" data-view="energy">${this._escape(this._t("energy"))}</button><button class="tab ${this._view === "economics" ? "active" : ""}" data-view="economics">${this._escape(this._t("economics"))}</button><button class="tab ${this._view === "groups" ? "active" : ""}" data-view="groups">${this._escape(this._t("systems_groups"))}</button><button class="tab ${this._view === "controls" ? "active" : ""}" data-view="controls">${this._escape(this._t("controls"))}</button><button class="tab ${this._view === "settings" ? "active" : ""}" data-view="settings">${this._escape(this._t("menu_settings"))}</button></nav>
         ${this._optionsFlowEditor()}
         ${this._cellNoticeView(entities)}
         ${activeContent}
@@ -3653,6 +3775,24 @@ class BatterySmartFlowDashboard extends HTMLElement {
       template.innerHTML = markup;
       this._patchRenderChildren(this.shadowRoot, template.content);
       this._renderStyleReady = true;
+    }
+    this._updatePortalClock();
+    if (this._portalNavAnchor) {
+      const page = this._portalNavAnchor;
+      this._portalNavAnchor = null;
+      const groupPages = ["group_management", "sensor_assignments", "electrical_topology"];
+      const settingPages = ["general", "expert", "smart_mode", "surplus_loads", "cell_protection_settings"];
+      const target = groupPages.includes(page)
+        ? this.shadowRoot.querySelector(`[data-nav-anchor="${page}"]`)
+        : settingPages.includes(page)
+          ? this.shadowRoot.querySelector(`[data-dashboard-setting="${page}"]`)
+          : null;
+      if (target) {
+        target.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        target.focus({ preventScroll: true });
+      } else {
+        this.shadowRoot.querySelector("[data-portal-nav-toggle]")?.focus();
+      }
     }
     if (this._focusOptionsDialog) {
       this._focusOptionsDialog = false;
