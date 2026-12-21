@@ -75,12 +75,14 @@ class GridHistory:
         self._stable_import_cycles = 0
         self._stable_export_cycles = 0
         self._near_target_cycles = 0
+        self._small_export_cycles = 0
 
     def reset(self) -> None:
         self._samples.clear()
         self._stable_import_cycles = 0
         self._stable_export_cycles = 0
         self._near_target_cycles = 0
+        self._small_export_cycles = 0
 
     def update(
         self,
@@ -100,6 +102,7 @@ class GridHistory:
         """
 
         if not valid:
+            self._small_export_cycles = 0
             # An unavailable reading is not a real zero-watt measurement. Keep
             # the last valid context without adding a false sample that could
             # distort the controller's averages or fast-change detection.
@@ -142,6 +145,7 @@ class GridHistory:
 
         grid_delta_w = grid_now_w - previous
 
+        self._small_export_cycles = self._small_export_cycles + 1 if grid_now_w <= -8.0 else 0
         stable_import = grid_now_w >= float(self.config.stable_import_threshold_w)
         stable_export = grid_now_w <= -float(self.config.stable_export_threshold_w)
 
@@ -181,6 +185,7 @@ class GridHistory:
             stable_import_cycles=int(self._stable_import_cycles),
             stable_export_cycles=int(self._stable_export_cycles),
             near_target_cycles=int(self._near_target_cycles),
+            small_export_cycles=int(self._small_export_cycles),
             fast_load_rise_detected=bool(fast_load_rise_detected),
             fast_load_drop_detected=bool(fast_load_drop_detected),
             post_load_drop_hold_active=False,

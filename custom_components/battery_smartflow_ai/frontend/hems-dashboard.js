@@ -3507,11 +3507,14 @@ class BatterySmartFlowDashboard extends HTMLElement {
       ? `<p>${this._escape(this._t("cell_notice_voltage"))} ${number(notice.cell_v, 3)} V</p>` : "";
     const threshold = notice.warning_v != null && notice.kind?.startsWith("cell_")
       ? `<p>${this._escape(this._t("cell_notice_warning_threshold"))} ${number(notice.warning_v, 3)} V</p>` : "";
+    const taperThreshold = notice.kind === "cell_taper" && Number.isFinite(notice.taper_end_v)
+      ? `<p>${this._escape(this._t("cell_notice_taper_threshold"))} ${number(notice.taper_end_v, 3)} V</p>` : "";
+    const advice = notice.kind === "cell_taper" ? "cell_notice_taper_advice" : "cell_notice_advice";
     const eventTime = Number.isFinite(notice.at)
       ? `<p>${this._escape(this._t("cell_notice_event_time"))} ${this._escape(new Date(notice.at * 1000).toLocaleString(this._hass?.locale?.language || "en"))}</p>` : "";
     const floor = notice.floor != null
       ? `<p><strong>${this._escape(this._t("cell_notice_floor"))} ${number(notice.floor)} %</strong></p>` : "";
-    return `<div class="options-modal-backdrop" role="presentation"><section class="options-modal" role="dialog" aria-modal="true" aria-labelledby="cell-notice-title"><div class="options-modal-header"><div><h2 id="cell-notice-title">${this._escape(this._t("cell_notice_title"))}</h2><small>${this._escape(notice.system)}</small></div></div><p><strong>${this._escape(this._t(kind))}${detail}</strong></p>${voltage}${threshold}${eventTime}${floor}<p>${this._escape(this._t("cell_notice_advice"))}</p><div class="settings-actions">${action("settings", "cell_notice_settings")}${action("minimize", "cell_notice_later")}${action("acknowledge", "cell_notice_ack")}</div></section></div>`;
+    return `<div class="options-modal-backdrop" role="presentation"><section class="options-modal" role="dialog" aria-modal="true" aria-labelledby="cell-notice-title"><div class="options-modal-header"><div><h2 id="cell-notice-title">${this._escape(this._t("cell_notice_title"))}</h2><small>${this._escape(notice.system)}</small></div></div><p><strong>${this._escape(this._t(kind))}${detail}</strong></p>${voltage}${threshold}${taperThreshold}${eventTime}${floor}<p>${this._escape(this._t(advice))}</p><div class="settings-actions">${action("settings", "cell_notice_settings")}${action("minimize", "cell_notice_later")}${action("acknowledge", "cell_notice_ack")}</div></section></div>`;
   }
 
   _overviewMetrics(entities) {

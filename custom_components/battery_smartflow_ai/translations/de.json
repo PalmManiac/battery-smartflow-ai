@@ -443,6 +443,7 @@
         "title": "Battery SmartFlow AI einstellen – Expertenmodus",
         "description": "Erweiterte Schutz-, Diagnose- und Planungsfunktionen. Die lernbasierte Ladefenster-Planung wird automatisch verwendet, sobald genügend Lerndaten vorhanden sind. Bei Bedarf kann sie hier deaktiviert werden. Für den Zellspannungs-Schutz muss zuerst der Expertenmodus aktiviert werden.",
         "data": {
+          "discharge_grid_target_w": "Ziel-Netzbezug beim Entladen",
           "expert_mode_enabled": "Expertenmodus aktivieren",
           "full_charge_maintenance_enabled": "Volladungswartung verwenden",
           "cold_protection_wakeup_enabled": "Batterieheizung bei Kälteschutz anstoßen (SF2400Pro-Test)",
@@ -452,6 +453,7 @@
           "native_capacity_override_kwh": "Gesamtkapazität bei unbekanntem Pack-Profil (kWh)"
         },
         "data_description": {
+          "discharge_grid_target_w": "Angestrebter Netzbezug während der Entladung. 0 W zielt auf einen ausgeglichenen Netzanschluss. Ein kleiner positiver Wert kann unbeabsichtigte Einspeisung reduzieren.",
           "expert_mode_enabled": "Aktiviert den erweiterten Expertenbereich für zusätzliche Schutz- und Diagnosefunktionen.",
           "full_charge_maintenance_enabled": "Erlaubt BSFAI, zu günstigen Zeitpunkten eine schonende Volladung zu planen. Dies ist kein BMS-Kalibrierungsbefehl.",
           "cold_protection_wakeup_enabled": "Experimentell: Bei bestätigtem Kälteschutz und PV-Tagesprognose den AC-Eingangsmodus anfordern. Die Grenze bleibt bei 0 W, solange die separate 50-W-Option nicht aktiviert ist. Andere Schutzsperren bleiben bestehen.",

@@ -638,7 +638,9 @@
   "cell_notice_bms": "The BMS reports active protection.",
   "cell_notice_warning_threshold": "Warning threshold",
   "cell_notice_event_time": "Event time",
-  "cell_notice_taper": "Discharge limited due to low cell voltage",
+  "cell_notice_taper": "Cell voltage in the gradual power-limiting range",
+  "cell_notice_taper_threshold": "Upper boundary of the limiting range",
+  "cell_notice_taper_advice": "Below the upper boundary, permitted discharge power can gradually decrease. The warning threshold marks the start of the warning range. This notice describes the time of the reading.",
   "cell_notice_released": "Temporary minimum SoC removed",
   "cell_notice_settings_help": "These options apply to this BSFAI entry. Adaptive protection requires expert mode, cell-voltage protection and native control. Full-charge maintenance may request charging to 100%."
 }

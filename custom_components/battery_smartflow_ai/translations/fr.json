@@ -443,6 +443,7 @@
         "title": "Paramètres de Battery SmartFlow AI – Mode expert",
         "description": "Fonctions avancées de protection, de diagnostic et de planification. La planification apprise des fenêtres de charge est utilisée automatiquement dès que suffisamment de données sont disponibles. Elle peut être désactivée ici si nécessaire. La protection par tension de cellule nécessite d’abord l’activation du mode expert.",
         "data": {
+          "discharge_grid_target_w": "Soutirage réseau cible en décharge",
           "expert_mode_enabled": "Activer le mode expert",
           "full_charge_maintenance_enabled": "Utiliser l’entretien par charge complète",
           "cold_protection_wakeup_enabled": "Réveiller le chauffage en cas de protection contre le froid (test SF2400Pro)",
@@ -452,6 +453,7 @@
           "native_capacity_override_kwh": "Total capacity for an unknown pack profile (kWh)"
         },
         "data_description": {
+          "discharge_grid_target_w": "Soutirage souhaité pendant la décharge. 0 W vise un raccordement équilibré. Une petite valeur positive peut réduire l’injection involontaire.",
           "expert_mode_enabled": "Active la zone expert avancée pour des fonctions supplémentaires de protection et de diagnostic.",
           "full_charge_maintenance_enabled": "Autorise BSFAI à planifier une charge complète protectrice à un moment favorable. Il ne s’agit pas d’une commande d’étalonnage du BMS.",
           "cold_protection_wakeup_enabled": "Expérimental : en cas de protection contre le froid confirmée et de prévision PV diurne, demander le mode d’entrée CA pour réveiller le chauffage. La limite reste à 0 W sauf si l’option distincte de 50 W est activée. Les autres protections restent actives.",

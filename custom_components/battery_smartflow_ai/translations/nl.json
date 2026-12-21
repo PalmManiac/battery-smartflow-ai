@@ -443,6 +443,7 @@
         "title": "Battery SmartFlow AI instellen – Expertmodus",
         "description": "Geavanceerde beschermings-, diagnose- en planningsfuncties. De lerende laadvensterplanning wordt automatisch gebruikt zodra voldoende leerdata beschikbaar is. Indien nodig kan deze hier worden uitgeschakeld. Voor celspanningsbescherming moet eerst de expertmodus worden geactiveerd.",
         "data": {
+          "discharge_grid_target_w": "Gewenste netafname bij ontladen",
           "expert_mode_enabled": "Expertmodus inschakelen",
           "full_charge_maintenance_enabled": "Onderhoud met volledige lading gebruiken",
           "cold_protection_wakeup_enabled": "Accuverwarming bij koudebeveiliging activeren (SF2400Pro-test)",
@@ -452,6 +453,7 @@
           "native_capacity_override_kwh": "Total capacity for an unknown pack profile (kWh)"
         },
         "data_description": {
+          "discharge_grid_target_w": "Gewenste netafname tijdens ontladen. 0 W streeft naar een evenwichtige netaansluiting. Een kleine positieve waarde kan onbedoelde teruglevering verminderen.",
           "expert_mode_enabled": "Activeert het uitgebreide expertgedeelte voor aanvullende beschermings- en diagnosefuncties.",
           "full_charge_maintenance_enabled": "Laat BSFAI op gunstige momenten een beschermende volledige lading plannen. Dit is geen BMS-kalibratieopdracht.",
           "cold_protection_wakeup_enabled": "Experimenteel: bij bevestigde koudebeveiliging en een PV-dagprognose de AC-ingangsmodus aanvragen om de verwarming te starten. De limiet blijft 0 W tenzij de aparte 50 W-optie is ingeschakeld. Andere beveiligingen blijven actief.",
