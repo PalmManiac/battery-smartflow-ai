@@ -54,6 +54,7 @@ class NeutralPackState:
     protection_active: MeasuredValue[bool]
     last_message_at: datetime | None
     heating_active: MeasuredValue[bool] = field(default_factory=lambda: MeasuredValue.absent(ValueValidity.MISSING))
+    reported_power_w: MeasuredValue[float] = field(default_factory=lambda: MeasuredValue.absent(ValueValidity.MISSING))
 
 
 @dataclass(frozen=True, slots=True)

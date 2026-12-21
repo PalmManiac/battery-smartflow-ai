@@ -640,6 +640,7 @@ class NativeSourceFusion:
             if "power" in pack:
                 destination["charge_power_w"] = message.retained
                 destination["discharge_power_w"] = message.retained
+                destination["reported_power_w"] = message.retained
             if "faultLevel" in pack:
                 destination["protection_active"] = message.retained
 

@@ -63,6 +63,7 @@ from .core.full_charge_maintenance import (
     MaintenanceWindow,
 )
 from .core.models import ValueValidity
+from .core.models.states import MeasuredValue
 from .device_profiles import DEVICE_PROFILES
 from .diagnostic_values import (
     safe_diagnostic_sensor_value,
@@ -77,6 +78,7 @@ from .native_device_overview import (
     NativeDisplayValueState,
     legacy_display_retains_stale_value,
 )
+from .native_pack_display import infer_pack_display_direction
 from .native_entity_availability import (
     OPTIONAL_NATIVE_MAIN_SENSOR_KEYS,
     optional_native_main_sensor_available,
@@ -2465,6 +2467,38 @@ class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
                 return system
         return None
 
+    def _pack_display_direction(self, item):
+        """Return a display-only estimate for a sparse legacy pack report."""
+        if self._kind != "pack" or item is None:
+            return None
+        parent = self._parent_system()
+        if parent is None:
+            return None
+        return infer_pack_display_direction(
+            model=parent.model,
+            online=parent.online,
+            system=parent.measurements,
+            pack=item.measurements,
+            now=dt_util.utcnow(),
+        )
+
+    def _pack_display_measurement(self, item, measured):
+        key = self.entity_description.measurement_key
+        if self._kind != "pack" or key not in {
+            "charge_power_w", "discharge_power_w", "power_w", "status"
+        }:
+            return measured
+        estimate = self._pack_display_direction(item)
+        if estimate is None:
+            return measured
+        value = {
+            "charge_power_w": estimate.charge_w,
+            "discharge_power_w": estimate.discharge_w,
+            "power_w": estimate.discharge_w - estimate.charge_w,
+            "status": "charge" if estimate.charge_w > 0 else "discharge",
+        }[key]
+        return MeasuredValue.available(value, observed_at=estimate.observed_at)
+
     def _measurement_display_state(
         self,
         measured,
@@ -2565,6 +2599,13 @@ class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
     def extra_state_attributes(self):
         item = self._item()
         attributes = {}
+        if self._kind == "pack" and self.entity_description.measurement_key in {
+            "charge_power_w", "discharge_power_w", "power_w", "status"
+        }:
+            estimate = self._pack_display_direction(item)
+            if estimate is not None:
+                attributes["direction_source"] = estimate.source
+                attributes["direction_confidence"] = estimate.confidence
         if self._kind == "main" and item is not None:
             attributes["v4_migration_binding"] = (
                 "confirmed" if item.migration_bound else "not_bound"
@@ -2640,6 +2681,7 @@ class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
         description = self.entity_description
         if description.source == "measurement":
             measured = item.measurements.get(description.measurement_key)
+            measured = self._pack_display_measurement(item, measured)
             if (
                 description.measurement_key == "localAPIEnable"
                 and (measured is None or not measured.valid)
@@ -2675,6 +2717,7 @@ class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
         source = self.entity_description.source
         if source == "measurement":
             measured = item.measurements.get(self.entity_description.measurement_key)
+            measured = self._pack_display_measurement(item, measured)
             if self.entity_description.measurement_key == "smartMode":
                 return smart_mode_state(
                     self._measurement_value_for_display(measured)
