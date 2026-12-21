@@ -639,7 +639,9 @@
   "cell_notice_bms": "Het BMS meldt actieve beveiliging.",
   "cell_notice_warning_threshold": "Waarschuwingsgrens",
   "cell_notice_event_time": "Tijdstip van de melding",
-  "cell_notice_taper": "Ontladen beperkt door lage celspanning",
+  "cell_notice_taper": "Celspanning in het bereik van geleidelijke vermogensbegrenzing",
+  "cell_notice_taper_threshold": "Bovengrens van het begrenzingsbereik",
+  "cell_notice_taper_advice": "Onder de bovengrens kan het toegestane ontlaadvermogen geleidelijk afnemen. De waarschuwingsgrens markeert het begin van het waarschuwingsbereik. Deze melding beschrijft het tijdstip van de meting.",
   "cell_notice_released": "Tijdelijk minimum-SoC opgeheven",
   "cell_notice_settings_help": "Deze opties gelden voor deze BSFAI-configuratie. Adaptieve beveiliging vereist de expertenmodus, celspanningsbeveiliging en native besturing. Onderhoud kan laden tot 100% aanvragen."
 }

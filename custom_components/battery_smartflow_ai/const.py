@@ -163,6 +163,7 @@ SETTING_VALLEY_FACTOR = "valley_factor"
 SETTING_VERY_CHEAP_PRICE = "very_cheap_price"
 
 # --- New runtime settings for V3.5.0 ---
+SETTING_DISCHARGE_GRID_TARGET_W = "discharge_grid_target_w"
 SETTING_CELL_VOLTAGE_WARNING = "cell_voltage_warning"
 SETTING_CELL_VOLTAGE_CUTOFF = "cell_voltage_cutoff"
 SETTING_CELL_VOLTAGE_RESUME = "cell_voltage_resume"

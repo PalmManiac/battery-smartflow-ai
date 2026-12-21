@@ -23,6 +23,7 @@ from .battery_groups import (
     save_group,
 )
 from .const import (
+    SETTING_DISCHARGE_GRID_TARGET_W,
     CONF_AC_MODE_ENTITY,
     CONF_ADDITIONAL_BATTERY_CHARGE_ENTITY,
     CONF_ADDITIONAL_BATTERY_DISCHARGE_ENTITY,
@@ -4413,6 +4414,10 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
 
         options_schema = vol.Schema(
             {
+                vol.Optional(SETTING_DISCHARGE_GRID_TARGET_W): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=0, max=50, step=1,
+                        mode=selector.NumberSelectorMode.BOX, unit_of_measurement="W")
+                ),
                 vol.Optional(CONF_EXPERT_MODE_ENABLED): selector.BooleanSelector(),
                 vol.Optional(SETTING_LEARNED_PLANNING_ENABLED): selector.BooleanSelector(),
                 vol.Optional(SETTING_FULL_CHARGE_MAINTENANCE_ENABLED): selector.BooleanSelector(),
@@ -4442,6 +4447,8 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             })
 
         suggested_values = {
+            **({SETTING_DISCHARGE_GRID_TARGET_W: preview[SETTING_DISCHARGE_GRID_TARGET_W]}
+               if SETTING_DISCHARGE_GRID_TARGET_W in preview else {}),
             CONF_EXPERT_MODE_ENABLED: preview.get(
                 CONF_EXPERT_MODE_ENABLED,
                 DEFAULT_EXPERT_MODE_ENABLED,

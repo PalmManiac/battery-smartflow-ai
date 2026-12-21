@@ -153,6 +153,7 @@ class GridHistoryState:
     stable_import_cycles: int = 0
     stable_export_cycles: int = 0
     near_target_cycles: int = 0
+    small_export_cycles: int = 0
 
     fast_load_rise_detected: bool = False
     fast_load_drop_detected: bool = False

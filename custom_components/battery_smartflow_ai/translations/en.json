@@ -529,6 +529,7 @@
         "title": "Battery SmartFlow AI settings – Expert mode",
         "description": "Advanced protection, diagnostic and planning functions. Learned charge-window planning is used automatically once enough learning data is available. It can be disabled here if needed. Cell-voltage protection requires expert mode to be enabled first.",
         "data": {
+          "discharge_grid_target_w": "Target grid import during discharge",
           "expert_mode_enabled": "Enable expert mode",
           "full_charge_maintenance_enabled": "Use full-charge maintenance",
           "cold_protection_wakeup_enabled": "Wake battery heating in cold protection (SF2400Pro test)",
@@ -538,6 +539,7 @@
           "native_capacity_override_kwh": "Total capacity for an unknown pack profile (kWh)"
         },
         "data_description": {
+          "discharge_grid_target_w": "Desired grid import during discharge. 0 W targets a balanced grid connection. A small positive value can reduce unintended export.",
           "expert_mode_enabled": "Enables the advanced expert area for additional protection and diagnostic functions.",
           "full_charge_maintenance_enabled": "Allows BSFAI to plan a protective full charge at favorable times. This is not a BMS calibration command.",
           "cold_protection_wakeup_enabled": "Experimental: with confirmed cold protection and a daytime PV forecast, request AC input mode to wake the battery heater. The limit remains 0 W unless the separate 50 W option is enabled. No other protection command is unlocked.",

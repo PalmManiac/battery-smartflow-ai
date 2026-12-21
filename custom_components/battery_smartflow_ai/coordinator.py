@@ -30,6 +30,7 @@ from .adaptive_cell_protection import (
 )
 from .soc_plausibility import SocAccountingDecision, evaluate_soc_for_accounting
 from .const import (
+    SETTING_DISCHARGE_GRID_TARGET_W,
     DOMAIN,
     UPDATE_INTERVAL,
     DIRECT_SHELLY_POLL_INTERVAL_S,
@@ -4427,6 +4428,14 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not isinstance(overrides, dict):
             overrides = {}
         profile = merge_profile_with_overrides(self.device_profile_key, overrides)
+        # Preserve the device profile until the user explicitly selects a target.
+        if SETTING_DISCHARGE_GRID_TARGET_W in self.entry.options:
+            try:
+                target = float(self.entry.options[SETTING_DISCHARGE_GRID_TARGET_W])
+                if math.isfinite(target) and 0 <= target <= 50:
+                    profile["DISCHARGE_TARGET_IMPORT_W"] = target
+            except (TypeError, ValueError):
+                pass
         candidate = self.entry.options.get(CONF_REGULATION_TRAINING_CANDIDATE)
         previous_key = self._training_active_key
         active_key = None
@@ -4624,6 +4633,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 notices.append({
                     **event, "id": uuid4().hex, "system": label,
                     "warning_v": warning, "cutoff_v": cutoff,
+                    "taper_end_v": warning + VOLTAGE_TAPER_BAND_V,
                     "soc": soc_value, "cell_observed_at": cell_at,
                 })
         for device_id in controlled.difference(fresh_states):
