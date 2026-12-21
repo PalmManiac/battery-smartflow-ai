@@ -462,6 +462,10 @@ class BatterySmartFlowDashboard extends HTMLElement {
     }).join("");
     return `<nav class="portal-navigation" aria-label="${this._escape(this._t("dashboard_views"))}">
       <div class="portal-nav-bar">
+      <button type="button" class="portal-brand" data-view="overview" aria-label="Battery SmartFlow AI">
+        <img src="/battery_smartflow_ai/brand/dark_icon.png" alt="" width="32" height="32">
+        <span>Battery SmartFlow AI</span>
+      </button>
       <button type="button" class="portal-nav-toggle" data-portal-nav-toggle aria-expanded="${this._portalNavOpen}" aria-controls="portal-nav-items">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <span>${this._escape(this._t("dashboard_views"))}</span>
@@ -3736,12 +3740,15 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .gauge-unavailable .autarky-gauge-fill{transition:none}
         @media(prefers-reduced-motion:reduce){.autarky-gauge-fill{transition:none}}
         .portal-navigation{display:block;margin:0 0 16px;padding:0 0 4px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}
-        .portal-nav-bar{display:flex;align-items:center;gap:8px;min-height:30px}
+        .portal-nav-bar{display:flex;align-items:center;gap:14px;min-height:38px}
+        .portal-brand{display:inline-flex;align-items:center;gap:8px;flex:none;padding:0 10px 0 0;border:0;border-inline-end:1px solid var(--line);background:transparent;color:#e7e9eb;font:inherit;font-size:15px;font-weight:650;cursor:pointer;white-space:nowrap}
+        .portal-brand img{display:block;width:32px;height:32px;border-radius:5px;object-fit:contain}
         .portal-nav-toggle,.portal-nav-expand,.portal-nav-children button,.portal-nav-heading .tab{font:inherit;color:#c4c8cc;cursor:pointer;border:0;background:transparent;border-radius:4px}
-        .portal-nav-toggle{display:inline-flex;align-items:center;gap:6px;padding:3px 6px;min-height:28px;flex:none;font-size:13px}
+        .portal-nav-toggle{display:none;align-items:center;gap:6px;padding:3px 6px;min-height:28px;flex:none;font-size:13px}
         .portal-nav-toggle svg{width:18px;height:18px;flex:none}
         .portal-clock{font-variant-numeric:tabular-nums;font-weight:500;font-size:13px;white-space:nowrap;color:var(--muted);margin-inline-start:auto;padding:3px 2px}
         .portal-nav-items{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin:0;padding:0}
+        @media(min-width:701px){.portal-navigation .portal-nav-items[hidden]{display:flex!important}}
         .portal-navigation [hidden]{display:none!important}
         .portal-nav-item{position:relative;min-width:0}
         .portal-nav-heading{display:flex;align-items:center;gap:0}
@@ -3755,9 +3762,11 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .portal-nav-children button[aria-current]{color:#65d5e9}
         .portal-navigation button:focus-visible{outline:2px solid #40c5df;outline-offset:1px}
         @media(max-width:700px){
-          .portal-nav-bar{flex-wrap:wrap;justify-content:space-between}
-          .portal-clock{order:1}
-          .portal-nav-items{order:2;display:grid;grid-template-columns:1fr;width:100%;gap:2px}
+          .portal-nav-bar{flex-wrap:wrap;gap:6px;justify-content:space-between}
+          .portal-brand{border:0;padding:0}
+          .portal-nav-toggle{display:inline-flex;order:1}
+          .portal-clock{order:2}
+          .portal-nav-items{order:3;display:grid;grid-template-columns:1fr;width:100%;gap:2px}
           .portal-nav-heading .tab{flex:1;text-align:start;min-height:36px}
           .portal-nav-expand,.portal-nav-children button{min-height:36px}
           .portal-nav-children{position:static;min-width:0;margin:0 0 3px 12px;box-shadow:none;border:0;background:transparent}

@@ -41,6 +41,7 @@ from .energy_scopes import normalize_energy_scope_config, selected_energy_scope
 
 _PANEL_PATH = "battery-smartflow-ai"
 _PANEL_URL = "/battery_smartflow_ai/hems-dashboard.js"
+_BRAND_ICON_URL = "/battery_smartflow_ai/brand/dark_icon.png"
 _SF2400AC_IMAGE_URL = "/battery_smartflow_ai/images/sf2400ac.png"
 _SF2400AC_PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf2400ac-plus.png"
 _SF2400ACPRO_IMAGE_URL = "/battery_smartflow_ai/images/sf2400acpro.png"
@@ -521,6 +522,11 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     StaticPathConfig(
                         _PANEL_URL,
                         str(frontend_dir / "hems-dashboard.js"),
+                        cache_headers=True,
+                    ),
+                    StaticPathConfig(
+                        _BRAND_ICON_URL,
+                        str(frontend_dir.parent / "brand" / "dark_icon.png"),
                         cache_headers=True,
                     ),
                     *[

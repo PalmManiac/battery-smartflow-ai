@@ -67,3 +67,7 @@ for (const language of ["de", "en", "fr", "nl"]) {
 assert.match(source, /\.portal-navigation\{[^}]*border-bottom:1px solid var\(--line\)[^}]*background:transparent/);
 assert.match(source, /\.portal-nav-bar\{display:flex;align-items:center/);
 assert.match(source, /\.portal-nav-heading \.tab\.active\{[^}]*box-shadow:inset 0 -2px/);
+
+assert.match(dashboard._portalNavigation(), /class="portal-brand" data-view="overview"/);
+assert.match(dashboard._portalNavigation(), /src="\/battery_smartflow_ai\/brand\/dark_icon\.png"/);
+assert.match(source, /@media\(min-width:701px\)\{\.portal-navigation \.portal-nav-items\[hidden\]\{display:flex!important\}/);
