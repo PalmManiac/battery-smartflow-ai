@@ -1,4 +1,5 @@
 {
+  "portal_clock": "Ortszeit",
   "grid_connection_warning_title": "Keine Verbindung zum Stromnetz",
   "grid_connection_warning_body": "Das Gerät meldet keine Stromnetzverbindung. Trotz angeforderter AC-Leistung ist kein entsprechender Energiefluss messbar. Prüfe den Netzanschluss und gegebenenfalls eine vorgeschaltete Schaltsteckdose. Die Datenverbindung kann weiterhin funktionieren.",
   "surplus_loads": "Überschussverbraucher",
