@@ -101,6 +101,7 @@ from .native_device_overview import (
     with_control_state,
 )
 from .native_offline_bootstrap import cached_local_bootstrap
+from .native_pack_display import pack_display_diagnostics
 from .native_source_fusion import NativeSourceFusion
 from .native_statistics import NativeEnergyAccumulator
 from .native_transport_metrics import NativeTransportMetrics
@@ -400,14 +401,19 @@ class NativeZendureRuntime:
         now = datetime.now(timezone.utc)
         for system_id in system_ids:
             state = self._states.get(system_id)
+            device = self._inventory.devices.get(system_id)
             states[system_id] = {
                 "normalized_state": asdict(state) if state is not None else None,
+                "pack_display_diagnostics": (
+                    {_public_id("PACK", key): value for key, value in pack_display_diagnostics(
+                        state, now, model=device.model, online=device.online
+                    ).items()} if state is not None and device is not None else {}
+                ),
                 "raw_properties_by_transport": (
                     self._normalizer.debug_property_snapshot(system_id)
                     if self._normalizer is not None else {}
                 ),
             }
-            device = self._inventory.devices.get(system_id)
             if device is None:
                 continue
             control_state = (

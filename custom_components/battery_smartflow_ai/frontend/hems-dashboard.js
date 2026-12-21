@@ -1643,9 +1643,13 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const visible = heater
       ? [heater, ...ordered.slice(0, Math.max(0, limit - 1))]
       : ordered.slice(0, limit);
-    return visible.map((entity) =>
-      `<div class="detail-row"><span>${this._escape(this._detailLabel(entity, systemName, packNumber))}</span><strong>${this._escape(this._value(entity))}</strong></div>`
-    ).join("");
+    return visible.map((entity) => {
+      const inferred = entity.attributes?.direction_source === "system_direction";
+      const estimateLabel = inferred ? this._escape(this._t("pack_direction_estimated")) : "";
+      const marker = inferred
+        ? ` <small title="${estimateLabel}" aria-label="${estimateLabel}">≈</small>` : "";
+      return `<div class="detail-row"><span>${this._escape(this._detailLabel(entity, systemName, packNumber))}</span><strong>${this._escape(this._value(entity))}${marker}</strong></div>`;
+    }).join("");
   }
 
   _controls(entities) {

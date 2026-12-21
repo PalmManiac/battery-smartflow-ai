@@ -642,5 +642,6 @@
   "cell_notice_taper_threshold": "Obergrenze des Begrenzungsbereichs",
   "cell_notice_taper_advice": "Beim Unterschreiten der Obergrenze kann die zulässige Entladeleistung schrittweise sinken. Die Warnschwelle kennzeichnet den Beginn des Warnbereichs. Der Hinweis beschreibt den Zeitpunkt der Messung.",
   "cell_notice_released": "Vorübergehendes SoC-Minimum aufgehoben",
-  "cell_notice_settings_help": "Die Optionen gelten für diesen BSFAI-Eintrag. Der adaptive Schutz benötigt Expertenmodus, Zellspannungsschutz und native Steuerung. Die Vollladungswartung kann eine Ladung auf 100 % anfordern."
+  "cell_notice_settings_help": "Die Optionen gelten für diesen BSFAI-Eintrag. Der adaptive Schutz benötigt Expertenmodus, Zellspannungsschutz und native Steuerung. Die Vollladungswartung kann eine Ladung auf 100 % anfordern.",
+  "pack_direction_estimated": "Richtung aus dem System abgeleitet"
 }

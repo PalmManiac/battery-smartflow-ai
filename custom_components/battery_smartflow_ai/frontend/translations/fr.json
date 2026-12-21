@@ -659,5 +659,6 @@
   "cell_notice_taper_threshold": "Limite supérieure de la plage de limitation",
   "cell_notice_taper_advice": "Sous la limite supérieure, la puissance de décharge autorisée peut diminuer progressivement. Le seuil d’avertissement marque le début de la plage d’alerte. Ce message décrit le moment de la mesure.",
   "cell_notice_released": "SoC minimal temporaire supprimé",
-  "cell_notice_settings_help": "Ces options concernent cette entrée BSFAI. La protection adaptative nécessite le mode expert, la protection des cellules et la commande native. La maintenance peut demander une charge à 100 %."
+  "cell_notice_settings_help": "Ces options concernent cette entrée BSFAI. La protection adaptative nécessite le mode expert, la protection des cellules et la commande native. La maintenance peut demander une charge à 100 %.",
+  "pack_direction_estimated": "Sens déduit du système"
 }
