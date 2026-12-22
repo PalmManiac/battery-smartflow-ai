@@ -314,6 +314,9 @@
       "surplus_device_missing": "Geen geschikt apparaat gevonden"
     },
     "error": {
+      "phase_shelly_not_configured": "Configureer eerst de Shelly Pro 3EM-verbinding.",
+      "phase_scope_shared": "Gebruik een aparte sensortoewijzing voor directe Shelly-faseregeling.",
+      "invalid_phase_grid_entities": "Wijs minstens één unieke netvermogenssensor toe aan de juiste fase.",
       "invalid_cell_protection_dependencies": "Schakel eerst de expertmodus en celspanningsbeveiliging in. Celspanningsbeveiliging vereist de expertmodus.",
       "invalid_energy_scope": "De sensortoewijzing kon niet worden opgeslagen. Controleer de meetmethode van het net en of PV- of prognosebronnen dubbel zijn toegewezen.",
       "phase_export_limit_unit": "De vermogenssensor van de fase moet in W of kW meten.",
@@ -381,6 +384,7 @@
         }
       },
       "systems_groups": {"title": "Systemen en groepen", "description": "Maak blijvende groepen voor geconfigureerde systemen. Nieuw ontdekte apparaten blijven zonder groep totdat je ze toewijst. Groepslidmaatschap activeert geen regeling van meerdere apparaten.", "menu_options": {"group_create": "Groep maken", "group_edit_select": "Groep bewerken of systemen verplaatsen", "group_remove": "Groep verwijderen"}},
+      "group_wizard_strategy": {"title": "Groepsregeling", "data": {"control_mode": "Groepsregeling", "phase_source": "Bron van fasemetingen", "phase_l1_entity": "Netvermogen L1 met teken", "phase_l2_entity": "Netvermogen L2 met teken", "phase_l3_entity": "Netvermogen L3 met teken"}, "data_description": {"control_mode": "Regeling per fase gebruikt de getekende metingen van de toegewezen fasen voor nulregeling.", "phase_source": "Bron van fasemetingen"}},
       "group_create": {"title": "Batterijgroep maken", "description": "Kies een naam en voeg eventueel geconfigureerde systemen toe. Groepsregeling blijft uit totdat je die expliciet inschakelt. Een systeem uit een andere groep wordt bij opslaan verplaatst.", "data": {"name": "Groepsnaam", "members": "Systemen in groep", "control_enabled": "Gefaseerde groepsregeling inschakelen", "balancing_policy": "Balansstrategie", "soc_delta_pct": "SoC-verschil voor omschakeling (%)", "objective": "Groepsdoel", "peak_import_limit_w": "Maximale netafname (W)", "ups_charge_target_soc_pct": "UPS-laaddoel-SoC (%)", "ups_reserve_soc_pct": "UPS-reserve-SoC (%)"}, "data_description": {"control_enabled": "Regelt deze groep alleen als de integratieregeling is ingeschakeld en de sensortoewijzing, elektrische topologie, apparaten en veiligheidscontroles geldig zijn."}},
       "group_edit_select": {"title": "Batterijgroep kiezen", "data": {"group_id": "Groep"}},
       "group_edit": {"title": "Batterijgroep bewerken", "description": "Systemen uit een andere groep worden bij opslaan verplaatst. Verwijderde systemen blijven geconfigureerd en zonder groep.", "data": {"name": "Groepsnaam", "members": "Systemen in groep", "control_enabled": "Gefaseerde groepsregeling inschakelen", "balancing_policy": "Balansstrategie", "soc_delta_pct": "SoC-verschil voor omschakeling (%)", "objective": "Groepsdoel", "peak_import_limit_w": "Maximale netafname (W)", "ups_charge_target_soc_pct": "UPS-laaddoel-SoC (%)", "ups_reserve_soc_pct": "UPS-reserve-SoC (%)"}, "data_description": {"control_enabled": "Regelt deze groep alleen als de integratieregeling is ingeschakeld en de sensortoewijzing, elektrische topologie, apparaten en veiligheidscontroles geldig zijn."}},
@@ -532,6 +536,8 @@
   },
   "selector": {
     "balancing_policy": {"options": {"energy_weighted": "Energiegewogen", "soc_delta": "Op basis van SoC-verschil"}},
+    "group_control_mode": {"options": {"aggregate": "Totaal", "phase_aware": "Per fase"}},
+    "group_phase_source": {"options": {"ha": "Home Assistant-sensoren", "shelly_pro_3em": "Shelly Pro 3EM (direct)"}},
     "group_objective": {"options": {"near_zero": "Eigen verbruik / bijna 0 W", "peak_shaving": "Piekbelasting beperken", "pv_storage": "PV-overschot opslaan", "ups_price_arbitrage": "UPS-prijsarbitrage"}},
     "zendure_transport": {"options": {"cloud_mqtt": "Cloud (aanbevolen voor Legacy)", "local_mqtt": "Lokale MQTT (geavanceerd)", "zensdk": "ZenSDK (aanbevolen)"}},
     "grid_mode": {

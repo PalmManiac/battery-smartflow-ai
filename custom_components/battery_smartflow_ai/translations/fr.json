@@ -314,6 +314,9 @@
       "surplus_device_missing": "Aucun appareil adapté trouvé"
     },
     "error": {
+      "phase_shelly_not_configured": "Configurez d’abord la connexion Shelly Pro 3EM.",
+      "phase_scope_shared": "Utilisez une affectation de capteurs distincte pour le Shelly direct.",
+      "invalid_phase_grid_entities": "Affectez au moins un capteur réseau signé distinct à sa phase.",
       "invalid_cell_protection_dependencies": "Activez d’abord le mode expert et la protection par tension. La protection par tension nécessite le mode expert.",
       "invalid_energy_scope": "L’affectation de capteurs n’a pas pu être enregistrée. Vérifiez le mode de mesure réseau et les éventuelles affectations multiples des sources PV ou de prévision.",
       "phase_export_limit_unit": "Le capteur de puissance de la phase doit mesurer en W ou kW.",
@@ -381,6 +384,7 @@
         }
       },
       "systems_groups": {"title": "Systèmes et groupes", "description": "Créez des groupes persistants pour les systèmes configurés. Les nouveaux appareils restent sans groupe jusqu’à leur affectation. L’appartenance à un groupe n’active pas la régulation de plusieurs appareils.", "menu_options": {"group_create": "Créer un groupe", "group_edit_select": "Modifier un groupe ou déplacer des systèmes", "group_remove": "Supprimer un groupe"}},
+      "group_wizard_strategy": {"title": "Régulation du groupe", "data": {"control_mode": "Régulation du groupe", "phase_source": "Source des mesures par phase", "phase_l1_entity": "Puissance réseau signée L1", "phase_l2_entity": "Puissance réseau signée L2", "phase_l3_entity": "Puissance réseau signée L3"}, "data_description": {"control_mode": "La régulation par phase utilise les mesures signées des phases affectées pour la consigne proche de zéro.", "phase_source": "Source des mesures par phase"}},
       "group_create": {"title": "Créer un groupe de batteries", "description": "Choisissez un nom et ajoutez éventuellement des systèmes configurés. La régulation du groupe reste désactivée sauf activation explicite. Un système déjà dans un autre groupe est déplacé lors de l’enregistrement.", "data": {"name": "Nom du groupe", "members": "Systèmes du groupe", "control_enabled": "Activer la régulation groupée par étapes", "balancing_policy": "Stratégie d’équilibrage", "soc_delta_pct": "Écart de SoC avant changement (%)", "objective": "Objectif du groupe", "peak_import_limit_w": "Importation réseau maximale (W)", "ups_charge_target_soc_pct": "SoC cible de charge UPS (%)", "ups_reserve_soc_pct": "SoC de réserve UPS (%)"}, "data_description": {"control_enabled": "Active la régulation de ce groupe uniquement si la commande de l’intégration est activée et que son affectation de capteurs, sa topologie électrique, ses appareils et les vérifications de sécurité sont valides."}},
       "group_edit_select": {"title": "Choisir un groupe de batteries", "data": {"group_id": "Groupe"}},
       "group_edit": {"title": "Modifier le groupe de batteries", "description": "Les systèmes sélectionnés dans un autre groupe sont déplacés lors de l’enregistrement. Les systèmes retirés restent configurés et sans groupe.", "data": {"name": "Nom du groupe", "members": "Systèmes du groupe", "control_enabled": "Activer la régulation groupée par étapes", "balancing_policy": "Stratégie d’équilibrage", "soc_delta_pct": "Écart de SoC avant changement (%)", "objective": "Objectif du groupe", "peak_import_limit_w": "Importation réseau maximale (W)", "ups_charge_target_soc_pct": "SoC cible de charge UPS (%)", "ups_reserve_soc_pct": "SoC de réserve UPS (%)"}, "data_description": {"control_enabled": "Active la régulation de ce groupe uniquement si la commande de l’intégration est activée et que son affectation de capteurs, sa topologie électrique, ses appareils et les vérifications de sécurité sont valides."}},
@@ -532,6 +536,8 @@
   },
   "selector": {
     "balancing_policy": {"options": {"energy_weighted": "Pondération énergétique", "soc_delta": "Selon l’écart de SoC"}},
+    "group_control_mode": {"options": {"aggregate": "Total", "phase_aware": "Par phase"}},
+    "group_phase_source": {"options": {"ha": "Capteurs Home Assistant", "shelly_pro_3em": "Shelly Pro 3EM (direct)"}},
     "group_objective": {"options": {"near_zero": "Autoconsommation / proche de 0 W", "peak_shaving": "Réduction des pointes", "pv_storage": "Stocker le surplus PV", "ups_price_arbitrage": "Arbitrage tarifaire UPS"}},
     "zendure_transport": {"options": {"cloud_mqtt": "Cloud (recommandé pour Legacy)", "local_mqtt": "MQTT local (avancé)", "zensdk": "ZenSDK (recommandé)"}},
     "grid_mode": {

@@ -1453,17 +1453,25 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const allocation = entity?.attributes;
     if (!allocation || !Array.isArray(allocation.devices)) return "";
     const status = entity.state || "unavailable";
+    const phaseControl = allocation.phase_control || {};
+    const phaseTargets = Array.isArray(phaseControl.devices) ? phaseControl.devices : [];
     const devices = allocation.devices.map((device) => {
+      const phaseTarget = phaseTargets.find((item) => item.device_id === device.device_id);
       const reasons = (device.reasons || []).map((reason) => this._t(`shadow_${reason}`)).join(" · ");
       const soc = device.soc_pct === null || device.soc_pct === undefined ? "" : ` · SoC ${this._escape(device.soc_pct)} %`;
       const limit = device.effective_limit_w === undefined ? "" : ` · Limit ${this._escape(device.effective_limit_w)} W`;
       const preferred = device.preferred_limit_w === undefined ? "" : ` · ${this._escape(this._t("shadow_preferred"))} ${this._escape(device.preferred_limit_w)} W`;
-      return `<div class="device-meta"><strong>${this._escape(device.name || this._t("system"))}</strong>: ${this._escape(device.proposed_power_w ?? 0)} W${limit}${preferred}${soc}${reasons ? `<br>${this._escape(this._t("shadow_reasons"))}: ${this._escape(reasons)}` : ""}</div>`;
+      const proposed = phaseTarget ? Number(phaseTarget.target_input_w || 0) + Number(phaseTarget.target_output_w || 0) : (device.proposed_power_w ?? 0);
+      return `<div class="device-meta"><strong>${this._escape(device.name || this._t("system"))}</strong>${phaseTarget ? ` · ${this._escape(phaseTarget.phase.toUpperCase())}` : ""}: ${this._escape(proposed)} W${limit}${preferred}${soc}${reasons ? `<br>${this._escape(this._t("shadow_reasons"))}: ${this._escape(reasons)}` : ""}</div>`;
     }).join("");
     const lead = (allocation.devices || []).find((device) => device.device_id === allocation.lead_device_id);
     const direction = allocation.direction === "charge" ? this._t("charge") : allocation.direction === "discharge" ? this._t("discharge") : "—";
     const title = allocation.control_enabled ? "shadow_allocation_enabled" : "shadow_allocation";
-    return `<article class="group-summary-card shadow-allocation-card" style="padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:10px"><div class="system-head"><strong>${this._escape(this._t(title))}${allocation.group_name ? ` · ${this._escape(allocation.group_name)}` : ""}</strong><span>${this._escape(this._t(`shadow_${status}`))}</span></div><div class="device-meta">${this._escape(this._t("shadow_group_target"))}: ${this._escape(direction)} ${this._escape(allocation.requested_power_w ?? 0)} W · ${this._escape(this._t("shadow_proposed"))}: ${this._escape(allocation.proposed_power_w ?? 0)} W${allocation.unallocated_power_w ? ` · ${this._escape(this._t("shadow_unallocated"))}: ${this._escape(allocation.unallocated_power_w)} W` : ""}${lead ? ` · ${this._escape(this._t("shadow_lead"))}: ${this._escape(lead.name)}` : ""}</div>${devices}</article>`;
+    const phaseSummary = phaseControl.state === "active"
+      ? `<div class="device-meta"><strong>${this._escape(this._t("phase_control_title"))}</strong> · ${this._escape(this._t("phase_grid_measured"))}: ${Object.entries(phaseControl.grid_w || {}).map(([phase, value]) => `${this._escape(phase.toUpperCase())} ${this._escape(value)} W`).join(" · ")}<br>${this._escape(this._t("phase_targets"))}: ${Object.entries(phaseControl.targets_w || {}).map(([phase, value]) => `${this._escape(phase.toUpperCase())} ${this._escape(Math.round(value))} W`).join(" · ")}</div>`
+      : phaseControl.state === "phase_data_or_assignment_unavailable"
+        ? `<p class="muted">${this._escape(this._t("phase_data_or_assignment_unavailable"))}</p>` : "";
+    return `<article class="group-summary-card shadow-allocation-card" style="padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:10px"><div class="system-head"><strong>${this._escape(this._t(title))}${allocation.group_name ? ` · ${this._escape(allocation.group_name)}` : ""}</strong><span>${this._escape(this._t(`shadow_${status}`))}</span></div>${phaseTargets.length || phaseControl.state === "phase_data_or_assignment_unavailable" ? phaseSummary : `<div class="device-meta">${this._escape(this._t("shadow_group_target"))}: ${this._escape(direction)} ${this._escape(allocation.requested_power_w ?? 0)} W · ${this._escape(this._t("shadow_proposed"))}: ${this._escape(allocation.proposed_power_w ?? 0)} W${allocation.unallocated_power_w ? ` · ${this._escape(this._t("shadow_unallocated"))}: ${this._escape(allocation.unallocated_power_w)} W` : ""}${lead ? ` · ${this._escape(this._t("shadow_lead"))}: ${this._escape(lead.name)}` : ""}</div>`}${devices}</article>`;
   }
 
   _batteryGroupsView(entities) {
@@ -1481,7 +1489,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
         const balance = `${this._t("balancing_policy")}: ${this._t(policy)}${group.balancing_policy === "soc_delta" ? ` · ${this._t("balancing_soc_delta_value")}: ${this._escape(group.soc_delta_pct ?? 10)} %` : ""}`;
         const objective = group.objective || "near_zero";
         const objectiveSummary = `${this._t("group_objective")}: ${this._t(`group_objective_${objective}`)}${objective === "peak_shaving" ? ` · ${this._t("peak_import_limit_w")}: ${this._escape(group.peak_import_limit_w ?? 3000)} W` : objective === "ups_price_arbitrage" ? ` · ${this._t("ups_charge_target_soc_pct")}: ${this._escape(group.ups_charge_target_soc_pct ?? 80)} % · ${this._t("ups_reserve_soc_pct")}: ${this._escape(group.ups_reserve_soc_pct ?? 20)} %` : ""}`;
-        return `<article class="group-summary-card" style="padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:10px"><div class="system-head"><strong>${this._escape(group.name)}</strong><span class="status ${healthy ? "" : "offline"}">${this._escape(groupStatus)}</span></div><div class="device-meta">${this._escape(balance)}</div><div class="device-meta">${this._escape(objectiveSummary)}</div><div class="group-member-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px;margin-top:10px">${members.length ? members.map((member) => this._batteryGroupMemberCard(member, entities)).join("") : `<p class="muted">${this._escape(this._t("no_group_members"))}</p>`}</div></article>`;
+        return `<article class="group-summary-card" style="padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:10px"><div class="system-head"><strong>${this._escape(group.name)}</strong><span class="status ${healthy ? "" : "offline"}">${this._escape(groupStatus)}</span></div><div class="device-meta">${this._escape(balance)}</div><div class="device-meta">${this._escape(objectiveSummary)}</div><div class="device-meta">${this._escape(this._t("control_mode"))}: ${this._escape(this._t(group.control_mode || "aggregate"))}</div><div class="group-member-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px;margin-top:10px">${members.length ? members.map((member) => this._batteryGroupMemberCard(member, entities)).join("") : `<p class="muted">${this._escape(this._t("no_group_members"))}</p>`}</div></article>`;
       }).join("");
       const ungrouped = (entry.ungrouped || []).length
         ? `<article class="group-summary-card" style="padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:10px"><strong>${this._escape(this._t("ungrouped_systems"))}</strong><div class="group-member-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px;margin-top:10px">${entry.ungrouped.map((member) => this._batteryGroupMemberCard(member, entities)).join("")}</div></article>`
@@ -2235,7 +2243,8 @@ class BatterySmartFlowDashboard extends HTMLElement {
               pv_storage: {de: "PV-Überschuss speichern", en: "Store PV surplus", fr: "Stocker le surplus PV", nl: "PV-overschot opslaan"},
               ups_price_arbitrage: {de: "USV-Preis-Arbitrage", en: "UPS price arbitrage", fr: "Arbitrage tarifaire UPS", nl: "UPS-prijsarbitrage"},
             } : {};
-            const optionLabel = balancingLabels[optionValue]?.[language]
+            const phaseLabel = ["control_mode", "phase_source"].includes(field.name) ? this._t(String(optionValue)) : null;
+            const optionLabel = phaseLabel || balancingLabels[optionValue]?.[language]
               || objectiveLabels[optionValue]?.[language]
               || (topologyPhase && String(optionValue).toLowerCase() === "unknown"
               ? this._t("topology_phase_unknown_option")
@@ -2259,7 +2268,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
           const multiple = Boolean(config.multiple);
           const required = field.required !== false;
           const selectedValues = multiple ? (Array.isArray(value) ? value.map(String) : []) : [String(value)];
-          if (step.step_id.startsWith("energy_scope") || step.step_id.startsWith("surplus_load") || step.step_id === "group_wizard_sensors" || step.step_id === "group_wizard_pv_add") {
+          if (step.step_id.startsWith("energy_scope") || step.step_id.startsWith("surplus_load") || step.step_id === "group_wizard_sensors" || step.step_id === "group_wizard_strategy" || step.step_id === "group_wizard_pv_add") {
             const choices = entities.map((entityId) => ({value: entityId, label: this._hass.states[entityId]?.attributes?.friendly_name || entityId}));
             const help = this._gridSensorHelp(field.name);
             if (multiple) return `<div class="option-field"><span>${label}${help ? `<small class="option-help">${this._escape(help)}</small>` : ""}</span>${this._searchableMulti(field.name, choices, selectedValues)}</div>`;

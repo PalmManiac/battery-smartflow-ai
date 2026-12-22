@@ -163,6 +163,12 @@ Mit **Gruppe bearbeiten** wählst du eine bestehende Gruppe aus. Der gleiche Ass
 
    Die Gruppenziele und ihre einstellungsabhängigen Felder sind im Abschnitt **Welches Gruppenziel passt zur Anlage?** erklärt. Die Balancing-Strategien und der Wechselabstand werden unter **Welches System übernimmt die Last?** beschrieben. Wenn ein Gruppenmitglied offline, nicht eingerichtet, geschützt oder durch HEMS blockiert ist, pausiert die Gruppe, statt die fehlende Leistung blind auf die übrigen Systeme umzulegen.
 
+   Unter **Gruppenregelung** bleibt für bestehende und neue Gruppen **Gesamtsaldo** die Voreinstellung. Dabei zählt die Summe am Netzanschluss. **Phasenbezogen** verteilt beim Ziel **Eigenverbrauch / nahe 0 W** nach den einzelnen Netzphasen. Beispiel: Auf L1 werden 700 W bezogen und auf L2 500 W eingespeist. Ein Speicher auf L1 kann den dortigen Bezug reduzieren, auch wenn der saldierte Zähler nur 200 W anzeigt. Die tatsächliche Abrechnung hängt vom Zähler ab.
+
+   Wähle als Messquelle eindeutige Home-Assistant-Sensoren für die jeweiligen Phasen. Bezug ist positiv, Einspeisung negativ, jeweils in Watt. Alternativ kann ein bereits eingerichteter Shelly Pro 3EM direkt verwendet werden. Ordne im Stromkreis jedes Systems seine tatsächliche Phase zu. Mehrere Systeme auf derselben Phase teilen sich deren Ziel unter Beachtung der Geräte- und Stromkreisgrenzen. Nicht belegte Phasen werden nicht auf andere Systeme umgelegt.
+
+   Fehlen benötigte Phasenwerte, frische AC-Leistungswerte oder eindeutige Phasenzuordnungen, pausiert die phasenbezogene Regelung. In der Verteilungsvorschau erscheinen die Messwerte und vorgeschlagenen Sollwerte je Phase und System. Geplante Netzladung, manuelle Befehle und andere Gruppenziele behalten ihre bisherige Strategie. Die phasenbezogene Regelung fordert keine gleichzeitige Ladung und Entladung unterschiedlicher Systeme an.
+
 3. **Elektrische Topologie.** Lege die Stromkreise an, auf denen die Geräteausgänge angeschlossen sind. Hinterlege, soweit bekannt, Phase und Leistungsgrenze. Lege bei Bedarf passende Lastbereiche an. Ordne danach jeden Geräteausgang einem Stromkreis und einem Lastbereich zu. Ein Netz-Ausgang gehört zum Hausnetz; ein Insel- beziehungsweise Off-Grid-Ausgang gehört zum versorgten Insel-Lastbereich.
    ![Gruppenassistent, Schritt 3: Stromkreise verwalten](images/v6-group-wizard-circuits.png)
 

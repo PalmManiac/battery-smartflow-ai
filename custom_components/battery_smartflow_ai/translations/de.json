@@ -314,6 +314,9 @@
       "surplus_device_missing": "Kein geeignetes Gerät gefunden"
     },
     "error": {
+      "phase_shelly_not_configured": "Bitte zuerst die Shelly-Pro-3EM-Verbindung einrichten.",
+      "phase_scope_shared": "Für die direkte Shelly-Phasenregelung eine separate Sensorzuordnung verwenden.",
+      "invalid_phase_grid_entities": "Mindestens einen eindeutigen vorzeichenbehafteten Netzsensor einer Phase zuordnen.",
       "invalid_cell_protection_dependencies": "Bitte zuerst Expertenmodus und Zellspannungsschutz aktivieren. Der Zellspannungsschutz benötigt den Expertenmodus.",
       "invalid_zensdk_ip": "Gib eine private IPv4-Adresse des Zendure-Geräts ein.",
       "invalid_surplus_load": "Wähle einen eindeutigen Schalter und gib gültige Werte für Leistung und Priorität ein.",
@@ -381,6 +384,7 @@
       "surplus_load_edit": {"title": "Überschussverbraucher bearbeiten", "data": {"entity_id": "Schalter", "rated_power_w": "Leistungsaufnahme (W)", "priority": "Priorität"}},
       "surplus_load_remove": {"title": "Überschussverbraucher entfernen", "data": {"entity_id": "Verbraucher"}},
       "systems_groups": {"title": "Systeme & Gruppen", "description": "Lege dauerhafte Gruppen für eingerichtete Systeme an. Neu erkannte Geräte bleiben ungruppiert, bis du sie zuordnest. Eine Gruppenmitgliedschaft aktiviert keine gleichzeitige Leistungsregelung.", "menu_options": {"group_create": "Gruppe anlegen", "group_edit_select": "Gruppe bearbeiten oder Systeme verschieben", "group_remove": "Gruppe entfernen"}},
+      "group_wizard_strategy": {"title": "Gruppenregelung", "data": {"control_mode": "Gruppenregelung", "phase_source": "Quelle der Phasenmessung", "phase_l1_entity": "Netzleistung L1 mit Vorzeichen", "phase_l2_entity": "Netzleistung L2 mit Vorzeichen", "phase_l3_entity": "Netzleistung L3 mit Vorzeichen"}, "data_description": {"control_mode": "Gesamtsaldo nutzt die bisherige Summenregelung. Phasenbezogen verwendet vorzeichenbehaftete Messwerte der zugeordneten Phasen für die Nullbezugsregelung.", "phase_source": "Quelle der Phasenmessung"}},
       "group_create": {"title": "Batteriegruppe anlegen", "description": "Vergib einen Namen und füge optional eingerichtete Systeme hinzu. Die Gruppenregelung bleibt aus, bis du sie ausdrücklich aktivierst. Bereits einer anderen Gruppe zugeordnete Systeme werden beim Speichern verschoben.", "data": {"name": "Gruppenname", "members": "Systeme in der Gruppe", "control_enabled": "Gestufte Gruppenregelung aktivieren", "balancing_policy": "Balancing-Strategie", "soc_delta_pct": "SoC-Abstand zum Wechsel (%)", "objective": "Gruppenziel", "peak_import_limit_w": "Maximaler Netzbezug (W)", "ups_charge_target_soc_pct": "USV-Ladeziel (SoC %)", "ups_reserve_soc_pct": "USV-Reserve (SoC %)"}, "data_description": {"control_enabled": "Steuert diese Gruppe produktiv, aber nur bei aktivierter Integrationssteuerung sowie gültiger Sensorzuordnung, elektrischer Topologie, eingerichteten Geräten und bestandenen Schutzprüfungen."}},
       "group_edit_select": {"title": "Batteriegruppe auswählen", "data": {"group_id": "Gruppe"}},
       "group_edit": {"title": "Batteriegruppe bearbeiten", "description": "Bereits einer anderen Gruppe zugeordnete Systeme werden beim Speichern verschoben. Entfernte Systeme bleiben eingerichtet und ungruppiert.", "data": {"name": "Gruppenname", "members": "Systeme in der Gruppe", "control_enabled": "Gestufte Gruppenregelung aktivieren", "balancing_policy": "Balancing-Strategie", "soc_delta_pct": "SoC-Abstand zum Wechsel (%)", "objective": "Gruppenziel", "peak_import_limit_w": "Maximaler Netzbezug (W)", "ups_charge_target_soc_pct": "USV-Ladeziel (SoC %)", "ups_reserve_soc_pct": "USV-Reserve (SoC %)"}, "data_description": {"control_enabled": "Steuert diese Gruppe produktiv, aber nur bei aktivierter Integrationssteuerung sowie gültiger Sensorzuordnung, elektrischer Topologie, eingerichteten Geräten und bestandenen Schutzprüfungen."}},
@@ -556,6 +560,8 @@
       }
     },
     "balancing_policy": {"options": {"energy_weighted": "Energiegewichtet", "soc_delta": "Nach SoC-Abstand"}},
+    "group_control_mode": {"options": {"aggregate": "Gesamtsaldo", "phase_aware": "Phasenbezogen"}},
+    "group_phase_source": {"options": {"ha": "Home-Assistant-Sensoren", "shelly_pro_3em": "Shelly Pro 3EM (direkt)"}},
     "group_objective": {"options": {"near_zero": "Eigenverbrauch / nahe 0 W", "peak_shaving": "Lastspitzen kappen", "pv_storage": "PV-Überschuss speichern", "ups_price_arbitrage": "USV-Preis-Arbitrage"}},
     "ace1500_mode": {"options": {"hub_paired": "Mit Hub gekoppelt", "standalone": "Standalone (nur Laden)"}}
   },

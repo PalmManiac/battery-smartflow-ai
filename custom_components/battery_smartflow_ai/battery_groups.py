@@ -17,6 +17,11 @@ BALANCING_POLICIES = frozenset(
     {BALANCING_POLICY_ENERGY_WEIGHTED, BALANCING_POLICY_SOC_DELTA}
 )
 DEFAULT_BALANCING_POLICY = BALANCING_POLICY_ENERGY_WEIGHTED
+GROUP_CONTROL_AGGREGATE = "aggregate"
+GROUP_CONTROL_PHASE = "phase_aware"
+GROUP_CONTROL_MODES = frozenset({GROUP_CONTROL_AGGREGATE, GROUP_CONTROL_PHASE})
+PHASE_SOURCE_HA = "ha"
+PHASE_SOURCE_SHELLY = "shelly_pro_3em"
 GROUP_OBJECTIVE_NEAR_ZERO = "near_zero"
 GROUP_OBJECTIVE_PEAK_SHAVING = "peak_shaving"
 GROUP_OBJECTIVE_PV_STORAGE = "pv_storage"
@@ -226,10 +231,28 @@ def reconcile_group_config(value: Any = None) -> dict[str, Any]:
         if duplicates:
             raise ValueError("A device may belong to only one battery group")
         claimed_devices.update(members)
+        raw_phase_entities = raw_group.get("phase_entities")
+        if not isinstance(raw_phase_entities, Mapping):
+            raw_phase_entities = {}
+        raw_control_mode = raw_group.get("control_mode")
         groups[raw_group_id.strip()] = {
             "name": name,
             "members": members,
             "control_enabled": raw_group.get("control_enabled") is True,
+            "control_mode": (
+                raw_control_mode
+                if isinstance(raw_control_mode, str) and raw_control_mode in GROUP_CONTROL_MODES
+                else GROUP_CONTROL_AGGREGATE
+            ),
+            "phase_source": (
+                PHASE_SOURCE_SHELLY if raw_group.get("phase_source") == PHASE_SOURCE_SHELLY
+                else PHASE_SOURCE_HA
+            ),
+            "phase_entities": {
+                phase: str(raw_group.get(f"phase_{phase}_entity") or
+                           raw_phase_entities.get(phase) or "").strip()
+                for phase in ("l1", "l2", "l3")
+            },
             "balancing_policy": _normalize_balancing_policy(
                 raw_group.get("balancing_policy")
             ),
@@ -273,6 +296,9 @@ def save_group(
     peak_import_limit_w: int | float | None = None,
     ups_charge_target_soc_pct: int | float | None = None,
     ups_reserve_soc_pct: int | float | None = None,
+    control_mode: str | None = None,
+    phase_source: str | None = None,
+    phase_entities: Mapping[str, str] | None = None,
     move_members: bool = False,
 ) -> dict[str, Any]:
     """Add or update one group without changing any other membership."""
@@ -352,6 +378,12 @@ def save_group(
         "name": normalized_name,
         "members": normalized_members,
         "control_enabled": enabled is True,
+        "control_mode": control_mode if control_mode in GROUP_CONTROL_MODES else
+                        existing.get("control_mode", GROUP_CONTROL_AGGREGATE),
+        "phase_source": phase_source if phase_source in {PHASE_SOURCE_HA, PHASE_SOURCE_SHELLY}
+                        else existing.get("phase_source", PHASE_SOURCE_HA),
+        "phase_entities": dict(phase_entities if phase_entities is not None
+                               else existing.get("phase_entities", {})),
         "balancing_policy": policy,
         "soc_delta_pct": delta_pct,
         "objective": group_objective,

@@ -915,12 +915,37 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             and target != 0.0
             else None
         )
+        phase_plan = None
+        phase_direction = None
+        if selected_group.get("control_mode") == "phase_aware" and objective == "near_zero":
+            intent_name = getattr(strategy_intent, "intent", None)
+            if intent_name in {"cover_deficit", "pv_charge"} and not getattr(strategy_intent, "force", False):
+                phase_direction = "discharge" if intent_name == "cover_deficit" else "charge"
+            meta = getattr(strategy_intent, "metadata", {}) or {}
+            if (
+                intent_name == "idle" and isinstance(meta, Mapping)
+                and meta.get("strategy_state") == "idle_ready"
+                and meta.get("source_reason") in {"idle", "state_idle", "standby"}
+                and getattr(strategy_intent, "allow_mode_switch", False)
+                and getattr(self, "runtime_mode", {}).get("ai_mode") in {"automatic", "summer"}
+                and not getattr(strategy_intent, "force", False)
+            ):
+                phase_direction = "discharge"
+            if phase_direction:
+                phase_plan = self._phase_group_plan(
+                    selected_group, topology, members, phase_direction, runtime
+                )
+                if phase_plan is not None:
+                    budgets, _, _ = phase_plan
+                    target = sum(budgets.values()) * (-1 if phase_direction == "discharge" else 1)
         result = allocate_staged_efficiency(
             target,
             devices,
             topology,
             preferred_lead_device_id=preferred_lead,
             balancing_policy=selected_group.get("balancing_policy", "energy_weighted"),
+            phase_targets_w=phase_plan[0] if phase_plan else None,
+            device_phases=phase_plan[1] if phase_plan else None,
         )
         result_data = result.as_dict()
         public_ids = {
@@ -950,6 +975,28 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         result_data["lead_device_id"] = public_ids.get(result.lead_device_id)
         for item in result_data["devices"]:
             item["device_id"] = public_ids.get(item["device_id"])
+        if phase_plan:
+            budgets, by_device, grid = phase_plan
+            result_data["phase_control"] = {
+                "state": "active", "grid_w": grid, "targets_w": budgets,
+                "direction": phase_direction,
+                "devices": [
+                    {
+                        "device_id": public_ids.get(item["device_id"]),
+                        "phase": by_device[item["device_id"]],
+                        "target_input_w": item["proposed_power_w"] if phase_direction == "charge" else 0,
+                        "target_output_w": item["proposed_power_w"] if phase_direction == "discharge" else 0,
+                    }
+                    for item in result.devices if item["device_id"] in by_device
+                ],
+            }
+        elif phase_direction:
+            result_data["phase_control"] = {"state": "phase_data_or_assignment_unavailable"}
+            result_data["status"] = "unavailable"
+            result_data["proposed_power_w"] = 0.0
+            for item in result_data["devices"]:
+                item["proposed_power_w"] = 0.0
+                item.setdefault("reasons", []).append("phase_data_or_assignment_unavailable")
         missing_members = set(members).difference(snapshot_by_id)
         for device_id in sorted(missing_members):
             public_id = "ZD_DEVICE_" + hashlib.sha256(
@@ -1594,6 +1641,53 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     else "group_pv_storage_grid_unavailable"
                 )
                 return (reason, None)
+        phase_targets = None
+        phase_by_device = None
+        self._last_group_phase_control = {"state": "aggregate"}
+        if selected_group.get("control_mode") == "phase_aware":
+            intent_name = getattr(strategy_intent, "intent", None)
+            # Planned/manual charging and other objectives retain their own
+            # strategy targets. Only grid-regulated near-zero operation uses
+            # the phase controller.
+            phase_direction = (
+                "discharge" if intent_name == "cover_deficit" and command.ac_mode == "output"
+                else "charge" if intent_name == "pv_charge" and command.ac_mode == "input"
+                else None
+            )
+            # A netted meter can report zero while an assigned phase still
+            # imports. Only wake near-zero discharge from an ordinary ready
+            # state; protection, manual and planned-charge states stay intact.
+            intent_meta = getattr(strategy_intent, "metadata", {}) or {}
+            if (
+                phase_direction is None and objective == GROUP_OBJECTIVE_NEAR_ZERO
+                and intent_name == "idle" and isinstance(intent_meta, Mapping)
+                and intent_meta.get("strategy_state") == "idle_ready"
+                and intent_meta.get("source_reason") in {"idle", "state_idle", "standby"}
+                and getattr(strategy_intent, "allow_mode_switch", False)
+                and getattr(self, "runtime_mode", {}).get("ai_mode") in {"automatic", "summer"}
+                and command.reason == "idle_zero_power"
+                and not getattr(strategy_intent, "force", False)
+            ):
+                phase_direction = "discharge"
+            if (
+                objective == GROUP_OBJECTIVE_NEAR_ZERO and phase_direction
+                and not getattr(strategy_intent, "force", False)
+                and not surplus_interlock
+                and (command.reason == "idle_zero_power" or
+                     not command.reason.startswith(("blocked", "idle", "ramp_down")))
+            ):
+                phase_plan = self._phase_group_plan(selected_group, topology, members, phase_direction, runtime)
+                if phase_plan is None:
+                    self._last_group_phase_control = {"state": "phase_data_or_assignment_unavailable"}
+                    return ("group_phase_data_or_assignment_unavailable", None)
+                phase_targets, phase_by_device, grid = phase_plan
+                target_w = sum(phase_targets.values()) * (-1 if phase_direction == "discharge" else 1)
+                self._last_group_phase_control = {
+                    "state": "active", "grid_w": grid, "targets_w": phase_targets,
+                    "device_phases": phase_by_device, "direction": phase_direction,
+                }
+            else:
+                self._last_group_phase_control = {"state": "strategy_target"}
         device_circuits = (
             offgrid_circuits_by_device
             if objective == GROUP_OBJECTIVE_UPS_PRICE_ARBITRAGE and target_w < 0
@@ -1687,6 +1781,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             devices,
             topology,
             balancing_policy=balancing_policy,
+            phase_targets_w=phase_targets,
+            device_phases=phase_by_device,
         )
         preferred_lead = self._stable_group_lead_device_id(
             group_id=selected_group_id,
@@ -1701,6 +1797,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             topology,
             preferred_lead_device_id=preferred_lead,
             balancing_policy=balancing_policy,
+            phase_targets_w=phase_targets,
+            device_phases=phase_by_device,
         )
         if allocation.status not in {"complete", "partial", "idle"}:
             return (f"group_allocation_{allocation.status}", None)
@@ -1753,6 +1851,18 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     },
                 ),
             )
+        if phase_targets is not None:
+            from .hardware.zendure.privacy import public_device_id
+
+            self._last_group_phase_control["devices"] = [
+                {
+                    "device_id": public_device_id(device_id),
+                    "phase": phase_by_device[device_id],
+                    "target_input_w": float(target.input_limit_w or 0),
+                    "target_output_w": float(target.output_limit_w or 0),
+                }
+                for device_id, target in targets.items()
+            ]
         if scope.get("phase_export_limits"):
             self._record_group_phase_export(
                 phase_export_statuses,
@@ -1884,6 +1994,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         scoped_grid_mode = selected_scope.get("grid_mode")
         grid_mode = (
+            GRID_MODE_SHELLY_PRO_3EM
+            if selected_scope and selected_scope.get("grid_direct_shelly")
+            else
             GRID_MODE_SINGLE
             if scoped_grid_mode == ENERGY_GRID_MODE_SIGNED
             else GRID_MODE_SPLIT
@@ -2270,8 +2383,86 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         else:
             # Direct Shelly measurements are polled through their own timer.
             entity_ids = ()
-        entity_ids = (*entity_ids, *self._phase_export_limit_w_by_entity())
+        phase_entities = self._configured_group_phase_entities()
+        entity_ids = (*entity_ids, *phase_entities, *self._phase_export_limit_w_by_entity())
         return tuple(dict.fromkeys(str(entity_id) for entity_id in entity_ids if entity_id))
+
+    def _configured_group_phase_entities(self) -> tuple[str, ...]:
+        from .battery_groups import reconcile_group_config
+        try:
+            scope = self._selected_energy_scope(self.entry) or {}
+            groups = reconcile_group_config(self.entry.options.get(CONF_BATTERY_GROUPS))["groups"]
+        except (TypeError, ValueError):
+            return ()
+        return tuple(
+            entity for group_id in scope.get("group_ids", ())
+            for group in (groups.get(group_id, {}),)
+            if group.get("control_mode") == "phase_aware" and group.get("phase_source") == "ha"
+            for entity in group.get("phase_entities", {}).values() if entity
+        )
+
+    def _phase_group_plan(self, group, topology, members, direction, runtime):
+        """Build a bounded phase plan from complete, fresh AC measurements."""
+        from .phase_export_limit import device_phases
+        from .phase_group_control import phase_group_targets
+
+        phases = {device: device_phases(topology, device) for device in members}
+        grid = self._group_phase_grid_readings(group)
+        samples = {}
+        now_utc = dt_util.as_utc(self._clock.utc_now())
+        for device, state in runtime.fresh_device_state_map().items():
+            if device not in members:
+                continue
+            readings = (getattr(state, "ac_input_power_w", None),
+                        getattr(state, "ac_output_power_w", None))
+            if all(
+                reading is not None and reading.valid and reading.value is not None
+                and reading.observed_at is not None
+                and 0 <= (now_utc - dt_util.as_utc(reading.observed_at)).total_seconds()
+                <= GROUP_HANDOVER_FLOW_MAX_AGE_SECONDS
+                for reading in readings
+            ):
+                samples[device] = (float(readings[0].value), float(readings[1].value))
+        targets = phase_group_targets(grid or {}, samples, phases, direction)
+        if targets is None:
+            return None
+        by_device = {device: next(iter(p)) for device, p in phases.items()}
+        config = self._regulation_power_controller.config
+        current = sum(sample[1 if direction == "discharge" else 0] for sample in samples.values())
+        step = config.discharge_max_step_up if direction == "discharge" else config.charge_max_step_up
+        total = sum(targets.values())
+        ceiling = current + max(0.0, float(step))
+        if total > ceiling and total > 0:
+            targets = {phase: value * ceiling / total for phase, value in targets.items()}
+        return targets, by_device, grid
+
+    def _group_phase_grid_readings(self, group: Mapping[str, Any]) -> dict[str, float] | None:
+        """Read explicitly assigned, fresh signed phase measurements."""
+        now = dt_util.as_utc(self._clock.utc_now())
+        if group.get("phase_source") == "shelly_pro_3em":
+            stamp = self._shelly_last_read_at
+            if not self._shelly_pro_3em_host or stamp is None:
+                return None
+            age = (now - dt_util.as_utc(stamp)).total_seconds()
+            if not 0 <= age <= GROUP_HANDOVER_FLOW_MAX_AGE_SECONDS:
+                return None
+            values = dict(zip(("l1", "l2", "l3"), (
+                self._shelly_phase_power_w.get("a"),
+                self._shelly_phase_power_w.get("b"),
+                self._shelly_phase_power_w.get("c"),
+            )))
+        else:
+            values = {}
+            for phase, entity in group.get("phase_entities", {}).items():
+                state = self.hass.states.get(entity) if entity else None
+                stamp = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+                if stamp is None:
+                    continue
+                age = (now - dt_util.as_utc(stamp)).total_seconds()
+                if 0 <= age <= GROUP_HANDOVER_FLOW_MAX_AGE_SECONDS:
+                    values[phase] = _to_float(state.state, None)
+        return {phase: float(value) for phase, value in values.items()
+                if value is not None and math.isfinite(float(value))} or None
 
     def async_start_grid_event_refresh(self):
         """Subscribe to meaningful selected-grid updates with bounded refreshes."""
@@ -4881,6 +5072,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Execute one neutral command through the configured backend."""
 
         self._last_group_control_diagnostics = {}
+        self._last_group_phase_control = {}
         try:
             native_runtime = getattr(self, "native_zendure", None)
             if native_runtime is not None and native_runtime.control_enabled:
@@ -13560,6 +13752,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 soc_min=float(soc_min),
                 soc_max=float(soc_max),
             )
+            if isinstance(details["shadow_allocation"], dict):
+                live_phase = getattr(self, "_last_group_phase_control", {})
+                if live_phase.get("state") in {"active", "phase_data_or_assignment_unavailable"}:
+                    details["shadow_allocation"]["phase_control"] = {
+                        key: value for key, value in live_phase.items() if key != "device_phases"
+                    }
             group_diagnostics = getattr(self, "_last_group_control_diagnostics", {})
             if group_diagnostics:
                 grid_import, grid_export = self._get_grid()
