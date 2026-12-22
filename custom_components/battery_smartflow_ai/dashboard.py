@@ -56,7 +56,7 @@ _SF800PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf800plus.png"
 _PANEL_NAME = "battery-smartflow-ai-hems-dashboard"
 _STATIC_PATH_KEY = f"{DOMAIN}_dashboard_static_registered"
 _STATIC_PATH_LOCK_KEY = f"{DOMAIN}_dashboard_static_registration_lock"
-DASHBOARD_VERSION = "1.0.95"
+DASHBOARD_VERSION = "1.0.96"
 
 _SYSTEM_SIGNAL_SENSOR_KEYS = (
     "cell_voltage_soc_plausibility",
@@ -206,6 +206,9 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                         "name": str(group.get("name") or "Gruppe"),
                         "members": [device_label(member) for member in members if isinstance(member, str)],
                         "balancing_policy": group.get("balancing_policy", "energy_weighted"),
+                        "control_mode": group.get("control_mode", "aggregate"),
+                        "phase_source": group.get("phase_source", "ha"),
+                        "phase_entities": group.get("phase_entities", {}),
                         "soc_delta_pct": group.get("soc_delta_pct", 10),
                         "objective": group.get("objective", "near_zero"),
                         "peak_import_limit_w": group.get("peak_import_limit_w", 3000),

@@ -95,9 +95,10 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
         grid_export_entities = _string_list(
             raw_scope.get("grid_export_entities", ()), label="grid_export_entities"
         )
+        grid_direct_shelly = raw_scope.get("grid_direct_shelly") is True
         if grid_mode == GRID_MODE_SIGNED:
             if (
-                (not grid_power_entities and not grid_phase_power_entities)
+                (not grid_power_entities and not grid_phase_power_entities and not grid_direct_shelly)
                 or grid_import_entities
                 or grid_export_entities
             ):
@@ -113,6 +114,8 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
             ):
                 raise ValueError("Split grid mode requires import and export sensors")
         elif (
+            grid_direct_shelly
+            or
             grid_power_entities
             or grid_phase_power_entities
             or grid_import_entities
@@ -210,6 +213,8 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
             ).strip()
             or None,
         }
+        if grid_direct_shelly:
+            scopes[scope_id]["grid_direct_shelly"] = True
         # Optional per-phase export limits; the key is only stored when
         # configured so existing scopes stay byte-identical.
         phase_export_limits = normalize_phase_export_limits(

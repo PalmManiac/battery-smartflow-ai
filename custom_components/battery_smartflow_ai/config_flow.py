@@ -13,6 +13,10 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
 from .battery_groups import (
+    GROUP_CONTROL_AGGREGATE,
+    GROUP_CONTROL_PHASE,
+    PHASE_SOURCE_HA,
+    PHASE_SOURCE_SHELLY,
     DEFAULT_GROUP_OBJECTIVE,
     DEFAULT_PEAK_IMPORT_LIMIT_W,
     DEFAULT_UPS_CHARGE_TARGET_SOC_PCT,
@@ -2727,6 +2731,13 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 name=draft["name"],
                 members=draft.get("members", []),
                 control_enabled=draft.get("control_enabled", False),
+                control_mode=draft.get("control_mode"),
+                phase_source=draft.get("phase_source"),
+                phase_entities={
+                    phase: draft.get(f"phase_{phase}_entity")
+                    or (draft.get("phase_entities") or {}).get(phase, "")
+                    for phase in ("l1", "l2", "l3")
+                },
                 balancing_policy=draft.get("balancing_policy"),
                 soc_delta_pct=draft.get("soc_delta_pct"),
                 objective=draft.get("objective"),
@@ -2735,6 +2746,31 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 ups_reserve_soc_pct=draft.get("ups_reserve_soc_pct"),
                 move_members=True,
             )
+            if draft.get("control_mode") == GROUP_CONTROL_PHASE:
+                scope_draft = self._group_wizard_scope_draft
+                direct = draft.get("phase_source") == PHASE_SOURCE_SHELLY
+                if direct and len(scope_draft.get("group_ids", ())) > 1:
+                    raise ValueError("phase_scope_shared")
+                scope_draft["grid_direct_shelly"] = direct
+                if direct:
+                    scope_draft["grid_mode"] = ENERGY_GRID_MODE_SIGNED
+                    for key in ("grid_power_entities", "grid_phase_power_entities",
+                                "grid_import_entities", "grid_export_entities"):
+                        scope_draft[key] = []
+                elif not any(scope_draft.get(key) for key in (
+                    "grid_power_entities", "grid_phase_power_entities",
+                    "grid_import_entities", "grid_export_entities",
+                )):
+                    scope_draft["grid_mode"] = ENERGY_GRID_MODE_SIGNED
+                    scope_draft["grid_phase_power_entities"] = [
+                        draft.get(f"phase_{phase}_entity")
+                        or (draft.get("phase_entities") or {}).get(phase)
+                        for phase in ("l1", "l2", "l3")
+                        if draft.get(f"phase_{phase}_entity")
+                        or (draft.get("phase_entities") or {}).get(phase)
+                    ]
+            else:
+                self._group_wizard_scope_draft.pop("grid_direct_shelly", None)
             scopes = save_energy_scope(
                 self._energy_scope_config(),
                 scope_id=self._group_wizard_scope_id,
@@ -2748,7 +2784,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 data_schema=self._group_wizard_sensor_schema(self._group_wizard_scope_draft),
                 errors={"base": code if code in {
                     "duplicate_pv_source_name", "duplicate_pv_forecast",
-                    "invalid_pv_source",
+                    "invalid_pv_source", "phase_scope_shared",
                 } else "invalid_energy_scope"},
             )
         options = dict(self.config_entry.options)
@@ -3164,8 +3200,28 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_group_wizard_strategy(self, user_input=None):
         """Collect how the selected systems should cooperate."""
+        errors = {}
         if user_input is not None:
+            for phase in ("l1", "l2", "l3"):
+                self._group_wizard_draft.pop(f"phase_{phase}_entity", None)
             self._group_wizard_draft.update(user_input)
+            self._group_wizard_draft["phase_entities"] = {
+                phase: user_input.get(f"phase_{phase}_entity") or ""
+                for phase in ("l1", "l2", "l3")
+            }
+            if self._group_wizard_draft.get("control_mode") == GROUP_CONTROL_PHASE:
+                if self._group_wizard_draft.get("phase_source") == PHASE_SOURCE_SHELLY:
+                    if not self.config_entry.data.get(CONF_SHELLY_PRO_3EM_HOST):
+                        errors["base"] = "phase_shelly_not_configured"
+                else:
+                    entities = [
+                        self._group_wizard_draft.get(f"phase_{phase}_entity")
+                        or (self._group_wizard_draft.get("phase_entities") or {}).get(phase)
+                        for phase in ("l1", "l2", "l3")
+                    ]
+                    assigned = [entity for entity in entities if entity]
+                    if not assigned or len(assigned) != len(set(assigned)):
+                        errors["base"] = "invalid_phase_grid_entities"
             # Optional selector fields can be omitted by some Home Assistant
             # form clients. Keep the existing value (or the normal default for
             # a new group) in the wizard draft so later topology/sensor steps
@@ -3177,13 +3233,31 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             ):
                 if self._group_wizard_draft.get(key) is None:
                     self._group_wizard_draft[key] = default
-            self._draft_electrical_topology = self._electrical_topology_config()
-            return await self.async_step_topology_circuits()
+            if not errors:
+                self._draft_electrical_topology = self._electrical_topology_config()
+                return await self.async_step_topology_circuits()
         return self.async_show_form(
             step_id="group_wizard_strategy",
+            errors=errors,
             data_schema=vol.Schema(
                 {
                     vol.Optional("control_enabled", default=self._group_wizard_draft.get("control_enabled", False)): selector.BooleanSelector(),
+                    vol.Optional("control_mode", default=self._group_wizard_draft.get("control_mode", GROUP_CONTROL_AGGREGATE)): selector.SelectSelector(
+                        selector.SelectSelectorConfig(options=[GROUP_CONTROL_AGGREGATE, GROUP_CONTROL_PHASE], translation_key="group_control_mode", mode=selector.SelectSelectorMode.DROPDOWN)
+                    ),
+                    vol.Optional("phase_source", default=self._group_wizard_draft.get("phase_source", PHASE_SOURCE_HA)): selector.SelectSelector(
+                        selector.SelectSelectorConfig(options=[PHASE_SOURCE_HA, PHASE_SOURCE_SHELLY], translation_key="group_phase_source", mode=selector.SelectSelectorMode.DROPDOWN)
+                    ),
+                    **{
+                        vol.Optional(
+                            f"phase_{phase}_entity",
+                            description={"suggested_value": self._group_wizard_draft.get(f"phase_{phase}_entity")
+                            or (self._group_wizard_draft.get("phase_entities") or {}).get(phase)}
+                            if self._group_wizard_draft.get(f"phase_{phase}_entity")
+                            or (self._group_wizard_draft.get("phase_entities") or {}).get(phase) else None,
+                        ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"))
+                        for phase in ("l1", "l2", "l3")
+                    },
                     vol.Optional("balancing_policy", default=self._group_wizard_draft.get("balancing_policy", "energy_weighted")): selector.SelectSelector(
                         selector.SelectSelectorConfig(options=["energy_weighted", "soc_delta"], translation_key="balancing_policy", mode=selector.SelectSelectorMode.DROPDOWN)
                     ),
