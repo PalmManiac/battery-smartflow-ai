@@ -280,7 +280,9 @@ class PhaseExportCommandHistory:
         self._entries: list[tuple[float, float]] = []
 
     def observe(
-        self, now_s: Any, commanded_output_w: Any, reading_age_s: Any = None
+        self, now_s: Any, commanded_output_w: Any, reading_age_s: Any = None,
+        *, measured_output_w: Any = None, measured_at: Any = None,
+        phase_reading_at: Any = None, now_utc: Any = None,
     ) -> tuple[float, float] | None:
         now = _finite(now_s)
         commanded = _finite(commanded_output_w)
@@ -296,6 +298,24 @@ class PhaseExportCommandHistory:
             self._entries.append((now - self._settle_s - PHASE_SENSOR_MAX_AGE_S, commanded))
         elif commanded != self._entries[-1][1]:
             self._entries.append((now, commanded))
+        # A fresh phase reading taken after fresh device feedback can no
+        # longer contain the output preceding this command. Do not retain
+        # that older output merely because the fixed window has not elapsed.
+        measured = _finite(measured_output_w)
+        try:
+            feedback_age = (now_utc - measured_at).total_seconds()
+            confirmed = (
+                measured is not None
+                and abs(measured - commanded) <= 80.0
+                and 0 <= feedback_age <= PHASE_SENSOR_MAX_AGE_S
+                and measured_at <= phase_reading_at <= now_utc
+                and now - feedback_age >= self._entries[-1][0]
+            )
+        except (TypeError, AttributeError):
+            confirmed = False
+        if confirmed:
+            self._entries = [self._entries[-1]]
+            return commanded, commanded
         age = min(PHASE_SENSOR_MAX_AGE_S, max(0.0, _finite(reading_age_s) or 0.0))
         window_start = now - self._settle_s - age
         # Keep the command that was active at the window start and all later.
@@ -893,6 +913,7 @@ class PhaseExportFeedbackHold:
                                       "output_fast_decrease_to_avoid_export"))
         ):
             return None
-        # The current phase cap and all lower safety/strategy limits still apply.
-        held = min(target, max(0.0, cap), max(0.0, maximum), requested)
+        # The requested value can already include the same grid correction.
+        # The phase and hardware ceilings remain authoritative during the hold.
+        held = min(target, max(0.0, cap), max(0.0, maximum))
         return held if held > proposed else None

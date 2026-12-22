@@ -95,6 +95,7 @@
   "training_confidence_summary": "Overall confidence / minimum",
   "training_sessions_aggregated": "Training runs combined",
   "training_sessions_ignored": "Runs with a different profile ignored",
+  "training_charge_context_help": "Actieve, niet-geforceerde PV-regeling via de netmeter telt mee. Direct laden via DC-zonnepanelen alleen toont geen actieve AC-regeling aan.",
   "training_charge_context": "Charging contexts (PV-regulated / AC or other)",
   "training_response_metrics": "Measured response (command → effect / settling time / overshoot)",
   "training_reason_too_few_samples": "Minimum number of usable samples not reached.",

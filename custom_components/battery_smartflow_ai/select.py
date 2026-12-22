@@ -116,7 +116,9 @@ class ZendureSmartFlowSelect(SelectEntity):
         if option not in self.options:
             return
 
-        self.coordinator.runtime_mode[self.entity_description.runtime_key] = option
+        await self.coordinator.async_set_runtime_option(
+            self.entity_description.runtime_key, option
+        )
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
