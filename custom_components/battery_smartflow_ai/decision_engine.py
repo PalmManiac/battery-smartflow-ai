@@ -39,6 +39,8 @@ NON_FORCED_LEARNED_CHARGE_REASONS = {
     "learned_charge_window_active",
 }
 
+MIN_PV_START_EXPORT_W = 20.0
+
 
 def _is_price_based_mode(ai_mode: str) -> bool:
     """Return whether the mode uses Automatic's price-based strategy rules."""
@@ -92,7 +94,7 @@ def advance_pv_charge_hysteresis(
 ) -> tuple[int, int, bool]:
     """Advance the source-aware PV charge latch by one update cycle."""
 
-    start_threshold = float(pv_charge_start_export_w or 0.0)
+    start_threshold = max(MIN_PV_START_EXPORT_W, float(pv_charge_start_export_w or 0.0))
 
     start_required_cycles = 2
     stop_required_cycles = 8
@@ -873,7 +875,9 @@ class PvRule(BaseRule):
         import_w = float(ctx.grid_import_w or 0.0)
         prev_charge_w = float(ctx.prev_charge_w or 0.0)
         prev_discharge_w = float(ctx.prev_discharge_w or 0.0)
-        start_export_threshold = float(ctx.pv_charge_start_export_w or 0.0)
+        start_export_threshold = max(
+            MIN_PV_START_EXPORT_W, float(ctx.pv_charge_start_export_w or 0.0)
+        )
 
         pv_attributable_export_w = engine._pv_attributable_export_w(ctx)
         has_direct_surplus = (
@@ -965,6 +969,13 @@ class PvRule(BaseRule):
         keepalive_charge = (
             charge_already_active
             and not stop_due_to_weakness
+            and (import_w <= 140.0 or active_charge_can_ramp_down)
+            and (
+                source_verified_hold_surplus
+                or active_charge_can_ramp_down
+                or prev_charge_w > 0.0
+                or float(ctx.battery_charge_w or 0.0) > 0.0
+            )
             and (
                 not battery_discharge_source_active
                 or source_verified_hold_surplus
@@ -972,6 +983,7 @@ class PvRule(BaseRule):
                 # the currently confirmed INPUT latch when reducing that input
                 # would explain the complete grid import.
                 or active_charge_can_ramp_down
+                or (prev_charge_w > 0.0 and import_w <= prev_charge_w + 30.0)
             )
         )
 
@@ -1002,7 +1014,9 @@ class PvRule(BaseRule):
             if sf800_passthrough_enabled:
                 # Devices without safe INPUT keepalive must not be held above 80 W,
                 # wenn kein echter stabiler Export vorhanden ist.
-                if not has_direct_surplus:
+                if not has_direct_surplus and not (
+                    prev_charge_w > 0.0 and import_w <= prev_charge_w + 30.0
+                ):
                     return None
             else:
                 charge_w = max(charge_w, engine._charge_keepalive_w(ctx))
