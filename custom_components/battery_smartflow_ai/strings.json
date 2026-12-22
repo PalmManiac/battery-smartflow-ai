@@ -16,6 +16,9 @@
       "phase_export_limit_buffer": "The buffer must be smaller than the limit.",
       "phase_export_limit_is_grid_sensor": "The phase power sensor must not be the grid sensor of the whole connection. Select the sensor of the single phase.",
       "grid_split_missing": "When using two sensors, both grid import and grid export must be selected.",
+      "invalid_ksem_settings": "Enter a valid KSEM host and unit ID.",
+      "ksem_connection_failed": "KSEM connection failed. Check the address, TCP slave setting and network.",
+      "ksem_tls_failed": "TLS verification failed. Check the certificate and hostname.",
       "invalid_shelly_host": "Enter a hostname or IP address only, without a scheme, port, or path.",
       "unsupported_device": "Unsupported device model.",
       "invalid_token": "The App Token format is invalid.",
@@ -124,6 +127,10 @@
           "grid_import_entity": "Grid import (split)",
           "grid_export_entity": "Grid export (split)",
           "shelly_pro_3em_host": "Shelly Pro 3EM Gen2 hostname or IP address",
+          "ksem_host": "KSEM host or IP address",
+          "ksem_tls": "Use TLS (port 802)",
+          "ksem_unit": "Modbus unit ID",
+          "ksem_test": "Test connection on submission",
           "shelly_pro_3em_password": "Shelly Pro 3EM password (optional)",
           "shelly_3em_host": "Shelly 3EM Gen1 hostname or IP address",
           "shelly_3em_password": "Shelly 3EM password (optional)"
@@ -133,6 +140,10 @@
           "grid_import_entity": "Sensor with current grid import power in watts.",
           "grid_export_entity": "Sensor with current grid export power in watts.",
           "shelly_pro_3em_host": "Local hostname or IP address of the Shelly Pro 3EM Gen2. Use a reserved/static address. For Modbus TCP, enable Modbus in the Shelly settings (TCP port 502); Modbus does not use the optional HTTP password.",
+          "ksem_host": "KSEM host or IP address",
+          "ksem_tls": "Use TLS (port 802)",
+          "ksem_unit": "Modbus unit ID",
+          "ksem_test": "Test connection on submission",
           "shelly_pro_3em_password": "Optional device password. Shelly authentication uses the local SHA-256 digest challenge.",
           "shelly_3em_host": "Local hostname or IP address of the classic Shelly 3EM. Use a reserved/static address.",
           "shelly_3em_password": "Optional device password. Gen1 uses HTTP Basic authentication without encryption; use only on a trusted local network."
@@ -146,6 +157,10 @@
           "grid_import_entity": "Grid import (split)",
           "grid_export_entity": "Grid export (split)",
           "shelly_pro_3em_host": "Shelly Pro 3EM Gen2 hostname or IP address",
+          "ksem_host": "KSEM host or IP address",
+          "ksem_tls": "Use TLS (port 802)",
+          "ksem_unit": "Modbus unit ID",
+          "ksem_test": "Test connection on submission",
           "shelly_pro_3em_password": "Shelly Pro 3EM password (optional)",
           "shelly_3em_host": "Shelly 3EM Gen1 hostname or IP address",
           "shelly_3em_password": "Shelly 3EM password (optional)"
@@ -155,6 +170,10 @@
           "grid_import_entity": "Sensor with current grid import power in watts.",
           "grid_export_entity": "Sensor with current grid export power in watts.",
           "shelly_pro_3em_host": "Local hostname or IP address of the Shelly Pro 3EM Gen2. Use a reserved/static address. For Modbus TCP, enable Modbus in the Shelly settings (TCP port 502); Modbus does not use the optional HTTP password.",
+          "ksem_host": "KSEM host or IP address",
+          "ksem_tls": "Use TLS (port 802)",
+          "ksem_unit": "Modbus unit ID",
+          "ksem_test": "Test connection on submission",
           "shelly_pro_3em_password": "Optional device password. Shelly authentication uses the local SHA-256 digest challenge.",
           "shelly_3em_host": "Local hostname or IP address of the classic Shelly 3EM. Use a reserved/static address.",
           "shelly_3em_password": "Optional device password. Gen1 uses HTTP Basic authentication without encryption; use only on a trusted local network."
@@ -500,7 +519,7 @@
         "description": "Removing a mapping leaves its groups and devices unchanged.",
         "data": {"scope_id": "Sensor assignment"}
       },
-      "group_wizard_strategy": {"title": "Group control", "data": {"control_mode": "Group control", "phase_source": "Phase measurement source", "phase_l1_entity": "L1 signed grid power", "phase_l2_entity": "L2 signed grid power", "phase_l3_entity": "L3 signed grid power"}, "data_description": {"control_mode": "Aggregate uses the existing net total. Phase-aware control uses signed measurements on the assigned phases for near-zero grid regulation.", "phase_source": "Phase measurement source"}},
+      "group_wizard_strategy": {"title": "Group control", "data": {"ksem_host": "KSEM host or IP address", "ksem_tls": "Use TLS (port 802)", "ksem_unit": "Modbus unit ID", "ksem_test": "Test connection on submission", "control_mode": "Group control", "phase_source": "Phase measurement source", "phase_l1_entity": "L1 signed grid power", "phase_l2_entity": "L2 signed grid power", "phase_l3_entity": "L3 signed grid power"}, "data_description": {"control_mode": "Aggregate uses the existing net total. Phase-aware control uses signed measurements on the assigned phases for near-zero grid regulation.", "phase_source": "Phase measurement source"}},
       "group_create": {
         "title": "Create battery group",
         "description": "Choose a name and optionally add configured systems. Group regulation stays off unless you explicitly enable it. Selecting a system already in another group moves it when you save.",
@@ -707,7 +726,8 @@
         "split": "Two sensors (import and export)",
         "shelly_pro_3em": "Shelly Pro 3EM Gen2 (local HTTP)",
         "shelly_pro_3em_modbus": "Shelly Pro 3EM Gen2 (Modbus TCP)",
-        "shelly_3em": "Shelly 3EM Gen1 (local)"
+        "shelly_3em": "Shelly 3EM Gen1 (local)",
+        "kostal_ksem": "KOSTAL KSEM (Modbus TCP)"
       }
     },
     "energy_scope_grid_mode": {
@@ -725,7 +745,7 @@
     },
     "balancing_policy": {"options": {"energy_weighted": "Energy weighted", "soc_delta": "By SoC difference"}},
     "group_control_mode": {"options": {"aggregate": "Aggregate", "phase_aware": "Phase-aware"}},
-    "group_phase_source": {"options": {"ha": "Home Assistant sensors", "shelly_pro_3em": "Shelly Pro 3EM (direct)"}},
+    "group_phase_source": {"options": {"ha": "Home Assistant sensors", "kostal_ksem": "KOSTAL KSEM (Modbus TCP)", "shelly_pro_3em": "Shelly Pro 3EM (direct)"}},
     "group_objective": {"options": {"near_zero": "Self-consumption / near zero", "peak_shaving": "Peak shaving", "pv_storage": "Store PV surplus", "ups_price_arbitrage": "UPS price arbitrage"}}
   },
   "entity": {
@@ -806,6 +826,9 @@
       "phase_export_limit_status": {"name": "Phase export limit", "state": {"disabled": "Not configured", "ok": "Within limit", "limiting": "Limiting discharge", "fallback": "Phase sensor failed, fallback output"}},
       "surplus_load_preview_status": {"name": "Surplus consumer control", "state": {"not_configured": "No consumers configured", "configuration_invalid": "Invalid configuration", "ready": "Switch-on recommended", "telemetry_unavailable": "Measurements unavailable", "grid_import": "Importing from grid", "battery_discharge": "Battery discharging", "batteries_not_full": "Battery not full yet", "switch_unavailable": "Switch unavailable", "all_on": "All consumers already on", "waiting_for_surplus": "Waiting for stable surplus", "consumer_activated": "Consumer switched on", "consumer_deactivated": "Consumer switched off", "switch_error": "Switch command not confirmed", "control_disabled": "Automatic switching disabled"}},
       "grid_power": {"name": "Grid power"},
+      "ksem_phase_a_power": {"name": "Grid power L1"},
+      "ksem_phase_b_power": {"name": "Grid power L2"},
+      "ksem_phase_c_power": {"name": "Grid power L3"},
       "grid_phase_a_power": {"name": "Shelly grid phase A power"},
       "grid_phase_b_power": {"name": "Shelly grid phase B power"},
       "grid_phase_c_power": {"name": "Shelly grid phase C power"},
