@@ -14,6 +14,9 @@
       "phase_export_limit_unit": "Le capteur de puissance de la phase doit mesurer en W ou kW.",
       "phase_export_limit_buffer": "La réserve doit être inférieure à la limite.",
       "phase_export_limit_is_grid_sensor": "Le capteur de puissance de la phase ne doit pas être le capteur réseau de tout le raccordement. Sélectionnez le capteur de la phase concernée.",
+      "invalid_ksem_settings": "Vérifiez l’adresse et l’identifiant du KSEM.",
+      "ksem_connection_failed": "Connexion KSEM impossible. Vérifiez l’adresse, le serveur TCP et le réseau.",
+      "ksem_tls_failed": "Échec de vérification TLS. Vérifiez le certificat et le nom d’hôte.",
       "invalid_shelly_host": "Saisissez uniquement un nom d’hôte ou une adresse IP, sans schéma, port ni chemin.",
       "grid_split_missing": "Avec deux capteurs, l’importation et l’exportation réseau doivent être sélectionnées.",
       "unsupported_device": "Modèle d’appareil non pris en charge.",
@@ -105,6 +108,10 @@
           "grid_import_entity": "Import réseau (séparé)",
           "grid_export_entity": "Export réseau (séparé)",
           "shelly_pro_3em_host": "Nom d’hôte ou adresse IP du Shelly Pro 3EM Gen2",
+          "ksem_host": "Nom d’hôte ou adresse IP du KSEM",
+          "ksem_tls": "Utiliser TLS (port 802)",
+          "ksem_unit": "Identifiant Modbus",
+          "ksem_test": "Tester la connexion à l’envoi",
           "shelly_pro_3em_password": "Mot de passe Shelly Pro 3EM (facultatif)",
           "shelly_3em_host": "Nom d’hôte ou adresse IP du Shelly 3EM Gen1",
           "shelly_3em_password": "Mot de passe Shelly 3EM (facultatif)"
@@ -114,6 +121,10 @@
           "grid_import_entity": "Capteur de puissance d’import réseau actuelle en watts.",
           "grid_export_entity": "Capteur de puissance d’export réseau actuelle en watts.",
           "shelly_pro_3em_host": "Nom d’hôte ou adresse IP locale du Shelly Pro 3EM Gen2. Utilisez une adresse réservée ou statique. Pour Modbus TCP, activez Modbus dans les paramètres Shelly (port TCP 502) ; Modbus n’utilise pas le mot de passe HTTP facultatif.",
+          "ksem_host": "Nom d’hôte ou adresse IP du KSEM",
+          "ksem_tls": "Utiliser TLS (port 802)",
+          "ksem_unit": "Identifiant Modbus",
+          "ksem_test": "Tester la connexion à l’envoi",
           "shelly_pro_3em_password": "Mot de passe de l’appareil facultatif. Shelly utilise une authentification locale par digest SHA-256.",
           "shelly_3em_host": "Nom d’hôte ou adresse IP locale du Shelly 3EM classique. Utilisez une adresse réservée ou statique.",
           "shelly_3em_password": "Mot de passe facultatif. Gen1 utilise l’authentification HTTP Basic sans chiffrement ; utilisez-le uniquement sur un réseau local de confiance."
@@ -127,6 +138,10 @@
           "grid_import_entity": "Import réseau (séparé)",
           "grid_export_entity": "Export réseau (séparé)",
           "shelly_pro_3em_host": "Nom d’hôte ou adresse IP du Shelly Pro 3EM Gen2",
+          "ksem_host": "Nom d’hôte ou adresse IP du KSEM",
+          "ksem_tls": "Utiliser TLS (port 802)",
+          "ksem_unit": "Identifiant Modbus",
+          "ksem_test": "Tester la connexion à l’envoi",
           "shelly_pro_3em_password": "Mot de passe Shelly Pro 3EM (facultatif)",
           "shelly_3em_host": "Nom d’hôte ou adresse IP du Shelly 3EM Gen1",
           "shelly_3em_password": "Mot de passe Shelly 3EM (facultatif)"
@@ -136,6 +151,10 @@
           "grid_import_entity": "Capteur de puissance d’import réseau actuelle en watts.",
           "grid_export_entity": "Capteur de puissance d’export réseau actuelle en watts.",
           "shelly_pro_3em_host": "Nom d’hôte ou adresse IP locale du Shelly Pro 3EM Gen2. Utilisez une adresse réservée ou statique. Pour Modbus TCP, activez Modbus dans les paramètres Shelly (port TCP 502) ; Modbus n’utilise pas le mot de passe HTTP facultatif.",
+          "ksem_host": "Nom d’hôte ou adresse IP du KSEM",
+          "ksem_tls": "Utiliser TLS (port 802)",
+          "ksem_unit": "Identifiant Modbus",
+          "ksem_test": "Tester la connexion à l’envoi",
           "shelly_pro_3em_password": "Mot de passe de l’appareil facultatif. Shelly utilise une authentification locale par digest SHA-256.",
           "shelly_3em_host": "Nom d’hôte ou adresse IP locale du Shelly 3EM classique. Utilisez une adresse réservée ou statique.",
           "shelly_3em_password": "Mot de passe facultatif. Gen1 utilise l’authentification HTTP Basic sans chiffrement ; utilisez-le uniquement sur un réseau local de confiance."
@@ -384,7 +403,7 @@
         }
       },
       "systems_groups": {"title": "Systèmes et groupes", "description": "Créez des groupes persistants pour les systèmes configurés. Les nouveaux appareils restent sans groupe jusqu’à leur affectation. L’appartenance à un groupe n’active pas la régulation de plusieurs appareils.", "menu_options": {"group_create": "Créer un groupe", "group_edit_select": "Modifier un groupe ou déplacer des systèmes", "group_remove": "Supprimer un groupe"}},
-      "group_wizard_strategy": {"title": "Régulation du groupe", "data": {"control_mode": "Régulation du groupe", "phase_source": "Source des mesures par phase", "phase_l1_entity": "Puissance réseau signée L1", "phase_l2_entity": "Puissance réseau signée L2", "phase_l3_entity": "Puissance réseau signée L3"}, "data_description": {"control_mode": "La régulation par phase utilise les mesures signées des phases affectées pour la consigne proche de zéro.", "phase_source": "Source des mesures par phase"}},
+      "group_wizard_strategy": {"title": "Régulation du groupe", "data": {"ksem_host": "Nom d’hôte ou adresse IP du KSEM", "ksem_tls": "Utiliser TLS (port 802)", "ksem_unit": "Identifiant Modbus", "ksem_test": "Tester la connexion à l’envoi", "control_mode": "Régulation du groupe", "phase_source": "Source des mesures par phase", "phase_l1_entity": "Puissance réseau signée L1", "phase_l2_entity": "Puissance réseau signée L2", "phase_l3_entity": "Puissance réseau signée L3"}, "data_description": {"control_mode": "La régulation par phase utilise les mesures signées des phases affectées pour la consigne proche de zéro.", "phase_source": "Source des mesures par phase"}},
       "group_create": {"title": "Créer un groupe de batteries", "description": "Choisissez un nom et ajoutez éventuellement des systèmes configurés. La régulation du groupe reste désactivée sauf activation explicite. Un système déjà dans un autre groupe est déplacé lors de l’enregistrement.", "data": {"name": "Nom du groupe", "members": "Systèmes du groupe", "control_enabled": "Activer la régulation groupée par étapes", "balancing_policy": "Stratégie d’équilibrage", "soc_delta_pct": "Écart de SoC avant changement (%)", "objective": "Objectif du groupe", "peak_import_limit_w": "Importation réseau maximale (W)", "ups_charge_target_soc_pct": "SoC cible de charge UPS (%)", "ups_reserve_soc_pct": "SoC de réserve UPS (%)"}, "data_description": {"control_enabled": "Active la régulation de ce groupe uniquement si la commande de l’intégration est activée et que son affectation de capteurs, sa topologie électrique, ses appareils et les vérifications de sécurité sont valides."}},
       "group_edit_select": {"title": "Choisir un groupe de batteries", "data": {"group_id": "Groupe"}},
       "group_edit": {"title": "Modifier le groupe de batteries", "description": "Les systèmes sélectionnés dans un autre groupe sont déplacés lors de l’enregistrement. Les systèmes retirés restent configurés et sans groupe.", "data": {"name": "Nom du groupe", "members": "Systèmes du groupe", "control_enabled": "Activer la régulation groupée par étapes", "balancing_policy": "Stratégie d’équilibrage", "soc_delta_pct": "Écart de SoC avant changement (%)", "objective": "Objectif du groupe", "peak_import_limit_w": "Importation réseau maximale (W)", "ups_charge_target_soc_pct": "SoC cible de charge UPS (%)", "ups_reserve_soc_pct": "SoC de réserve UPS (%)"}, "data_description": {"control_enabled": "Active la régulation de ce groupe uniquement si la commande de l’intégration est activée et que son affectation de capteurs, sa topologie électrique, ses appareils et les vérifications de sécurité sont valides."}},
@@ -537,7 +556,7 @@
   "selector": {
     "balancing_policy": {"options": {"energy_weighted": "Pondération énergétique", "soc_delta": "Selon l’écart de SoC"}},
     "group_control_mode": {"options": {"aggregate": "Total", "phase_aware": "Par phase"}},
-    "group_phase_source": {"options": {"ha": "Capteurs Home Assistant", "shelly_pro_3em": "Shelly Pro 3EM (direct)"}},
+    "group_phase_source": {"options": {"ha": "Capteurs Home Assistant", "kostal_ksem": "KOSTAL KSEM (Modbus TCP)", "shelly_pro_3em": "Shelly Pro 3EM (direct)"}},
     "group_objective": {"options": {"near_zero": "Autoconsommation / proche de 0 W", "peak_shaving": "Réduction des pointes", "pv_storage": "Stocker le surplus PV", "ups_price_arbitrage": "Arbitrage tarifaire UPS"}},
     "zendure_transport": {"options": {"cloud_mqtt": "Cloud (recommandé pour Legacy)", "local_mqtt": "MQTT local (avancé)", "zensdk": "ZenSDK (recommandé)"}},
     "grid_mode": {
@@ -547,7 +566,8 @@
         "split": "Deux capteurs (soutirage et injection)",
         "shelly_pro_3em": "Shelly Pro 3EM Gen2 (HTTP local)",
         "shelly_pro_3em_modbus": "Shelly Pro 3EM Gen2 (Modbus TCP)",
-        "shelly_3em": "Shelly 3EM Gen1 (local)"
+        "shelly_3em": "Shelly 3EM Gen1 (local)",
+        "kostal_ksem": "KOSTAL KSEM (Modbus TCP)"
       }
     },
     "ace1500_mode": {"options": {"hub_paired": "Associé à un Hub", "standalone": "Autonome (charge uniquement)"}}
@@ -629,6 +649,9 @@
     "sensor": {
       "surplus_load_preview_status": {"name": "Commande des consommateurs de surplus", "state": {"not_configured": "Aucun appareil configuré", "configuration_invalid": "Configuration invalide", "ready": "Activation recommandée", "telemetry_unavailable": "Mesures indisponibles", "grid_import": "Soutirage du réseau", "battery_discharge": "Batterie en décharge", "batteries_not_full": "Batterie pas encore pleine", "switch_unavailable": "Interrupteur indisponible", "all_on": "Tous les appareils sont allumés", "waiting_for_surplus": "Attente d’un surplus stable", "consumer_activated": "Appareil activé", "consumer_deactivated": "Appareil désactivé", "switch_error": "Commande non confirmée", "control_disabled": "Commutation automatique désactivée"}},
       "grid_power": {"name": "Puissance réseau"},
+      "ksem_phase_a_power": {"name": "Puissance réseau L1"},
+      "ksem_phase_b_power": {"name": "Puissance réseau L2"},
+      "ksem_phase_c_power": {"name": "Puissance réseau L3"},
       "grid_phase_a_power": {"name": "Puissance réseau Shelly phase A"},
       "grid_phase_b_power": {"name": "Puissance réseau Shelly phase B"},
       "grid_phase_c_power": {"name": "Puissance réseau Shelly phase C"},

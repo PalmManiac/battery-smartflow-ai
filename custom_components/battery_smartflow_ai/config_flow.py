@@ -16,6 +16,7 @@ from .battery_groups import (
     GROUP_CONTROL_AGGREGATE,
     GROUP_CONTROL_PHASE,
     PHASE_SOURCE_HA,
+    PHASE_SOURCE_KSEM,
     PHASE_SOURCE_SHELLY,
     DEFAULT_GROUP_OBJECTIVE,
     DEFAULT_PEAK_IMPORT_LIMIT_W,
@@ -84,6 +85,9 @@ from .const import (
     CONF_SHELLY_3EM_HOST,
     CONF_SHELLY_3EM_PASSWORD,
     CONF_SHELLY_PRO_3EM_HOST,
+    CONF_KSEM_HOST,
+    CONF_KSEM_TLS,
+    CONF_KSEM_UNIT,
     CONF_SHELLY_PRO_3EM_PASSWORD,
     CONF_SOC_ENTITY,
     CONF_SOC_LIMIT_ENTITY,
@@ -107,6 +111,7 @@ from .const import (
     DEFAULT_PACK_CAPACITY_KWH,
     DOMAIN,
     GRID_MODE_DIRECT_SHELLY,
+    GRID_MODE_KSEM,
     GRID_MODE_NONE,
     GRID_MODE_SHELLY_3EM,
     GRID_MODE_SHELLY_PRO_3EM,
@@ -153,6 +158,7 @@ from .energy_scopes import (
     save_energy_scope,
 )
 from .forecast import async_energy_forecast_sources
+from .hardware.kostal_ksem import KsemError, async_read_ksem, validate_ksem_host, validate_ksem_unit
 from .hardware.shelly_pro_3em import validate_shelly_host
 from .hardware.zendure.ace1500 import (
     ACE1500_DEFAULT_MODE,
@@ -205,6 +211,39 @@ def _shelly_grid_keys(grid_mode: str) -> tuple[str | None, str | None]:
     if grid_mode == GRID_MODE_SHELLY_3EM:
         return CONF_SHELLY_3EM_HOST, CONF_SHELLY_3EM_PASSWORD
     return None, None
+
+
+def _ksem_schema(current: dict[str, Any], *, required_host: bool = True) -> dict:
+    """Connection fields shared by the entry and group setup."""
+    return {
+        (vol.Required if required_host else vol.Optional)(
+            CONF_KSEM_HOST, default=current.get(CONF_KSEM_HOST, "")
+        ): selector.TextSelector(),
+        vol.Optional(CONF_KSEM_TLS, default=current.get(CONF_KSEM_TLS, False)): selector.BooleanSelector(),
+        vol.Optional(CONF_KSEM_UNIT, default=current.get(CONF_KSEM_UNIT, 1)): selector.NumberSelector(
+            selector.NumberSelectorConfig(min=1, max=247, step=1, mode=selector.NumberSelectorMode.BOX)
+        ),
+        vol.Optional("ksem_test", default=False): selector.BooleanSelector(),
+    }
+
+
+async def _validate_ksem_input(data: dict[str, Any]) -> str | None:
+    """Normalize settings and optionally perform a read-only connection test."""
+    try:
+        data[CONF_KSEM_HOST] = validate_ksem_host(data.get(CONF_KSEM_HOST, ""))
+        raw_unit = data.get(CONF_KSEM_UNIT, 1)
+        if isinstance(raw_unit, bool) or float(raw_unit) != int(raw_unit):
+            raise ValueError
+        data[CONF_KSEM_UNIT] = validate_ksem_unit(int(raw_unit))
+        data[CONF_KSEM_TLS] = data.get(CONF_KSEM_TLS) is True
+    except (TypeError, ValueError, OverflowError):
+        return "invalid_ksem_settings"
+    if data.pop("ksem_test", False):
+        try:
+            await async_read_ksem(host=data[CONF_KSEM_HOST], tls=data[CONF_KSEM_TLS], unit=data[CONF_KSEM_UNIT])
+        except KsemError as err:
+            return "ksem_tls_failed" if str(err) == "tls_verification_failed" else "ksem_connection_failed"
+    return None
 
 
 def _native_transport_options(identity) -> tuple[ZendureTransport, ...]:
@@ -901,6 +940,9 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._user_input.update(user_input)
 
+            if grid_mode == GRID_MODE_KSEM:
+                if error := await _validate_ksem_input(self._user_input):
+                    errors["base"] = error
             shelly_host_key, shelly_password_key = _shelly_grid_keys(grid_mode)
             if shelly_host_key:
                 try:
@@ -1032,6 +1074,12 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             cleaned = dict(self._user_input)
             cleaned.update(user_input)
 
+            if grid_mode == GRID_MODE_KSEM:
+                if error := await _validate_ksem_input(cleaned):
+                    errors["base"] = error
+            else:
+                for key in (CONF_KSEM_HOST, CONF_KSEM_TLS, CONF_KSEM_UNIT, "ksem_test"):
+                    cleaned.pop(key, None)
             shelly_host_key, shelly_password_key = _shelly_grid_keys(grid_mode)
             if shelly_host_key:
                 try:
@@ -1472,6 +1520,7 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     GRID_MODE_SHELLY_PRO_3EM,
                     GRID_MODE_SHELLY_PRO_3EM_MODBUS,
                     GRID_MODE_SHELLY_3EM,
+                    GRID_MODE_KSEM,
                 ],
                 translation_key="grid_mode",
             )
@@ -1530,6 +1579,12 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ] = selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
             )
+
+        if grid_mode == GRID_MODE_KSEM:
+            schema.update(_ksem_schema({
+                key: _val(key) for key in (CONF_KSEM_HOST, CONF_KSEM_TLS, CONF_KSEM_UNIT)
+                if _val(key) is not None
+            }))
 
         if grid_mode in GRID_MODE_DIRECT_SHELLY:
             host_key, password_key = _shelly_grid_keys(grid_mode)
@@ -2104,6 +2159,13 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_energy_scope_edit(self, user_input=None):
         if user_input is not None:
+            if self._draft_energy_scope.get("grid_ksem") and (
+                user_input.get("grid_mode") != ENERGY_GRID_MODE_SIGNED or any(
+                    user_input.get(key) for key in ("grid_power_entities", "grid_phase_power_entities",
+                                                    "grid_import_entities", "grid_export_entities")
+                )
+            ):
+                self._draft_energy_scope.pop("grid_ksem", None)
             self._draft_energy_scope.update({
                 **user_input,
                 "price_entity": user_input.get("price_entity") or "",
@@ -2237,9 +2299,13 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
         # Show the values of the limit being changed instead of the defaults.
         shown = dict(limits[0]) if limits else {}
         if user_input is not None:
+            phase_entity = (
+                f"ksem:{user_input['phase']}" if self._draft_energy_scope.get("grid_ksem")
+                else user_input.get("phase_power_entity")
+            )
             shown = {
                 "phase": user_input.get("phase"),
-                "power_entity": user_input.get("phase_power_entity"),
+                "power_entity": phase_entity,
                 "limit_w": user_input.get("phase_export_limit_w"),
                 "buffer_w": user_input.get("phase_export_buffer_w"),
                 "fallback_output_w": user_input.get(
@@ -2249,7 +2315,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             }
             record = {
                 "phase": user_input["phase"],
-                "power_entity": user_input.get("phase_power_entity") or "",
+                "power_entity": phase_entity or "",
                 "limit_w": user_input.get("phase_export_limit_w"),
                 "buffer_w": user_input.get("phase_export_buffer_w"),
                 "fallback_output_w": user_input.get(
@@ -2323,7 +2389,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                             mode=selector.SelectSelectorMode.DROPDOWN,
                         )
                     ),
-                    (
+                    **({} if self._draft_energy_scope.get("grid_ksem") else {(
                         vol.Required(
                             "phase_power_entity", default=shown["power_entity"]
                         )
@@ -2331,7 +2397,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                         else vol.Required("phase_power_entity")
                     ): selector.EntitySelector(
                         selector.EntitySelectorConfig(domain="sensor")
-                    ),
+                    )}),
                     **_watts("phase_export_limit_w", DEFAULT_PHASE_EXPORT_LIMIT_W),
                     **_watts("phase_export_buffer_w", DEFAULT_PHASE_EXPORT_BUFFER_W),
                     **_watts(
@@ -2572,6 +2638,8 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 "price_entity": user_input.get("price_entity") or "",
                 "export_price_entity": user_input.get("export_price_entity") or "",
                 "pv_sources": current_scope.get("pv_sources", []),
+                **({"phase_export_limits": current_scope["phase_export_limits"]}
+                   if current_scope.get("phase_export_limits") else {}),
             }
             return await self.async_step_group_wizard_pv_sources()
         return self.async_show_form(
@@ -2746,13 +2814,22 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 ups_reserve_soc_pct=draft.get("ups_reserve_soc_pct"),
                 move_members=True,
             )
-            if draft.get("control_mode") == GROUP_CONTROL_PHASE:
+            if draft.get("control_mode") == GROUP_CONTROL_PHASE or draft.get("phase_source") == PHASE_SOURCE_KSEM:
                 scope_draft = self._group_wizard_scope_draft
                 direct = draft.get("phase_source") == PHASE_SOURCE_SHELLY
-                if direct and len(scope_draft.get("group_ids", ())) > 1:
+                ksem = draft.get("phase_source") == PHASE_SOURCE_KSEM
+                if (direct or ksem) and len(scope_draft.get("group_ids", ())) > 1:
                     raise ValueError("phase_scope_shared")
                 scope_draft["grid_direct_shelly"] = direct
-                if direct:
+                scope_draft.pop("grid_ksem", None)
+                if ksem:
+                    scope_draft["grid_ksem"] = {
+                        "host": draft[CONF_KSEM_HOST], "tls": draft[CONF_KSEM_TLS],
+                        "unit": draft[CONF_KSEM_UNIT],
+                    }
+                    for limit in scope_draft.get("phase_export_limits", []):
+                        limit["power_entity"] = f"ksem:{limit['phase']}"
+                if direct or ksem:
                     scope_draft["grid_mode"] = ENERGY_GRID_MODE_SIGNED
                     for key in ("grid_power_entities", "grid_phase_power_entities",
                                 "grid_import_entities", "grid_export_entities"):
@@ -2771,6 +2848,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     ]
             else:
                 self._group_wizard_scope_draft.pop("grid_direct_shelly", None)
+                self._group_wizard_scope_draft.pop("grid_ksem", None)
             scopes = save_energy_scope(
                 self._energy_scope_config(),
                 scope_id=self._group_wizard_scope_id,
@@ -3201,16 +3279,28 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
     async def async_step_group_wizard_strategy(self, user_input=None):
         """Collect how the selected systems should cooperate."""
         errors = {}
+        existing_scope = next((scope for scope in self._energy_scope_config()["scopes"].values()
+                               if self._group_wizard_id in scope.get("group_ids", ())), {})
+        ksem = existing_scope.get("grid_ksem") or {}
+        for key, value in ((CONF_KSEM_HOST, ksem.get("host", self.config_entry.data.get(CONF_KSEM_HOST, ""))),
+                           (CONF_KSEM_TLS, ksem.get("tls", self.config_entry.data.get(CONF_KSEM_TLS, False))),
+                           (CONF_KSEM_UNIT, ksem.get("unit", self.config_entry.data.get(CONF_KSEM_UNIT, 1)))):
+            self._group_wizard_draft.setdefault(key, value)
         if user_input is not None:
             for phase in ("l1", "l2", "l3"):
                 self._group_wizard_draft.pop(f"phase_{phase}_entity", None)
             self._group_wizard_draft.update(user_input)
+            if self._group_wizard_draft.get("phase_source") == PHASE_SOURCE_KSEM:
+                if error := await _validate_ksem_input(self._group_wizard_draft):
+                    errors["base"] = error
             self._group_wizard_draft["phase_entities"] = {
                 phase: user_input.get(f"phase_{phase}_entity") or ""
                 for phase in ("l1", "l2", "l3")
             }
             if self._group_wizard_draft.get("control_mode") == GROUP_CONTROL_PHASE:
-                if self._group_wizard_draft.get("phase_source") == PHASE_SOURCE_SHELLY:
+                if self._group_wizard_draft.get("phase_source") == PHASE_SOURCE_KSEM:
+                    pass  # The connection settings were validated above.
+                elif self._group_wizard_draft.get("phase_source") == PHASE_SOURCE_SHELLY:
                     if not self.config_entry.data.get(CONF_SHELLY_PRO_3EM_HOST):
                         errors["base"] = "phase_shelly_not_configured"
                 else:
@@ -3246,8 +3336,9 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                         selector.SelectSelectorConfig(options=[GROUP_CONTROL_AGGREGATE, GROUP_CONTROL_PHASE], translation_key="group_control_mode", mode=selector.SelectSelectorMode.DROPDOWN)
                     ),
                     vol.Optional("phase_source", default=self._group_wizard_draft.get("phase_source", PHASE_SOURCE_HA)): selector.SelectSelector(
-                        selector.SelectSelectorConfig(options=[PHASE_SOURCE_HA, PHASE_SOURCE_SHELLY], translation_key="group_phase_source", mode=selector.SelectSelectorMode.DROPDOWN)
+                        selector.SelectSelectorConfig(options=[PHASE_SOURCE_HA, PHASE_SOURCE_SHELLY, PHASE_SOURCE_KSEM], translation_key="group_phase_source", mode=selector.SelectSelectorMode.DROPDOWN)
                     ),
+                    **_ksem_schema(self._group_wizard_draft, required_host=False),
                     **{
                         vol.Optional(
                             f"phase_{phase}_entity",

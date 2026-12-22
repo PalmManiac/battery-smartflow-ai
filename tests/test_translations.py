@@ -168,6 +168,7 @@ class TranslationCoverageTests(unittest.TestCase):
             "shelly_pro_3em",
             "shelly_pro_3em_modbus",
             "shelly_3em",
+            "kostal_ksem",
         }
         files = [
             COMPONENT / "strings.json",

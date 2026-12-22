@@ -32,6 +32,7 @@ from .const import (
     CONF_SOC_ENTITY,
     DOMAIN,
     GRID_MODE_SHELLY_3EM,
+    GRID_MODE_KSEM,
     GRID_MODE_SHELLY_PRO_3EM,
     GRID_MODE_SHELLY_PRO_3EM_MODBUS,
     INTEGRATION_VERSION,
@@ -56,7 +57,7 @@ _SF800PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf800plus.png"
 _PANEL_NAME = "battery-smartflow-ai-hems-dashboard"
 _STATIC_PATH_KEY = f"{DOMAIN}_dashboard_static_registered"
 _STATIC_PATH_LOCK_KEY = f"{DOMAIN}_dashboard_static_registration_lock"
-DASHBOARD_VERSION = "1.0.96"
+DASHBOARD_VERSION = "1.0.97"
 
 _SYSTEM_SIGNAL_SENSOR_KEYS = (
     "cell_voltage_soc_plausibility",
@@ -444,6 +445,11 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                 for entity in pv_source["power_entities"]
             ))
             sources["grid_power"] = None
+            if flow_scope.get("grid_ksem") or flow_scope.get("grid_direct_shelly"):
+                sources["grid_scope"]["direct_meter"] = True
+                sources["grid_power"] = entity_registry.async_get_entity_id(
+                    "sensor", DOMAIN, f"{DOMAIN}_{entry.entry_id}_grid_power",
+                )
             sources["grid_import"] = None
             sources["grid_export"] = None
             sources["pv"] = None
@@ -451,6 +457,7 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
             GRID_MODE_SHELLY_PRO_3EM,
             GRID_MODE_SHELLY_PRO_3EM_MODBUS,
             GRID_MODE_SHELLY_3EM,
+            GRID_MODE_KSEM,
         ):
             sources["grid_power"] = entity_registry.async_get_entity_id(
                 "sensor",

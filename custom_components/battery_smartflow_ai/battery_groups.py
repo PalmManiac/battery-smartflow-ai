@@ -22,6 +22,7 @@ GROUP_CONTROL_PHASE = "phase_aware"
 GROUP_CONTROL_MODES = frozenset({GROUP_CONTROL_AGGREGATE, GROUP_CONTROL_PHASE})
 PHASE_SOURCE_HA = "ha"
 PHASE_SOURCE_SHELLY = "shelly_pro_3em"
+PHASE_SOURCE_KSEM = "kostal_ksem"
 GROUP_OBJECTIVE_NEAR_ZERO = "near_zero"
 GROUP_OBJECTIVE_PEAK_SHAVING = "peak_shaving"
 GROUP_OBJECTIVE_PV_STORAGE = "pv_storage"
@@ -245,8 +246,8 @@ def reconcile_group_config(value: Any = None) -> dict[str, Any]:
                 else GROUP_CONTROL_AGGREGATE
             ),
             "phase_source": (
-                PHASE_SOURCE_SHELLY if raw_group.get("phase_source") == PHASE_SOURCE_SHELLY
-                else PHASE_SOURCE_HA
+                raw_group.get("phase_source") if raw_group.get("phase_source") in
+                (PHASE_SOURCE_HA, PHASE_SOURCE_SHELLY, PHASE_SOURCE_KSEM) else PHASE_SOURCE_HA
             ),
             "phase_entities": {
                 phase: str(raw_group.get(f"phase_{phase}_entity") or
@@ -380,7 +381,7 @@ def save_group(
         "control_enabled": enabled is True,
         "control_mode": control_mode if control_mode in GROUP_CONTROL_MODES else
                         existing.get("control_mode", GROUP_CONTROL_AGGREGATE),
-        "phase_source": phase_source if phase_source in {PHASE_SOURCE_HA, PHASE_SOURCE_SHELLY}
+        "phase_source": phase_source if phase_source in {PHASE_SOURCE_HA, PHASE_SOURCE_SHELLY, PHASE_SOURCE_KSEM}
                         else existing.get("phase_source", PHASE_SOURCE_HA),
         "phase_entities": dict(phase_entities if phase_entities is not None
                                else existing.get("phase_entities", {})),

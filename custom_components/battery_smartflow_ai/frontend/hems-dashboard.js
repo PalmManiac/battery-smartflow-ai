@@ -3332,7 +3332,9 @@ class BatterySmartFlowDashboard extends HTMLElement {
 
       let gridLane = null;
       if (source.grid_scope) {
-        gridLane = { title: "grid_net", kind: "grid", watts: this._scopedGridWatts(source.grid_scope), signed: true };
+        gridLane = source.grid_scope.direct_meter
+          ? { title: "grid_net", kind: "grid", entity: resolve(source.grid_power, null), signed: true }
+          : { title: "grid_net", kind: "grid", watts: this._scopedGridWatts(source.grid_scope), signed: true };
       } else if (source.grid_power) {
         const entity = resolve(source.grid_power, null);
         if (entity) gridLane = { title: "grid_net", kind: "grid", entity, signed: true };

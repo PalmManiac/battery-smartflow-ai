@@ -6,6 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from .hardware.kostal_ksem import validate_ksem_host, validate_ksem_unit
 from .phase_export_limit import normalize_phase_export_limits
 
 ENERGY_SCOPES_SCHEMA_VERSION = 1
@@ -96,9 +97,20 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
             raw_scope.get("grid_export_entities", ()), label="grid_export_entities"
         )
         grid_direct_shelly = raw_scope.get("grid_direct_shelly") is True
+        grid_ksem = raw_scope.get("grid_ksem")
+        if grid_ksem is not None:
+            if not isinstance(grid_ksem, Mapping) or grid_direct_shelly:
+                raise ValueError("Invalid KSEM grid configuration")
+            if grid_power_entities or grid_phase_power_entities or grid_import_entities or grid_export_entities:
+                raise ValueError("KSEM and Home Assistant grid sensors cannot be combined in one scope")
+            grid_ksem = {
+                "host": validate_ksem_host(grid_ksem.get("host", "")),
+                "tls": grid_ksem.get("tls") is True,
+                "unit": validate_ksem_unit(grid_ksem.get("unit", 1)),
+            }
         if grid_mode == GRID_MODE_SIGNED:
             if (
-                (not grid_power_entities and not grid_phase_power_entities and not grid_direct_shelly)
+                (not grid_power_entities and not grid_phase_power_entities and not grid_direct_shelly and not grid_ksem)
                 or grid_import_entities
                 or grid_export_entities
             ):
@@ -110,11 +122,11 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
                 not grid_import_entities
                 or not grid_export_entities
                 or grid_power_entities
-                or grid_phase_power_entities
+                or grid_phase_power_entities or grid_ksem
             ):
                 raise ValueError("Split grid mode requires import and export sensors")
         elif (
-            grid_direct_shelly
+            grid_direct_shelly or grid_ksem
             or
             grid_power_entities
             or grid_phase_power_entities
@@ -215,6 +227,8 @@ def normalize_energy_scope_config(value: Any = None) -> dict[str, Any]:
         }
         if grid_direct_shelly:
             scopes[scope_id]["grid_direct_shelly"] = True
+        if grid_ksem:
+            scopes[scope_id]["grid_ksem"] = grid_ksem
         # Optional per-phase export limits; the key is only stored when
         # configured so existing scopes stay byte-identical.
         phase_export_limits = normalize_phase_export_limits(

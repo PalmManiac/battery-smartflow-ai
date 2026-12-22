@@ -39,7 +39,7 @@ def virtual_device_model(language: str | None) -> str:
 
 INTEGRATION_MANUFACTURER = "PalmManiac"
 INTEGRATION_MODEL = "Home Assistant Integration"
-INTEGRATION_VERSION = "6.2.0-dev17"
+INTEGRATION_VERSION = "6.2.0-dev18"
 
 # V5 native Zendure discovery is observation-only in the first development
 # build. The App Token is account discovery material and must never be copied
@@ -107,6 +107,9 @@ CONF_GRID_POWER_ENTITY = "grid_power_entity"      # +import / -export
 CONF_GRID_IMPORT_ENTITY = "grid_import_entity"    # import W
 CONF_GRID_EXPORT_ENTITY = "grid_export_entity"    # export W
 CONF_SHELLY_PRO_3EM_HOST = "shelly_pro_3em_host"
+CONF_KSEM_HOST = "ksem_host"
+CONF_KSEM_TLS = "ksem_tls"
+CONF_KSEM_UNIT = "ksem_unit"
 CONF_SHELLY_PRO_3EM_PASSWORD = "shelly_pro_3em_password"
 CONF_SHELLY_3EM_HOST = "shelly_3em_host"
 CONF_SHELLY_3EM_PASSWORD = "shelly_3em_password"
@@ -236,11 +239,13 @@ GRID_MODE_SPLIT = "split"
 GRID_MODE_SHELLY_PRO_3EM = "shelly_pro_3em"
 GRID_MODE_SHELLY_PRO_3EM_MODBUS = "shelly_pro_3em_modbus"
 GRID_MODE_SHELLY_3EM = "shelly_3em"
+GRID_MODE_KSEM = "kostal_ksem"
 GRID_MODE_DIRECT_SHELLY = (
     GRID_MODE_SHELLY_PRO_3EM,
     GRID_MODE_SHELLY_PRO_3EM_MODBUS,
     GRID_MODE_SHELLY_3EM,
 )
+GRID_MODE_DIRECT_METERS = (*GRID_MODE_DIRECT_SHELLY, GRID_MODE_KSEM)
 GRID_MODE_SHELLY_PRO_3EM_OPTIONS = (
     GRID_MODE_SHELLY_PRO_3EM,
     GRID_MODE_SHELLY_PRO_3EM_MODBUS,

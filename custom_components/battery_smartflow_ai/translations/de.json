@@ -14,6 +14,9 @@
       "phase_export_limit_unit": "Der Phasen-Leistungssensor muss in W oder kW messen.",
       "phase_export_limit_buffer": "Der Puffer muss kleiner als die Grenze sein.",
       "phase_export_limit_is_grid_sensor": "Der Phasen-Leistungssensor darf nicht der Netzsensor des gesamten Anschlusses sein. Wähle den Sensor der einzelnen Phase.",
+      "invalid_ksem_settings": "Bitte KSEM-Adresse und Unit-ID prüfen.",
+      "ksem_connection_failed": "KSEM-Verbindung fehlgeschlagen. Adresse, TCP-Slave und Netzwerk prüfen.",
+      "ksem_tls_failed": "TLS-Prüfung fehlgeschlagen. Zertifikat und Hostname prüfen.",
       "invalid_shelly_host": "Bitte nur Hostname oder IP-Adresse eingeben, ohne Schema, Port oder Pfad.",
       "grid_split_missing": "Bei \"Zwei Sensoren\" müssen Netzbezug und Netzeinspeisung beide ausgewählt werden.",
       "unsupported_device": "Nicht unterstütztes Gerätemodell.",
@@ -105,6 +108,10 @@
           "grid_import_entity": "Netzbezug (Split)",
           "grid_export_entity": "Netzeinspeisung (Split)",
           "shelly_pro_3em_host": "Hostname oder IP-Adresse des Shelly Pro 3EM Gen2",
+          "ksem_host": "KSEM-Hostname oder IP-Adresse",
+          "ksem_tls": "TLS verwenden (Port 802)",
+          "ksem_unit": "Modbus-Unit-ID",
+          "ksem_test": "Verbindung beim Absenden testen",
           "shelly_pro_3em_password": "Shelly-Pro-3EM-Passwort (optional)",
           "shelly_3em_host": "Hostname oder IP-Adresse des Shelly 3EM Gen1",
           "shelly_3em_password": "Shelly-3EM-Passwort (optional)"
@@ -114,6 +121,10 @@
           "grid_import_entity": "Sensor mit aktueller Netzbezugsleistung in Watt.",
           "grid_export_entity": "Sensor mit aktueller Netzeinspeisung in Watt.",
           "shelly_pro_3em_host": "Lokaler Hostname oder lokale IP-Adresse des Shelly Pro 3EM Gen2. Eine reservierte/statische Adresse verwenden. Für Modbus TCP Modbus in den Shelly-Einstellungen aktivieren (TCP-Port 502); Modbus verwendet das optionale HTTP-Passwort nicht.",
+          "ksem_host": "KSEM-Hostname oder IP-Adresse",
+          "ksem_tls": "TLS verwenden (Port 802)",
+          "ksem_unit": "Modbus-Unit-ID",
+          "ksem_test": "Verbindung beim Absenden testen",
           "shelly_pro_3em_password": "Optionales Gerätepasswort. Shelly verwendet lokal eine SHA-256-Digest-Anmeldung.",
           "shelly_3em_host": "Lokaler Hostname oder lokale IP-Adresse des klassischen Shelly 3EM. Eine reservierte/statische Adresse verwenden.",
           "shelly_3em_password": "Optionales Gerätepasswort. Gen1 verwendet unverschlüsselte HTTP-Basic-Authentifizierung; nur im vertrauenswürdigen lokalen Netzwerk verwenden."
@@ -127,6 +138,10 @@
           "grid_import_entity": "Netzbezug (Split)",
           "grid_export_entity": "Netzeinspeisung (Split)",
           "shelly_pro_3em_host": "Hostname oder IP-Adresse des Shelly Pro 3EM Gen2",
+          "ksem_host": "KSEM-Hostname oder IP-Adresse",
+          "ksem_tls": "TLS verwenden (Port 802)",
+          "ksem_unit": "Modbus-Unit-ID",
+          "ksem_test": "Verbindung beim Absenden testen",
           "shelly_pro_3em_password": "Shelly-Pro-3EM-Passwort (optional)",
           "shelly_3em_host": "Hostname oder IP-Adresse des Shelly 3EM Gen1",
           "shelly_3em_password": "Shelly-3EM-Passwort (optional)"
@@ -136,6 +151,10 @@
           "grid_import_entity": "Sensor mit aktueller Netzbezugsleistung in Watt.",
           "grid_export_entity": "Sensor mit aktueller Netzeinspeisung in Watt.",
           "shelly_pro_3em_host": "Lokaler Hostname oder lokale IP-Adresse des Shelly Pro 3EM Gen2. Eine reservierte/statische Adresse verwenden. Für Modbus TCP Modbus in den Shelly-Einstellungen aktivieren (TCP-Port 502); Modbus verwendet das optionale HTTP-Passwort nicht.",
+          "ksem_host": "KSEM-Hostname oder IP-Adresse",
+          "ksem_tls": "TLS verwenden (Port 802)",
+          "ksem_unit": "Modbus-Unit-ID",
+          "ksem_test": "Verbindung beim Absenden testen",
           "shelly_pro_3em_password": "Optionales Gerätepasswort. Shelly verwendet lokal eine SHA-256-Digest-Anmeldung.",
           "shelly_3em_host": "Lokaler Hostname oder lokale IP-Adresse des klassischen Shelly 3EM. Eine reservierte/statische Adresse verwenden.",
           "shelly_3em_password": "Optionales Gerätepasswort. Gen1 verwendet unverschlüsselte HTTP-Basic-Authentifizierung; nur im vertrauenswürdigen lokalen Netzwerk verwenden."
@@ -384,7 +403,7 @@
       "surplus_load_edit": {"title": "Überschussverbraucher bearbeiten", "data": {"entity_id": "Schalter", "rated_power_w": "Leistungsaufnahme (W)", "priority": "Priorität"}},
       "surplus_load_remove": {"title": "Überschussverbraucher entfernen", "data": {"entity_id": "Verbraucher"}},
       "systems_groups": {"title": "Systeme & Gruppen", "description": "Lege dauerhafte Gruppen für eingerichtete Systeme an. Neu erkannte Geräte bleiben ungruppiert, bis du sie zuordnest. Eine Gruppenmitgliedschaft aktiviert keine gleichzeitige Leistungsregelung.", "menu_options": {"group_create": "Gruppe anlegen", "group_edit_select": "Gruppe bearbeiten oder Systeme verschieben", "group_remove": "Gruppe entfernen"}},
-      "group_wizard_strategy": {"title": "Gruppenregelung", "data": {"control_mode": "Gruppenregelung", "phase_source": "Quelle der Phasenmessung", "phase_l1_entity": "Netzleistung L1 mit Vorzeichen", "phase_l2_entity": "Netzleistung L2 mit Vorzeichen", "phase_l3_entity": "Netzleistung L3 mit Vorzeichen"}, "data_description": {"control_mode": "Gesamtsaldo nutzt die bisherige Summenregelung. Phasenbezogen verwendet vorzeichenbehaftete Messwerte der zugeordneten Phasen für die Nullbezugsregelung.", "phase_source": "Quelle der Phasenmessung"}},
+      "group_wizard_strategy": {"title": "Gruppenregelung", "data": {"ksem_host": "KSEM-Hostname oder IP-Adresse", "ksem_tls": "TLS verwenden (Port 802)", "ksem_unit": "Modbus-Unit-ID", "ksem_test": "Verbindung beim Absenden testen", "control_mode": "Gruppenregelung", "phase_source": "Quelle der Phasenmessung", "phase_l1_entity": "Netzleistung L1 mit Vorzeichen", "phase_l2_entity": "Netzleistung L2 mit Vorzeichen", "phase_l3_entity": "Netzleistung L3 mit Vorzeichen"}, "data_description": {"control_mode": "Gesamtsaldo nutzt die bisherige Summenregelung. Phasenbezogen verwendet vorzeichenbehaftete Messwerte der zugeordneten Phasen für die Nullbezugsregelung.", "phase_source": "Quelle der Phasenmessung"}},
       "group_create": {"title": "Batteriegruppe anlegen", "description": "Vergib einen Namen und füge optional eingerichtete Systeme hinzu. Die Gruppenregelung bleibt aus, bis du sie ausdrücklich aktivierst. Bereits einer anderen Gruppe zugeordnete Systeme werden beim Speichern verschoben.", "data": {"name": "Gruppenname", "members": "Systeme in der Gruppe", "control_enabled": "Gestufte Gruppenregelung aktivieren", "balancing_policy": "Balancing-Strategie", "soc_delta_pct": "SoC-Abstand zum Wechsel (%)", "objective": "Gruppenziel", "peak_import_limit_w": "Maximaler Netzbezug (W)", "ups_charge_target_soc_pct": "USV-Ladeziel (SoC %)", "ups_reserve_soc_pct": "USV-Reserve (SoC %)"}, "data_description": {"control_enabled": "Steuert diese Gruppe produktiv, aber nur bei aktivierter Integrationssteuerung sowie gültiger Sensorzuordnung, elektrischer Topologie, eingerichteten Geräten und bestandenen Schutzprüfungen."}},
       "group_edit_select": {"title": "Batteriegruppe auswählen", "data": {"group_id": "Gruppe"}},
       "group_edit": {"title": "Batteriegruppe bearbeiten", "description": "Bereits einer anderen Gruppe zugeordnete Systeme werden beim Speichern verschoben. Entfernte Systeme bleiben eingerichtet und ungruppiert.", "data": {"name": "Gruppenname", "members": "Systeme in der Gruppe", "control_enabled": "Gestufte Gruppenregelung aktivieren", "balancing_policy": "Balancing-Strategie", "soc_delta_pct": "SoC-Abstand zum Wechsel (%)", "objective": "Gruppenziel", "peak_import_limit_w": "Maximaler Netzbezug (W)", "ups_charge_target_soc_pct": "USV-Ladeziel (SoC %)", "ups_reserve_soc_pct": "USV-Reserve (SoC %)"}, "data_description": {"control_enabled": "Steuert diese Gruppe produktiv, aber nur bei aktivierter Integrationssteuerung sowie gültiger Sensorzuordnung, elektrischer Topologie, eingerichteten Geräten und bestandenen Schutzprüfungen."}},
@@ -543,7 +562,8 @@
         "split": "Zwei Sensoren (Bezug und Einspeisung)",
         "shelly_pro_3em": "Shelly Pro 3EM Gen2 (lokales HTTP)",
         "shelly_pro_3em_modbus": "Shelly Pro 3EM Gen2 (Modbus TCP)",
-        "shelly_3em": "Shelly 3EM Gen1 (lokal)"
+        "shelly_3em": "Shelly 3EM Gen1 (lokal)",
+        "kostal_ksem": "KOSTAL KSEM (Modbus TCP)"
       }
     },
     "energy_scope_grid_mode": {
@@ -561,7 +581,7 @@
     },
     "balancing_policy": {"options": {"energy_weighted": "Energiegewichtet", "soc_delta": "Nach SoC-Abstand"}},
     "group_control_mode": {"options": {"aggregate": "Gesamtsaldo", "phase_aware": "Phasenbezogen"}},
-    "group_phase_source": {"options": {"ha": "Home-Assistant-Sensoren", "shelly_pro_3em": "Shelly Pro 3EM (direkt)"}},
+    "group_phase_source": {"options": {"ha": "Home-Assistant-Sensoren", "kostal_ksem": "KOSTAL KSEM (Modbus TCP)", "shelly_pro_3em": "Shelly Pro 3EM (direkt)"}},
     "group_objective": {"options": {"near_zero": "Eigenverbrauch / nahe 0 W", "peak_shaving": "Lastspitzen kappen", "pv_storage": "PV-Überschuss speichern", "ups_price_arbitrage": "USV-Preis-Arbitrage"}},
     "ace1500_mode": {"options": {"hub_paired": "Mit Hub gekoppelt", "standalone": "Standalone (nur Laden)"}}
   },
@@ -642,6 +662,9 @@
     "sensor": {
       "surplus_load_preview_status": {"name": "Überschussverbraucher-Steuerung", "state": {"not_configured": "Keine Verbraucher eingerichtet", "configuration_invalid": "Konfiguration ungültig", "ready": "Einschalten empfohlen", "telemetry_unavailable": "Messwerte fehlen", "grid_import": "Netzbezug aktiv", "battery_discharge": "Batterie entlädt", "batteries_not_full": "Batterie noch nicht voll", "switch_unavailable": "Schalter nicht erreichbar", "all_on": "Alle Verbraucher bereits an", "waiting_for_surplus": "Warte auf stabilen Überschuss", "consumer_activated": "Verbraucher eingeschaltet", "consumer_deactivated": "Verbraucher ausgeschaltet", "switch_error": "Schaltvorgang nicht bestätigt", "control_disabled": "Automatische Schaltung deaktiviert"}},
       "grid_power": {"name": "Netzleistung"},
+      "ksem_phase_a_power": {"name": "Netzleistung L1"},
+      "ksem_phase_b_power": {"name": "Netzleistung L2"},
+      "ksem_phase_c_power": {"name": "Netzleistung L3"},
       "grid_phase_a_power": {"name": "Shelly-Netzleistung Phase A"},
       "grid_phase_b_power": {"name": "Shelly-Netzleistung Phase B"},
       "grid_phase_c_power": {"name": "Shelly-Netzleistung Phase C"},

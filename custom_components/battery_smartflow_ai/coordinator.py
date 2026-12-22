@@ -90,7 +90,11 @@ from .const import (
     GRID_MODE_SHELLY_PRO_3EM,
     GRID_MODE_SHELLY_PRO_3EM_MODBUS,
     GRID_MODE_SHELLY_PRO_3EM_OPTIONS,
-    GRID_MODE_DIRECT_SHELLY,
+    GRID_MODE_DIRECT_METERS,
+    GRID_MODE_KSEM,
+    CONF_KSEM_HOST,
+    CONF_KSEM_TLS,
+    CONF_KSEM_UNIT,
     # settings keys (entry.options)
     SETTING_SOC_MIN,
     SETTING_SOC_MAX,
@@ -175,6 +179,7 @@ from .decision_engine import (
 from .core.models.runtime import RuntimeSnapshot
 from .group_control_diagnostics import build_group_control_diagnostics
 from .group_delivery import GroupDeliveryMonitor, confirmed_ac_stop
+from .hardware.kostal_ksem import KsemError, async_read_ksem
 from .hardware.shelly_pro_3em import (
     ShellyDigestSession,
     ShellyPro3EMError,
@@ -1994,6 +1999,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         scoped_grid_mode = selected_scope.get("grid_mode")
         grid_mode = (
+            GRID_MODE_KSEM if selected_scope and selected_scope.get("grid_ksem") else
             GRID_MODE_SHELLY_PRO_3EM
             if selected_scope and selected_scope.get("grid_direct_shelly")
             else
@@ -2086,6 +2092,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._shelly_pro_3em_host = str(
             entry.data.get(CONF_SHELLY_PRO_3EM_HOST, "") or ""
         )
+        scoped_ksem = selected_scope.get("grid_ksem") if selected_scope else None
+        self._ksem_config = dict(scoped_ksem) if scoped_ksem else {
+            "host": entry.data.get(CONF_KSEM_HOST, ""),
+            "tls": entry.data.get(CONF_KSEM_TLS, False),
+            "unit": entry.data.get(CONF_KSEM_UNIT, 1),
+        }
         self._shelly_pro_3em_password = str(
             entry.options.get(CONF_SHELLY_PRO_3EM_PASSWORD, "") or ""
         )
@@ -2439,9 +2451,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _group_phase_grid_readings(self, group: Mapping[str, Any]) -> dict[str, float] | None:
         """Read explicitly assigned, fresh signed phase measurements."""
         now = dt_util.as_utc(self._clock.utc_now())
-        if group.get("phase_source") == "shelly_pro_3em":
+        if group.get("phase_source") in ("shelly_pro_3em", "kostal_ksem"):
+            if group.get("phase_source") == "kostal_ksem" and self.entities.grid_mode != GRID_MODE_KSEM:
+                return None
             stamp = self._shelly_last_read_at
-            if not self._shelly_pro_3em_host or stamp is None:
+            if stamp is None:
                 return None
             age = (now - dt_util.as_utc(stamp)).total_seconds()
             if not 0 <= age <= GROUP_HANDOVER_FLOW_MAX_AGE_SECONDS:
@@ -2468,7 +2482,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Subscribe to meaningful selected-grid updates with bounded refreshes."""
 
         entity_ids = self.grid_event_entity_ids()
-        has_direct_shelly = self.entities.grid_mode in GRID_MODE_DIRECT_SHELLY
+        has_direct_shelly = self.entities.grid_mode in GRID_MODE_DIRECT_METERS
         if not entity_ids and not has_direct_shelly:
             return None
 
@@ -2596,7 +2610,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_initialize_direct_shelly_grid(self) -> None:
         """Acquire one initial Shelly sample before the first regulation cycle."""
 
-        if self.entities.grid_mode in GRID_MODE_DIRECT_SHELLY:
+        if self.entities.grid_mode in GRID_MODE_DIRECT_METERS:
             await self._async_refresh_shelly_grid_power()
 
     async def _async_poll_shelly_grid_power(self, _now=None) -> None:
@@ -5697,10 +5711,18 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ],
                 sun_below_horizon=self._state("sun.sun") == "below_horizon",
             )
-        phase_state = self.hass.states.get(str(config.get("power_entity")))
+        power_entity = str(config.get("power_entity") or "")
+        direct_phase = power_entity.removeprefix("ksem:") if power_entity.startswith("ksem:") else None
+        phase_state = None if direct_phase else self.hass.states.get(power_entity)
         phase_power_age_s = None
         phase_reading_id = None
-        if phase_state is not None:
+        direct_power = None
+        if direct_phase in ("l1", "l2", "l3") and self.entities.grid_mode == GRID_MODE_KSEM:
+            if self._shelly_last_read_at is not None:
+                phase_reading_id = dt_util.as_utc(self._shelly_last_read_at)
+                phase_power_age_s = max(0.0, (dt_util.as_utc(self._clock.utc_now()) - phase_reading_id).total_seconds())
+                direct_power = self._shelly_phase_power_w.get({"l1": "a", "l2": "b", "l3": "c"}[direct_phase])
+        elif phase_state is not None:
             # Count from the last value change: integrations may write the
             # last known value again while the device is offline, which
             # renews last_reported without a new measurement.
@@ -5742,7 +5764,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             config,
             same_reading_cap_w=previous_phase_cap,
             recent_output_range_w=recent_output_range_w,
-            phase_power_w=self._phase_export_sensor_watts(phase_state),
+            phase_power_w=direct_power if direct_phase else self._phase_export_sensor_watts(phase_state),
             phase_power_age_s=phase_power_age_s,
             last_output_w=last_output_w,
             measured_output_w=measured_output_w,
@@ -6019,7 +6041,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _group_grid_debug_sources(self) -> dict[str, list[dict[str, Any]]]:
         """Record grid inputs in configured order without exposing entity IDs."""
         mode = self.entities.grid_mode
-        if mode == GRID_MODE_NONE or mode in GRID_MODE_DIRECT_SHELLY:
+        if mode == GRID_MODE_NONE or mode in GRID_MODE_DIRECT_METERS:
             return {}
         if self.entities.grid_power_entities:
             sources = {"signed": self.entities.grid_power_entities}
@@ -6065,8 +6087,13 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if mode == GRID_MODE_NONE:
             return None, None
 
-        if mode in GRID_MODE_DIRECT_SHELLY:
+        if mode in GRID_MODE_DIRECT_METERS:
             gp = self._shelly_grid_power_w
+            if mode == GRID_MODE_KSEM and (
+                self._shelly_last_read_at is None or
+                (dt_util.as_utc(self._clock.utc_now()) - dt_util.as_utc(self._shelly_last_read_at)).total_seconds() > 45
+            ):
+                return None, None
             if gp is None:
                 return None, None
             if gp >= 0:
@@ -6187,16 +6214,20 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Refresh the configured local Shelly grid reading."""
 
         mode = self.entities.grid_mode
-        if mode not in GRID_MODE_DIRECT_SHELLY:
+        if mode not in GRID_MODE_DIRECT_METERS:
             return
 
         started = self._clock.monotonic()
-        if mode in GRID_MODE_SHELLY_PRO_3EM_OPTIONS:
+        if mode == GRID_MODE_KSEM:
+            model_name = "KOSTAL KSEM"
+        elif mode in GRID_MODE_SHELLY_PRO_3EM_OPTIONS:
             model_name = "Shelly Pro 3EM"
         else:
             model_name = "Shelly 3EM"
         try:
-            if mode == GRID_MODE_SHELLY_PRO_3EM_MODBUS:
+            if mode == GRID_MODE_KSEM:
+                reading = await async_read_ksem(**self._ksem_config)
+            elif mode == GRID_MODE_SHELLY_PRO_3EM_MODBUS:
                 reading = await async_read_shelly_pro_3em_modbus(
                     host=self._shelly_pro_3em_host,
                     timeout_seconds=DIRECT_SHELLY_REQUEST_TIMEOUT_S,
@@ -6244,12 +6275,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             reason = (
                 str(err)
-                if isinstance(err, (ShellyPro3EMError, Shelly3EMError))
+                if isinstance(err, (ShellyPro3EMError, Shelly3EMError, KsemError))
                 else type(err).__name__
             )
             transport_name = (
                 "Modbus TCP"
-                if mode == GRID_MODE_SHELLY_PRO_3EM_MODBUS
+                if mode in (GRID_MODE_SHELLY_PRO_3EM_MODBUS, GRID_MODE_KSEM)
                 else "local HTTP"
                 if mode == GRID_MODE_SHELLY_PRO_3EM
                 else "local HTTP"
@@ -9005,7 +9036,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             grid_import_raw, grid_export_raw = self._get_grid()
             if grid_acquisition_started is not None:
-                if self.entities.grid_mode in GRID_MODE_DIRECT_SHELLY:
+                if self.entities.grid_mode in GRID_MODE_DIRECT_METERS:
                     grid_acquisition_seconds = self._shelly_last_read_duration_s
                     if self._shelly_last_read_at is not None:
                         grid_state_age_seconds = max(

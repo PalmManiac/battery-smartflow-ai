@@ -42,6 +42,7 @@ from .const import (
     DOMAIN,
     FORECAST_STATUS_ENUMS,
     GRID_MODE_SHELLY_PRO_3EM_OPTIONS,
+    GRID_MODE_KSEM,
     INTEGRATION_MANUFACTURER,
     INTEGRATION_MODEL,
     INTEGRATION_VERSION,
@@ -1967,6 +1968,12 @@ SHELLY_PRO_3EM_PHASE_SENSORS = (
     ),
 )
 
+KSEM_PHASE_SENSORS = (
+    replace(SHELLY_PRO_3EM_PHASE_SENSORS[0], translation_key="ksem_phase_a_power"),
+    replace(SHELLY_PRO_3EM_PHASE_SENSORS[1], translation_key="ksem_phase_b_power"),
+    replace(SHELLY_PRO_3EM_PHASE_SENSORS[2], translation_key="ksem_phase_c_power"),
+)
+
 NATIVE_ZENDURE_SENSOR_KEYS = frozenset(
     {
         "native_zendure_status",
@@ -2171,10 +2178,13 @@ async def async_setup_entry(
             for description in NATIVE_MAIN_SENSORS
             if description.key == "temperature_c"
         )
-    if coordinator.entities.grid_mode in GRID_MODE_SHELLY_PRO_3EM_OPTIONS:
+    if coordinator.entities.grid_mode in (*GRID_MODE_SHELLY_PRO_3EM_OPTIONS, GRID_MODE_KSEM):
         entities.extend(
-            ZendureSmartFlowSensor(entry, coordinator, description)
-            for description in SHELLY_PRO_3EM_PHASE_SENSORS
+            ZendureSmartFlowSensor(
+                entry, coordinator,
+                description,
+            )
+            for description in (KSEM_PHASE_SENSORS if coordinator.entities.grid_mode == GRID_MODE_KSEM else SHELLY_PRO_3EM_PHASE_SENSORS)
         )
     add_entities(entities)
 
