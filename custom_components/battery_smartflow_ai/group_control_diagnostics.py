@@ -39,7 +39,8 @@ def build_group_control_diagnostics(
             "delivery_limit_w": (delivery_caps or {}).get(device_id),
             "delivery_status": (
                 "quarantined" if (delivery_caps or {}).get(device_id) == 0
-                else "probe" if device_id in (delivery_caps or {}) else "normal"
+                else "probe" if (delivery_caps or {}).get(device_id) == 100
+                else "limited" if device_id in (delivery_caps or {}) else "normal"
             ),
             "target_input_w": command.input_limit_w,
             "target_output_w": command.output_limit_w,
