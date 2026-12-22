@@ -95,6 +95,7 @@
   "training_confidence_summary": "Gesamtkonfidenz / Mindestwert",
   "training_sessions_aggregated": "Zusammengefasste Trainingsläufe",
   "training_sessions_ignored": "Läufe mit anderem Profil ignoriert",
+  "training_charge_context_help": "Berücksichtigt wird aktive, nicht erzwungene PV-Regelung über den Netzsensor. Direkte DC-Solarladung allein belegt keine aktive AC-Regelung.",
   "training_charge_context": "Ladekontexte (PV-reguliert / AC oder sonstig)",
   "training_response_metrics": "Gemessene Reaktion (Befehl → Wirkung / Einregelzeit / Überschwingen)",
   "training_reason_too_few_samples": "Mindestzahl auswertbarer Proben nicht erreicht.",

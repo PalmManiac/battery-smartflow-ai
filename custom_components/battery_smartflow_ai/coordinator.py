@@ -148,6 +148,7 @@ from .const import (
     AI_MODE_MANUAL,
     normalize_ai_mode,
     effective_manual_action,
+    MANUAL_ACTIONS,
     MANUAL_STANDBY,
     # statuses
     STATUS_OK,
@@ -4816,6 +4817,16 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def set_manual_action(self, action: str) -> None:
         self.runtime_mode["manual_action"] = action
+
+    async def async_set_runtime_option(self, key: str, option: str) -> None:
+        """Persist a user selection before an options reload can replace it."""
+        if key == "ai_mode":
+            self.set_ai_mode(option)
+        elif key == "manual_action" and option in MANUAL_ACTIONS:
+            self.set_manual_action(option)
+        else:
+            raise ValueError("invalid_runtime_option")
+        await self._save()
         
     def _store_command_execution_result(
         self,
@@ -5473,6 +5484,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         measured_output_w: float | None = None,
         requested_max_output_w: float | None = None,
         history_key: str = "single",
+        feedback_output_w: Any = None,
+        feedback_observed_at: Any = None,
     ) -> tuple[float | None, dict[str, Any]]:
         """Read the sensors of one limit record and evaluate it."""
 
@@ -5520,7 +5533,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             f"{history_key}:{config.get('phase')}", PhaseExportCommandHistory()
         )
         recent_output_range_w = history.observe(
-            self._clock.monotonic(), last_output_w or 0.0, phase_power_age_s
+            self._clock.monotonic(), last_output_w or 0.0, phase_power_age_s,
+            measured_output_w=feedback_output_w,
+            measured_at=feedback_observed_at,
+            phase_reading_at=phase_reading_id,
+            now_utc=dt_util.as_utc(self._clock.utc_now()),
         )
         guards = getattr(self, "_phase_export_reading_guards", None)
         if guards is None:
@@ -5612,6 +5629,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         measured_output_w: float | None = None,
         requested_max_output_w: float | None = None,
         group_controlled: bool = False,
+        feedback_observed_at: Any = None,
     ) -> float | None:
         """Return this cycle's output cap from the phase export limit, if set.
 
@@ -5651,6 +5669,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         last_output_w = self._persist.get("last_set_output_w", 0.0)
         # Device telemetry lags the phase meter: use it only once the
         # command has settled.
+        feedback_output_w = measured_output_w
         if not tracker.observe(last_output_w or 0.0):
             measured_output_w = None
         results = [
@@ -5659,6 +5678,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 last_output_w=last_output_w,
                 measured_output_w=measured_output_w,
                 requested_max_output_w=requested_max_output_w,
+                feedback_output_w=feedback_output_w,
+                feedback_observed_at=feedback_observed_at,
             )
             for config in configs
         ]
@@ -11044,6 +11065,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 requested_max_output_w=float(regulation_max_output_w),
                 group_controlled=group_max_output_w is not None,
+                feedback_observed_at=(
+                    phase_cap_ac_output.observed_at
+                    if phase_cap_ac_output is not None and phase_cap_ac_output.valid
+                    else None
+                ),
             )
             if phase_export_cap_w is not None:
                 regulation_max_output_w = min(

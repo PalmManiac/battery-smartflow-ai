@@ -2513,7 +2513,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       ? Number(result.minimum_confidence)
       : null;
     const contextSummary = direction === "charge" && chargeContextCounts
-      ? `<small>${this._escape(this._t("training_charge_context"))}: ${this._escape(formatCount(chargeContextCounts.pv_regulation || 0))} / ${this._escape(formatCount(chargeContextCounts.fixed_or_other || 0))}</small>`
+      ? `<small>${this._escape(this._t("training_charge_context"))}: ${this._escape(formatCount(chargeContextCounts.pv_regulation || 0))} / ${this._escape(formatCount(chargeContextCounts.fixed_or_other || 0))}</small><small>${this._escape(this._t("training_charge_context_help"))}</small>`
       : "";
     const exclusionSummary = [
       ["training_exclusion_grid", result?.rejected_invalid_grid_count],

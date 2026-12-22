@@ -455,6 +455,34 @@ class PhaseExportSettleTests(unittest.TestCase):
         self.assertEqual(history.observe(15.0, 1200.0, 5.0), (1200.0, 1500.0))
         self.assertEqual(history.observe(20.0, 1200.0, 5.0), (1200.0, 1200.0))
 
+    def test_history_ends_early_only_with_fresh_matching_feedback_and_phase(self):
+        from datetime import UTC, datetime, timedelta
+
+        start = datetime(2026, 12, 21, 17, 56, 3, tzinfo=UTC)
+        history = PhaseExportCommandHistory(settle_s=12)
+        history.observe(100, 2400)
+        self.assertEqual(history.observe(101, 1613), (1613, 2400))
+        feedback = start + timedelta(seconds=2)
+        now = start + timedelta(seconds=4)
+        for measured, observed, phase in (
+            (2400, feedback, now),
+            (1613, start - timedelta(seconds=1), now),
+            (1613, feedback, start),
+            (1613, None, now),
+        ):
+            self.assertEqual(history.observe(
+                105, 1613, measured_output_w=measured, measured_at=observed,
+                phase_reading_at=phase, now_utc=now,
+            ), (1613, 2400))
+        self.assertEqual(history.observe(
+            105, 1613, measured_output_w=1613, measured_at=feedback,
+            phase_reading_at=now, now_utc=now,
+        ), (1613, 1613))
+        self.assertAlmostEqual(compute_phase_export_cap_w(
+            phase_power_w=-997, last_output_w=1613, limit_w=800, buffer_w=200,
+            recent_output_range_w=(1613, 1613),
+        ), 1216)
+
     def test_history_resets_on_invalid_input_or_clock_jump(self):
         history = PhaseExportCommandHistory(settle_s=12.0)
         history.observe(100.0, 1500.0)
@@ -734,6 +762,12 @@ class PhaseExportFeedbackHoldTests(unittest.TestCase):
 
     def test_new_meter_reading_does_not_repeat_reduction(self):
         self.assertEqual(self.guard.hold(**self.values), 1242)
+
+    def test_grid_corrected_request_does_not_repeat_the_same_reduction(self):
+        for requested, proposed in ((303, 383), (31, 225)):
+            self.assertEqual(self.guard.hold(**{
+                **self.values, "requested_w": requested, "proposed_w": proposed,
+            }), 1242)
 
     def test_new_stricter_phase_cap_and_safety_ceiling_still_apply(self):
         self.assertEqual(self.guard.hold(**{**self.values, "cap_w": 900}), 900)

@@ -299,6 +299,19 @@ class RegulationShadowEvaluatorTests(unittest.TestCase):
             {"pv_regulation": 0, "fixed_or_other": 60},
         )
 
+    def test_economic_pv_regulation_is_included_but_forced_charge_is_not(self) -> None:
+        samples = self._samples()
+        for sample in samples:
+            sample["ai_mode"] = "economic"
+        result = evaluate_training_session({"samples": samples})
+        self.assertEqual(result["charge"]["sample_count"], 60)
+        self.assertEqual(result["charge_context_counts"]["pv_regulation"], 60)
+        for sample in samples:
+            sample["strategy_force"] = True
+        result = evaluate_training_session({"samples": samples})
+        self.assertEqual(result["charge"]["sample_count"], 0)
+        self.assertEqual(result["charge_context_exclusions"]["forced_or_unknown"], 60)
+
     def test_pv_charge_in_summer_mode_is_still_automatic_regulation_data(self) -> None:
         samples = self._samples()
         for sample in samples:
