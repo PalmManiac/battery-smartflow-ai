@@ -96,6 +96,8 @@
   "training_sessions_aggregated": "Training runs combined",
   "training_sessions_ignored": "Runs with a different profile ignored",
   "training_charge_context_help": "Active, non-forced PV regulation using the grid sensor is included. Direct DC solar charging alone does not establish active AC regulation.",
+  "training_charge_no_pv_regulation": "No matching PV grid regulation was recorded in the evaluated period. Direct DC charging alone does not provide data for AC controller training.",
+  "training_charge_no_samples": "No charging data was recorded in the evaluated period.",
   "training_charge_context": "Charging contexts (PV-regulated / AC or other)",
   "training_response_metrics": "Measured response (command → effect / settling time / overshoot)",
   "training_reason_too_few_samples": "Minimum number of usable samples not reached.",

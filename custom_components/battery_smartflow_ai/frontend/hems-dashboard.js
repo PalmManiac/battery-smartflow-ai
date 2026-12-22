@@ -2463,7 +2463,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
         ? `<p class="training-score-note">${this._escape(this._t("training_sessions_aggregated"))}: ${this._escape(Number(evaluation.sessions_aggregated).toLocaleString(this._hass?.locale?.language))}${Number(evaluation.sessions_excluded_incompatible) > 0 ? ` · ${this._escape(this._t("training_sessions_ignored"))}: ${this._escape(Number(evaluation.sessions_excluded_incompatible).toLocaleString(this._hass?.locale?.language))}` : ""}</p>`
         : "";
       const comparison = evaluation
-        ? `<section class="training-comparison">${interrupted ? `<p class="training-score-note" role="note">${this._escape(this._t("training_interrupted_notice"))}</p>` : ""}<h4>${this._escape(this._t("training_comparison"))}</h4>${poolSummary}<div class="training-directions">${this._trainingDirectionResult("charge", evaluation.charge, evaluation.charge_context_counts)}${this._trainingDirectionResult("discharge", evaluation.discharge)}</div><p class="training-score-note">${this._escape(this._t("training_score_explain"))}</p>${candidateActive ? `<p class="training-muted">${this._escape(this._t("training_candidate_active"))}</p>` : ""}${candidateAction}</section>`
+        ? `<section class="training-comparison">${interrupted ? `<p class="training-score-note" role="note">${this._escape(this._t("training_interrupted_notice"))}</p>` : ""}<h4>${this._escape(this._t("training_comparison"))}</h4>${poolSummary}<div class="training-directions">${this._trainingDirectionResult("charge", evaluation.charge, evaluation.charge_context_counts, evaluation.charge_context_status)}${this._trainingDirectionResult("discharge", evaluation.discharge)}</div><p class="training-score-note">${this._escape(this._t("training_score_explain"))}</p>${candidateActive ? `<p class="training-muted">${this._escape(this._t("training_candidate_active"))}</p>` : ""}${candidateAction}</section>`
         : "";
       const reversal = evaluation?.reversal_hysteresis;
       const reversalLocale = this._hass?.locale?.language;
@@ -2504,7 +2504,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     return `${notice}<section class="section dashboard-area settings-area"><div class="section-head"><div><h2>${this._escape(this._t("settings_shortcuts"))}</h2><small>${this._escape(this._t("settings_description"))}</small></div></div><div class="dashboard-entry-grid">${settingsCards.join("")}</div></section><section class="section dashboard-area settings-area"><div class="section-head"><div><h2>${this._escape(this._t("surplus_loads"))}</h2></div></div><div class="dashboard-entry-grid">${surplusCards.join("")}</div></section><section class="section dashboard-area debug-area"><div class="section-head"><div><h2>${this._escape(this._t("debug_settings"))}</h2><small>${this._escape(this._t("debug_description"))}</small></div></div><div class="dashboard-entry-grid">${debugCards.join("")}</div></section><section class="section dashboard-area training-area"><div class="section-head"><div><h2>${this._escape(this._t("training_title"))}</h2><small>${this._escape(this._t("training_description"))}</small></div></div><div class="control-grid">${trainingCards.join("")}</div></section>`;
   }
 
-  _trainingDirectionResult(direction, result, chargeContextCounts = null) {
+  _trainingDirectionResult(direction, result, chargeContextCounts = null, chargeContextStatus = null) {
     const title = this._t(direction === "charge" ? "training_direction_charge" : "training_direction_discharge");
     const locale = this._hass && this._hass.locale ? this._hass.locale.language : undefined;
     const sampleCount = Number.isFinite(Number(result?.sample_count)) ? Number(result.sample_count) : 0;
@@ -2521,6 +2521,12 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const minimumConfidence = Number.isFinite(Number(result?.minimum_confidence))
       ? Number(result.minimum_confidence)
       : null;
+    const contextNoticeKey = direction === "charge" ? {
+      no_pv_regulation: "training_charge_no_pv_regulation",
+      no_charge_samples: "training_charge_no_samples",
+    }[chargeContextStatus] : null;
+    const contextNotice = contextNoticeKey
+      ? `<p class="training-score-note" role="note">${this._escape(this._t(contextNoticeKey))}</p>` : "";
     const contextSummary = direction === "charge" && chargeContextCounts
       ? `<small>${this._escape(this._t("training_charge_context"))}: ${this._escape(formatCount(chargeContextCounts.pv_regulation || 0))} / ${this._escape(formatCount(chargeContextCounts.fixed_or_other || 0))}</small><small>${this._escape(this._t("training_charge_context_help"))}</small>`
       : "";
@@ -2561,7 +2567,8 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .filter(Boolean)
         .map((key) => `<small>${this._escape(this._t(key))}</small>`)
         .join("");
-      return `<article class="training-direction"><h4>${this._escape(title)}</h4><p>${this._escape(this._t("training_need_more_data"))}</p>${reasons}${qualitySummary}${responseSummary}</article>`;
+      const insufficientNotice = contextNotice || `<p>${this._escape(this._t("training_need_more_data"))}</p>${reasons}`;
+      return `<article class="training-direction"><h4>${this._escape(title)}</h4>${insufficientNotice}${qualitySummary}${responseSummary}</article>`;
     }
     const formatW = (value) => Number.isFinite(Number(value))
       ? `${Number(value).toLocaleString(locale, { maximumFractionDigits: 1 })} W`

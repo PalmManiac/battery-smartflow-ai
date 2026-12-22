@@ -4021,6 +4021,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "sessions_available",
                     "sessions_excluded_incompatible",
                     "charge_context_counts",
+                    "charge_context_status",
                 )
                 if key in evaluation
             }

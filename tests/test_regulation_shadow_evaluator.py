@@ -298,6 +298,16 @@ class RegulationShadowEvaluatorTests(unittest.TestCase):
             result["charge_context_counts"],
             {"pv_regulation": 0, "fixed_or_other": 60},
         )
+        self.assertEqual(result["charge_context_status"], "no_pv_regulation")
+
+    def test_charge_context_distinguishes_empty_and_observed_recordings(self) -> None:
+        empty = evaluate_training_session({"samples": []})
+        self.assertEqual(empty["charge_context_status"], "no_charge_samples")
+        samples = self._samples()
+        samples[0]["grid_valid"] = False
+        observed = evaluate_training_session({"samples": samples})
+        self.assertEqual(observed["charge_context_status"], "observed")
+        self.assertEqual(observed["charge_context_counts"]["pv_regulation"], 60)
 
     def test_economic_pv_regulation_is_included_but_forced_charge_is_not(self) -> None:
         samples = self._samples()

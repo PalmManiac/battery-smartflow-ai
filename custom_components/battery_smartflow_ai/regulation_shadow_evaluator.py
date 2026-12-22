@@ -952,6 +952,21 @@ def evaluate_training_sessions(sessions: list[Mapping[str, Any]]) -> dict[str, A
         if profile_signature is None
         or item.get("profile_signature") == profile_signature
     ]
+    charge_context_counts = {
+        "pv_regulation": sum(
+            item.get("direction") == "charge" and _is_pv_charge_training_context(item)
+            for item in profile_samples
+        ),
+        "fixed_or_other": sum(
+            item.get("direction") == "charge" and not _is_pv_charge_training_context(item)
+            for item in profile_samples
+        ),
+    }
+    charge_context_status = (
+        "observed" if charge_context_counts["pv_regulation"]
+        else "no_pv_regulation" if charge_context_counts["fixed_or_other"]
+        else "no_charge_samples"
+    )
     proposed = charge.decision == "proposed" or discharge.decision == "proposed"
     status = (
         "candidate_proposed"
@@ -974,18 +989,8 @@ def evaluate_training_sessions(sessions: list[Mapping[str, Any]]) -> dict[str, A
             0, len(same_device_sessions) - len(compatible_sessions)
         ),
         "profile_signature": profile_signature,
-        "charge_context_counts": {
-            "pv_regulation": sum(
-                item.get("direction") == "charge"
-                and _is_pv_charge_training_context(item)
-                for item in profile_samples
-            ),
-            "fixed_or_other": sum(
-                item.get("direction") == "charge"
-                and not _is_pv_charge_training_context(item)
-                for item in profile_samples
-            ),
-        },
+        "charge_context_counts": charge_context_counts,
+        "charge_context_status": charge_context_status,
         "charge_context_exclusions": dict(Counter(
             "mode:" + str(item.get("ai_mode") or "unknown")
             if item.get("ai_mode") not in PV_CHARGE_TRAINING_MODES
