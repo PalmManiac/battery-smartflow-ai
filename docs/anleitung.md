@@ -319,6 +319,13 @@ PV-Ladeverhalten gewertet. Für die Entladung braucht es tatsächliche
 Entladebeobachtungen; eine einzelne Richtung kann deshalb auswertbar sein,
 während für die andere noch Daten fehlen.
 
+Die Ladeauswertung zeigt an, wenn im ausgewerteten Zeitraum keine passenden
+PV-Netzregelungsdaten oder überhaupt keine Ladedaten erfasst wurden. Direkt an
+den Speicher angeschlossene PV-Module können den Akku über DC laden, ohne dass
+der AC-Regler auf den Netzsensor reagieren muss. Solche Vorgänge allein liefern
+keine Messung der AC-Reglerreaktion. Sobald passende Regelung aufgezeichnet wurde,
+zeigen die Auswertung und die Ausschlusszahlen, ob die Daten ausreichen.
+
 Lass während des Laufs Gerät, Kommunikationsweg und Regelungsprofil möglichst
 unverändert. Vermeide außerdem einen Home-Assistant-Neustart oder ein Neuladen
 der Integration: Ein dadurch unterbrochener Lauf kann zwar teilweise zur
