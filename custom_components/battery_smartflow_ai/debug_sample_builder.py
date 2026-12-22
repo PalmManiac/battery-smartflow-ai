@@ -41,6 +41,9 @@ _RAW_VALUE_KEYS = (
     "soc_limits_valid",
     "power_limits_valid",
     "additional_battery_charge_w",
+    "additional_battery_charge_source_managed_group",
+    "additional_battery_discharge_source_managed_group",
+    "additional_battery_charge_matches_group_output",
     "additional_battery_discharge_w",
     "additional_battery_discharge_active",
     "offgrid_power_w",
@@ -247,6 +250,18 @@ def build_debug_sample(
         compact=True,
     )
     raw_values["entity_states"] = dict(entity_snapshot or {})
+    forecast_entries = (configured_entities or {}).get("pv_forecast_config_entries")
+    if isinstance(forecast_entries, (list, tuple)):
+        status = details.get("forecast_status", "unknown") if forecast_entries else "not_configured"
+        source_diagnostic = {
+            "kind": "config_entries", "count": len(forecast_entries), "status": status,
+        }
+        raw_values["entities"]["pv_forecast_config_entries"] = {
+            "configured": bool(forecast_entries),
+            "available": status == "available" if forecast_entries else None,
+            **source_diagnostic,
+        }
+        raw_values["entity_states"]["pv_forecast_config_entries"] = source_diagnostic
 
     strategy = _selected(details, _STRATEGY_KEYS)
     strategy["automatic"] = _prefixed(details, "automatic_")

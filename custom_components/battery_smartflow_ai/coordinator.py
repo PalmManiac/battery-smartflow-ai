@@ -4254,6 +4254,34 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "offgrid_mode": self.entities.offgrid_mode,
         }
 
+    def _managed_group_power_source(self, entity_id: str | None) -> bool:
+        """Reject feedback from the controlled group as an external battery source."""
+        if not entity_id:
+            return False
+        from .battery_groups import reconcile_group_config
+        from .native_registry_identity import is_managed_group_power_sensor
+
+        selected_id = getattr(getattr(self, "native_zendure", None), "selected_device_id", None)
+        if not selected_id:
+            return False
+        try:
+            groups = reconcile_group_config(self.entry.options.get(CONF_BATTERY_GROUPS))["groups"]
+        except (TypeError, ValueError):
+            return False
+        for group_id, group in groups.items():
+            members = tuple(member for member in group.get("members", ()) if member)
+            if not group.get("control_enabled") or selected_id not in members:
+                continue
+            registered = er.async_get(self.hass).async_get(entity_id)
+            return bool(
+                registered is not None and registered.platform == DOMAIN
+                and registered.config_entry_id == self.entry.entry_id
+                and is_managed_group_power_sensor(
+                    registered.unique_id, self.entry.entry_id, group_id, members
+                )
+            )
+        return False
+
     def _debug_entity_availability(self) -> dict[str, bool | None]:
         """Return availability for configured diagnostic entities."""
 
@@ -8827,20 +8855,23 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 forecast_by_entry=forecast_by_entry,
             )
 
+            charge_source = self._managed_group_power_source(self.entities.additional_battery_charge)
+            discharge_source = self._managed_group_power_source(self.entities.additional_battery_discharge)
             additional_battery_charge_w = _to_float(
-                self._state(self.entities.additional_battery_charge),
+                self._state(self.entities.additional_battery_charge) if not charge_source else None,
                 0.0,
             )
             additional_battery_charge_w = float(additional_battery_charge_w or 0.0)
 
-            additional_battery_discharge_raw = self._state(
-                self.entities.additional_battery_discharge
+            additional_battery_discharge_raw = (
+                self._state(self.entities.additional_battery_discharge) if not discharge_source else None
             )
             additional_battery_discharge_value = _to_float(
                 additional_battery_discharge_raw, None
             )
             additional_battery_discharge_sensor_valid = (
                 self.entities.additional_battery_discharge is None
+                or discharge_source
                 or additional_battery_discharge_value is not None
             )
             additional_battery_discharge_w = additional_battery_discharge_value
@@ -12354,6 +12385,14 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._persist["last_ts"] = now.isoformat()
 
             group_metrics = self._group_system_metrics()
+            charge_matches_group_output = bool(
+                additional_battery_charge_w > 50
+                and any(
+                    isinstance(group.get("ac_output_power_w"), (int, float))
+                    and abs(group["ac_output_power_w"] - additional_battery_charge_w) <= 10
+                    for group in group_metrics.values()
+                )
+            )
             await self._save()
 
             details = {
@@ -13079,6 +13118,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
                 "soc_limit": soc_limit,
                 "additional_battery_charge_w": additional_battery_charge_w,
+                "additional_battery_charge_source_managed_group": charge_source,
+                "additional_battery_discharge_source_managed_group": discharge_source,
+                "additional_battery_charge_matches_group_output": charge_matches_group_output,
                 "additional_battery_discharge_w": additional_battery_discharge_w,
                 "additional_battery_discharge_active": bool(additional_battery_discharge_active),
                 "additional_battery_discharge_block_threshold_w": 50.0,
