@@ -772,7 +772,7 @@ class PhaseExportFeedbackHoldTests(unittest.TestCase):
     def test_new_stricter_phase_cap_and_safety_ceiling_still_apply(self):
         self.assertEqual(self.guard.hold(**{**self.values, "cap_w": 900}), 900)
         self.assertEqual(self.guard.hold(**{**self.values, "maximum_w": 700}), 700)
-        self.assertIsNone(self.guard.hold(**{**self.values, "requested_w": 0}))
+        self.assertEqual(self.guard.hold(**{**self.values, "requested_w": 0}), 1242)
 
     def test_feedback_must_be_fresh_and_close_to_target(self):
         from datetime import timedelta
@@ -793,5 +793,15 @@ class PhaseExportFeedbackHoldTests(unittest.TestCase):
         self.assertIsNone(self.guard.hold(**{**self.values, "reason": "cell_voltage_protection"}))
         guard = PhaseExportFeedbackHold()
         guard.record(phase_key="l2", now_s=100, sent_at=self.sent_at,
-                     previous_w=2400, sent_w=800, cap_w=1242)
+                     previous_w=2400, sent_w=1300, cap_w=1242)
         self.assertIsNone(guard.hold(**self.values))
+
+    def test_reduction_below_cap_is_held_even_with_zero_request(self):
+        guard = PhaseExportFeedbackHold()
+        guard.record(phase_key="l2", now_s=100, sent_at=self.sent_at,
+                     previous_w=1485, sent_w=712, cap_w=1486)
+        values = {**self.values, "previous_w": 712, "cap_w": 1486,
+                  "requested_w": 0, "proposed_w": 149}
+        self.assertEqual(guard.hold(**values), 712)
+        self.assertEqual(guard.hold(**{**values, "cap_w": 500}), 500)
+        self.assertEqual(guard.hold(**{**values, "maximum_w": 400}), 400)

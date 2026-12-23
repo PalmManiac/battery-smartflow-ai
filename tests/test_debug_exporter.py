@@ -115,8 +115,22 @@ class DebugExporterTests(unittest.TestCase):
             data["config"]["runtime_settings"][
                 "native_zendure_selected_device"
             ],
-            "cloud_mqtt:debug_device_01",
+            "cloud_mqtt:ZD_DEVICE_A1",
         )
+
+    def test_export_anonymizes_native_system_ids_and_map_keys_without_device_snapshot(self) -> None:
+        package = self.package()
+        package.config = {
+            "selected_device": "cloud_mqtt:private-key-123",
+            "systems": {"cloud_mqtt:private-key-123": {"system_id": "cloud_mqtt:private-key-123"}},
+        }
+        result = export_debug_package(package, config_directory=self.config_directory)
+        text = result.path.read_text(encoding="utf-8")
+        self.assertNotIn("private-key-123", text)
+        config = json.loads(text)["config"]
+        alias = config["selected_device"]
+        self.assertEqual(alias, "cloud_mqtt:ZD_DEVICE_A1")
+        self.assertEqual(config["systems"][alias]["system_id"], alias)
 
     def test_export_sanitizes_native_runtime_snapshot(self) -> None:
         package = self.package()
