@@ -120,6 +120,18 @@ class ZendurePrivacyTests(unittest.TestCase):
         )
         self.assertNotIn(private_id, str(result))
 
+    def test_native_system_keys_are_discovered_without_a_device_snapshot(self) -> None:
+        result = sanitize_zendure_diagnostics({
+            "by_system": {"local_mqtt:private-key-123": {"power_w": 42}},
+            "system_id": "local_mqtt:private-key-123",
+            "message": "local_mqtt:private-key-123",
+            "password": "private-password-456",
+        })
+        self.assertNotIn("private-key-123", str(result))
+        self.assertNotIn("private-password-456", str(result))
+        self.assertEqual(result["by_system"][result["system_id"]]["power_w"], 42)
+        self.assertEqual(result["message"], result["system_id"])
+
     def test_unknown_nested_credential_fields_use_same_boundary(self) -> None:
         result = sanitize_zendure_diagnostics(
             {

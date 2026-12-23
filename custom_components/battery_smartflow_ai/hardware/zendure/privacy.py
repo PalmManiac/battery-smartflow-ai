@@ -7,13 +7,13 @@ device identity store.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from hashlib import sha256
-import re
-from typing import Any, Mapping
-
+from typing import Any
 
 REDACTED = "[REDACTED]"
 
@@ -80,6 +80,11 @@ _NETWORK_URL_PATTERN = re.compile(r"(?i)\b(?:https?|mqtts?)://[^\s,;&]+")
 _IPV4_PATTERN = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 _LOCAL_HOST_PATTERN = re.compile(r"(?i)\b[a-z0-9][a-z0-9.-]*\.local\b")
 _PUBLIC_DEVICE_ID_PATTERN = re.compile(r"^device_[0-9a-f]{12}$")
+_TRANSPORT_DEVICE_PREFIXES = frozenset({"cloud_mqtt", "local_mqtt", "zensdk", "native"})
+_SYSTEM_ID_KEYS = frozenset({
+    "systemid", "parentsystemid", "selecteddevice", "nativezendureselecteddevice",
+    "devicecandidateid",
+})
 
 
 def public_device_id(value: str) -> str:
@@ -115,7 +120,7 @@ def _is_personal_key(key: Any) -> bool:
 def _iso_utc(value: datetime) -> str:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("Diagnostic timestamps must be timezone-aware")
-    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _json_safe(value: Any) -> Any:
@@ -172,6 +177,9 @@ class ZendureDiagnosticSanitizer:
     def _discover(self, value: Any, container_kind: str | None = None) -> None:
         if isinstance(value, dict):
             for key, item in value.items():
+                transport, separator, device = str(key).partition(":")
+                if separator and transport in _TRANSPORT_DEVICE_PREFIXES and device:
+                    self._register_identity("DEVICE", device)
                 if container_kind is not None:
                     original_key = str(key)
                     self._register_identity(container_kind, original_key)
@@ -185,6 +193,14 @@ class ZendureDiagnosticSanitizer:
                 if kind is not None and item is not None:
                     original = str(item)
                     self._register_identity(kind, original)
+                # Native system IDs include the transport and the raw device key.
+                # Register the key before rendering any values or dictionary keys.
+                if _normalized_key(key) in _SYSTEM_ID_KEYS and isinstance(item, str):
+                    transport, separator, device = item.partition(":")
+                    if separator and transport in _TRANSPORT_DEVICE_PREFIXES and device:
+                        self._register_identity("DEVICE", device)
+                    elif not separator and item not in {"", "unknown", "none", REDACTED}:
+                        self._register_identity("DEVICE", item)
                 self._discover(
                     item,
                     _IDENTITY_CONTAINERS.get(_normalized_key(key)),
@@ -214,10 +230,17 @@ class ZendureDiagnosticSanitizer:
             result: dict[str, Any] = {}
             for key, item in value.items():
                 safe_key = self._sanitize_mapping_key(str(key))
+                prefix, separator, identifier = str(key).partition(":")
+                identity_map_key = str(key) in self._identity_values or (
+                    separator and prefix in _TRANSPORT_DEVICE_PREFIXES
+                    and identifier in self._identity_values
+                )
                 if (
-                    _is_secret_key(key)
-                    or _is_network_key(key)
-                    or _is_personal_key(key)
+                    not identity_map_key and (
+                        _is_secret_key(key)
+                        or _is_network_key(key)
+                        or _is_personal_key(key)
+                    )
                 ):
                     result[safe_key] = REDACTED
                     continue

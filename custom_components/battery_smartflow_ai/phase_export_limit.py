@@ -864,7 +864,7 @@ class PhaseExportFeedbackHold:
         if (
             not phase_key or previous is None or sent is None or cap is None
             or sent < 0 or previous <= sent + PHASE_EXPORT_SETTLE_TOLERANCE_W
-            or abs(sent - cap) > PHASE_EXPORT_SETTLE_TOLERANCE_W
+            or sent > cap + PHASE_EXPORT_SETTLE_TOLERANCE_W
         ):
             return
         self._pending = (phase_key, float(now_s), sent, sent_at)
@@ -899,7 +899,7 @@ class PhaseExportFeedbackHold:
         except TypeError:
             reached = False
         previous, proposed = _finite(previous_w), _finite(proposed_w)
-        cap, maximum, requested = _finite(cap_w), _finite(maximum_w), _finite(requested_w)
+        cap, maximum = _finite(cap_w), _finite(maximum_w)
         if (
             phase_key != key or age < 0 or age > self._settle_s or reached
             or previous is None or abs(previous - target) > PHASE_EXPORT_SETTLE_TOLERANCE_W
@@ -907,8 +907,7 @@ class PhaseExportFeedbackHold:
             self._pending = None
             return None
         if (
-            proposed is None or cap is None or maximum is None or requested is None
-            or requested <= 0
+            proposed is None or cap is None or maximum is None
             or not reason.startswith(("output_decrease_to_avoid_export",
                                       "output_fast_decrease_to_avoid_export"))
         ):
