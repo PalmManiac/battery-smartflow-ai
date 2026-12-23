@@ -187,6 +187,11 @@ def load_flow_namespace():
         save_device_setup=save_device_setup,
         setup_is_complete=setup_is_complete,
     )
+    from custom_components.battery_smartflow_ai.cell_notice_policy import (
+        DEFAULT_IDLE_CRITICAL_V,
+        DEFAULT_IDLE_WARNING_V,
+        DEFAULT_NOTICE_INTERVAL_MIN,
+    )
     from custom_components.battery_smartflow_ai.core.models import ZendureTransport
     from custom_components.battery_smartflow_ai.hardware.zendure.ace1500 import (
         ACE1500_PROFILE_KEY,
@@ -197,6 +202,9 @@ def load_flow_namespace():
         phase_export_limit_input_error,
     )
     namespace.update(
+        DEFAULT_IDLE_CRITICAL_V=DEFAULT_IDLE_CRITICAL_V,
+        DEFAULT_IDLE_WARNING_V=DEFAULT_IDLE_WARNING_V,
+        DEFAULT_NOTICE_INTERVAL_MIN=DEFAULT_NOTICE_INTERVAL_MIN,
         ACE1500_PROFILE_KEY=ACE1500_PROFILE_KEY,
         LIMITED_PHASES=LIMITED_PHASES,
         normalize_phase_export_limits=normalize_phase_export_limits,

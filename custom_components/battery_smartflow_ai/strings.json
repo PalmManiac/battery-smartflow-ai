@@ -353,6 +353,7 @@
       "phase_shelly_not_configured": "Configure the Shelly Pro 3EM connection first.",
       "phase_scope_shared": "Use a separate sensor assignment for phase control with a direct Shelly.",
       "invalid_phase_grid_entities": "Assign at least one distinct signed grid sensor to its physical phase.",
+      "invalid_cell_idle_thresholds": "The critical idle threshold must be below the warning threshold.",
       "invalid_cell_protection_dependencies": "Enable expert mode and cell-voltage protection before enabling adaptive protection. Cell-voltage protection also requires expert mode.",
       "invalid_zensdk_ip": "Enter a private IPv4 address for the Zendure device.",
       "zensdk_ip_unsupported": "This Zendure model does not support direct ZenSDK readings.",
@@ -651,7 +652,12 @@
           "expert_mode_enabled": "Enable expert mode",
           "cell_voltage_protection_enabled": "Enable cell-voltage protection",
           "adaptive_cell_protection": "Enable adaptive protection",
-          "full_charge_maintenance_enabled": "Enable periodic full-charge maintenance"
+          "full_charge_maintenance_enabled": "Enable periodic full-charge maintenance",
+          "cell_notice_interval_min": "Minimum time between notices (minutes)",
+          "cell_idle_monitoring": "Also monitor cell voltage during stable idle",
+          "cell_idle_warning_v": "Idle warning threshold (V)",
+          "cell_idle_critical_v": "Critical idle monitoring threshold (V)",
+          "cell_notice_ha_notifications": "Report serious protection events in Home Assistant"
         }
       },
       "expert_cell_voltage": {
