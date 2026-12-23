@@ -657,6 +657,8 @@
   "cell_notice_bms": "Das BMS meldet einen aktiven Schutz.",
   "cell_notice_warning_threshold": "Warnschwelle",
   "cell_notice_event_time": "Zeitpunkt der Meldung",
+  "cell_notice_threshold_snapshot": "Die angezeigten Schwellen gelten zum Zeitpunkt der Messung. Änderungen der Einstellungen gelten für neue Messungen.",
+  "cell_notice_ack_failed": "Der Hinweis konnte nicht bestätigt werden. Bitte erneut versuchen.",
   "cell_notice_taper": "Zellspannung im Bereich der stufenweisen Leistungsbegrenzung",
   "cell_notice_taper_threshold": "Obergrenze des Begrenzungsbereichs",
   "cell_notice_taper_advice": "Beim Unterschreiten der Obergrenze kann die zulässige Entladeleistung schrittweise sinken. Die Warnschwelle kennzeichnet den Beginn des Warnbereichs. Der Hinweis beschreibt den Zeitpunkt der Messung.",

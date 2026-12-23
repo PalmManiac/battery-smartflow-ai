@@ -4895,7 +4895,14 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             item for item in notices if item.get("id") != notice_id
         ]
         await self._save()
-        await self.async_request_refresh()
+        # Publish the acknowledgement immediately. A full coordinator refresh can
+        # be delayed or fail independently of this UI-only operation.
+        if self.data is not None:
+            data = dict(self.data)
+            details = dict(data.get("details") or {})
+            details["adaptive_cell_notices"] = list(self._persist["adaptive_cell_notices"])
+            data["details"] = details
+            self.async_set_updated_data(data)
 
     def _cell_voltage_protection_enabled(self) -> bool:
         if not self._expert_mode_enabled():

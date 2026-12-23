@@ -658,6 +658,8 @@
   "cell_notice_bms": "Het BMS meldt actieve beveiliging.",
   "cell_notice_warning_threshold": "Waarschuwingsgrens",
   "cell_notice_event_time": "Tijdstip van de melding",
+  "cell_notice_threshold_snapshot": "De getoonde grenzen gelden op het moment van de meting. Gewijzigde instellingen gelden voor nieuwe metingen.",
+  "cell_notice_ack_failed": "De melding kon niet worden bevestigd. Probeer het opnieuw.",
   "cell_notice_taper": "Celspanning in het bereik van geleidelijke vermogensbegrenzing",
   "cell_notice_taper_threshold": "Bovengrens van het begrenzingsbereik",
   "cell_notice_taper_advice": "Onder de bovengrens kan het toegestane ontlaadvermogen geleidelijk afnemen. De waarschuwingsgrens markeert het begin van het waarschuwingsbereik. Deze melding beschrijft het tijdstip van de meting.",

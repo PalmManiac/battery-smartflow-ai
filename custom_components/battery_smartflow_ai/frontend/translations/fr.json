@@ -674,6 +674,8 @@
   "cell_notice_bms": "Le BMS signale une protection active.",
   "cell_notice_warning_threshold": "Seuil d’avertissement",
   "cell_notice_event_time": "Heure de l’événement",
+  "cell_notice_threshold_snapshot": "Les seuils affichés sont ceux du moment de la mesure. Les modifications s’appliquent aux nouvelles mesures.",
+  "cell_notice_ack_failed": "Impossible de confirmer la notification. Veuillez réessayer.",
   "cell_notice_taper": "Tension de cellule dans la plage de limitation progressive",
   "cell_notice_taper_threshold": "Limite supérieure de la plage de limitation",
   "cell_notice_taper_advice": "Sous la limite supérieure, la puissance de décharge autorisée peut diminuer progressivement. Le seuil d’avertissement marque le début de la plage d’alerte. Ce message décrit le moment de la mesure.",
