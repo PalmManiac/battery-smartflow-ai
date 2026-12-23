@@ -65,6 +65,13 @@ def test_cell_protection_settings_require_prerequisites_and_preserve_other_optio
     assert result["data"]["other_option"] == 42
     assert result["data"]["adaptive_cell_protection"] is True
     assert result["data"]["full_charge_maintenance_enabled"] is False
+    assert result["data"]["cell_notice_interval_min"] == 60
+    assert result["data"]["cell_idle_monitoring"] is False
+    invalid_idle = asyncio.run(flow.async_step_cell_protection_settings({
+        "cell_idle_warning_v": 3.10,
+        "cell_idle_critical_v": 3.15,
+    }))
+    assert invalid_idle["errors"] == {"base": "invalid_cell_idle_thresholds"}
 
 
 def test_portal_navigation_uses_valid_home_assistant_flow_routes():

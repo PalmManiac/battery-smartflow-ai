@@ -3540,7 +3540,9 @@ class BatterySmartFlowDashboard extends HTMLElement {
       return `<div class="settings-notice">${action("show", "cell_notice_show")}</div>`;
     }
     const number = (value, digits = 1) => Number(value).toLocaleString(this._hass?.locale?.language || "en", {maximumFractionDigits: digits});
-    const kind = notice.kind === "soc_drop" ? "cell_notice_soc_drop"
+    const kind = notice.kind === "idle_cell_critical" ? "cell_notice_idle_critical"
+      : notice.kind === "idle_cell_warning" ? "cell_notice_idle_warning"
+        : notice.kind === "soc_drop" ? "cell_notice_soc_drop"
       : notice.kind === "telemetry_missing" ? "cell_notice_telemetry"
         : notice.kind === "bms_protection" ? "cell_notice_bms"
           : notice.kind === "floor_released" ? "cell_notice_released"
@@ -3555,16 +3557,20 @@ class BatterySmartFlowDashboard extends HTMLElement {
       ? `<p>${this._escape(this._t("cell_notice_warning_threshold"))} ${number(notice.warning_v, 3)} V</p>` : "";
     const taperThreshold = notice.kind === "cell_taper" && Number.isFinite(notice.taper_end_v)
       ? `<p>${this._escape(this._t("cell_notice_taper_threshold"))} ${number(notice.taper_end_v, 3)} V</p>` : "";
+    const idleThreshold = notice.kind?.startsWith("idle_cell_")
+      ? `<p>${this._escape(this._t("cell_notice_idle_warning"))} · ${number(notice.idle_warning_v, 3)} V<br>${this._escape(this._t("cell_notice_idle_critical"))} · ${number(notice.idle_critical_v, 3)} V</p>` : "";
     const advice = notice.kind === "cell_taper" ? "cell_notice_taper_advice" : "cell_notice_advice";
     const eventTime = Number.isFinite(notice.at)
       ? `<p>${this._escape(this._t("cell_notice_event_time"))} ${this._escape(new Date(notice.at * 1000).toLocaleString(this._hass?.locale?.language || "en"))}</p>` : "";
-    const snapshot = threshold || taperThreshold
+    const snapshot = threshold || taperThreshold || idleThreshold
       ? `<p class="training-muted">${this._escape(this._t("cell_notice_threshold_snapshot"))}</p>` : "";
+    const operating = ["discharging", "charging", "idle", "idle_pending", "unknown"].includes(notice.operating_state)
+      ? `<p>${this._escape(this._t("cell_notice_operating_label"))} ${this._escape(this._t(`cell_notice_operating_${notice.operating_state}`))}</p>` : "";
     const error = this._cellNoticeError?.id === notice.id
       ? `<p role="alert">${this._escape(this._t("cell_notice_ack_failed"))} ${this._escape(this._cellNoticeError.message)}</p>` : "";
     const floor = notice.floor != null
       ? `<p><strong>${this._escape(this._t("cell_notice_floor"))} ${number(notice.floor)} %</strong></p>` : "";
-    return `<div class="options-modal-backdrop" role="presentation"><section class="options-modal options-modal-cell-notice" role="dialog" aria-modal="true" aria-labelledby="cell-notice-title"><div class="options-modal-header"><div><h2 id="cell-notice-title">${this._escape(this._t("cell_notice_title"))}</h2><small>${this._escape(notice.system)}</small></div></div><p><strong>${this._escape(this._t(kind))}${detail}</strong></p>${voltage}${threshold}${taperThreshold}${snapshot}${eventTime}${floor}<p>${this._escape(this._t(advice))}</p>${error}<div class="settings-actions">${action("settings", "cell_notice_settings")}${action("minimize", "cell_notice_later")}${action("acknowledge", "cell_notice_ack")}</div></section></div>`;
+    return `<div class="options-modal-backdrop" role="presentation"><section class="options-modal options-modal-cell-notice" role="dialog" aria-modal="true" aria-labelledby="cell-notice-title"><div class="options-modal-header"><div><h2 id="cell-notice-title">${this._escape(this._t("cell_notice_title"))}</h2><small>${this._escape(notice.system)}</small></div></div><p><strong>${this._escape(this._t(kind))}${detail}</strong></p>${voltage}${threshold}${taperThreshold}${idleThreshold}${operating}${snapshot}${eventTime}${floor}<p>${this._escape(this._t(advice))}</p>${error}<div class="settings-actions">${action("settings", "cell_notice_settings")}${action("minimize", "cell_notice_later")}${action("acknowledge", "cell_notice_ack")}</div></section></div>`;
   }
 
   _overviewMetrics(entities) {

@@ -36,6 +36,11 @@ from .const import (
     CONF_BATTERY_GROUPS,
     CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
     CONF_ADAPTIVE_CELL_PROTECTION,
+    CONF_CELL_NOTICE_INTERVAL_MIN,
+    CONF_CELL_NOTICE_HA_NOTIFICATIONS,
+    CONF_CELL_IDLE_MONITORING,
+    CONF_CELL_IDLE_WARNING_V,
+    CONF_CELL_IDLE_CRITICAL_V,
     CONF_DEVICE_PROFILE,
     CONF_DYNAMIC_FEED_IN_PRICE_ENTITY,
     CONF_ELECTRICAL_TOPOLOGY,
@@ -129,6 +134,11 @@ from .const import (
     SETTING_FULL_CHARGE_MAINTENANCE_ENABLED,
     SETTING_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS,
     SETTING_LEARNED_PLANNING_ENABLED,
+)
+from .cell_notice_policy import (
+    DEFAULT_IDLE_CRITICAL_V,
+    DEFAULT_IDLE_WARNING_V,
+    DEFAULT_NOTICE_INTERVAL_MIN,
 )
 from .core.models import ZendureTransport
 from .device_profiles import (
@@ -4537,13 +4547,27 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             expert = bool(user_input.get(CONF_EXPERT_MODE_ENABLED, False))
             voltage = bool(user_input.get(CONF_CELL_VOLTAGE_PROTECTION_ENABLED, False))
             adaptive = bool(user_input.get(CONF_ADAPTIVE_CELL_PROTECTION, False))
-            if (voltage and not expert) or (adaptive and not (expert and voltage)):
+            idle_warning = float(user_input.get(CONF_CELL_IDLE_WARNING_V, DEFAULT_IDLE_WARNING_V))
+            idle_critical = float(user_input.get(CONF_CELL_IDLE_CRITICAL_V, DEFAULT_IDLE_CRITICAL_V))
+            if idle_critical >= idle_warning:
+                errors["base"] = "invalid_cell_idle_thresholds"
+                options.update(user_input)
+            elif (voltage and not expert) or (adaptive and not (expert and voltage)):
                 errors["base"] = "invalid_cell_protection_dependencies"
                 options.update(user_input)
             else:
                 for key in (CONF_EXPERT_MODE_ENABLED, CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
                             CONF_ADAPTIVE_CELL_PROTECTION, SETTING_FULL_CHARGE_MAINTENANCE_ENABLED):
                     options[key] = bool(user_input.get(key, False))
+                options[CONF_CELL_NOTICE_HA_NOTIFICATIONS] = bool(
+                    user_input.get(CONF_CELL_NOTICE_HA_NOTIFICATIONS, True)
+                )
+                options[CONF_CELL_NOTICE_INTERVAL_MIN] = int(
+                    user_input.get(CONF_CELL_NOTICE_INTERVAL_MIN, DEFAULT_NOTICE_INTERVAL_MIN)
+                )
+                options[CONF_CELL_IDLE_MONITORING] = bool(user_input.get(CONF_CELL_IDLE_MONITORING, False))
+                options[CONF_CELL_IDLE_WARNING_V] = idle_warning
+                options[CONF_CELL_IDLE_CRITICAL_V] = idle_critical
                 return self.async_create_entry(title="", data=options)
         return self.async_show_form(
             step_id="cell_protection_settings",
@@ -4561,6 +4585,30 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(SETTING_FULL_CHARGE_MAINTENANCE_ENABLED, default=bool(
                     options.get(SETTING_FULL_CHARGE_MAINTENANCE_ENABLED, False)
                 )): selector.BooleanSelector(),
+                vol.Required(CONF_CELL_NOTICE_INTERVAL_MIN, default=options.get(
+                    CONF_CELL_NOTICE_INTERVAL_MIN, DEFAULT_NOTICE_INTERVAL_MIN
+                )): selector.NumberSelector(selector.NumberSelectorConfig(
+                    min=0, max=1440, step=1, mode=selector.NumberSelectorMode.BOX,
+                    unit_of_measurement="min",
+                )),
+                vol.Required(CONF_CELL_NOTICE_HA_NOTIFICATIONS, default=bool(
+                    options.get(CONF_CELL_NOTICE_HA_NOTIFICATIONS, True)
+                )): selector.BooleanSelector(),
+                vol.Required(CONF_CELL_IDLE_MONITORING, default=bool(
+                    options.get(CONF_CELL_IDLE_MONITORING, False)
+                )): selector.BooleanSelector(),
+                vol.Required(CONF_CELL_IDLE_WARNING_V, default=options.get(
+                    CONF_CELL_IDLE_WARNING_V, DEFAULT_IDLE_WARNING_V
+                )): selector.NumberSelector(selector.NumberSelectorConfig(
+                    min=2.5, max=3.5, step=0.01, mode=selector.NumberSelectorMode.BOX,
+                    unit_of_measurement="V",
+                )),
+                vol.Required(CONF_CELL_IDLE_CRITICAL_V, default=options.get(
+                    CONF_CELL_IDLE_CRITICAL_V, DEFAULT_IDLE_CRITICAL_V
+                )): selector.NumberSelector(selector.NumberSelectorConfig(
+                    min=2.5, max=3.5, step=0.01, mode=selector.NumberSelectorMode.BOX,
+                    unit_of_measurement="V",
+                )),
             }),
         )
 

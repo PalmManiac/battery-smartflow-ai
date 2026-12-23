@@ -28,8 +28,22 @@ from .adaptive_cell_protection import (
     discharge_limit,
     update_protection,
 )
+from .cell_notice_policy import (
+    DEFAULT_IDLE_CRITICAL_V,
+    DEFAULT_IDLE_WARNING_V,
+    DEFAULT_NOTICE_INTERVAL_MIN,
+    filter_notices,
+    idle_voltage_events,
+    needs_ha_notification,
+    operating_state,
+)
 from .soc_plausibility import SocAccountingDecision, evaluate_soc_for_accounting
 from .const import (
+    CONF_CELL_IDLE_MONITORING,
+    CONF_CELL_IDLE_WARNING_V,
+    CONF_CELL_IDLE_CRITICAL_V,
+    CONF_CELL_NOTICE_INTERVAL_MIN,
+    CONF_CELL_NOTICE_HA_NOTIFICATIONS,
     SETTING_DISCHARGE_GRID_TARGET_W,
     DOMAIN,
     UPDATE_INTERVAL,
@@ -4834,6 +4848,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             discharge, discharge_at = reading(state.discharge_power_w)
             if discharge_at is None or not 0 <= now - discharge_at <= 30:
                 discharge = None
+            charge, charge_at = reading(state.charge_power_w)
+            if charge_at is None or not 0 <= now - charge_at <= 30:
+                charge = None
             cells = [reading(pack.cell_min_v) for pack in state.packs]
             cells = [(v, t) for v, t in cells
                      if v is not None and t is not None and 0 <= now - t <= 30
@@ -4857,6 +4874,31 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             label = f"{state.model or 'Zendure'} · {sha256(device_id.encode()).hexdigest()[:6]}"
             record["system_label"] = label
+            policy = record.setdefault("notice_policy", {})
+            load_state = operating_state(policy, now=now, charge_w=charge, discharge_w=discharge)
+            record["operating_state"] = load_state
+            events = filter_notices(
+                policy, events, now=now, cell_v=cell_v,
+                recovery_v=warning + VOLTAGE_TAPER_BAND_V + 0.02,
+                interval_min=self.entry.options.get(
+                    CONF_CELL_NOTICE_INTERVAL_MIN, DEFAULT_NOTICE_INTERVAL_MIN
+                ),
+            )
+            if self.entry.options.get(CONF_CELL_IDLE_MONITORING, False):
+                idle_events = idle_voltage_events(
+                    policy, now=now, state=load_state, cell_v=cell_v,
+                    warning_v=self.entry.options.get(CONF_CELL_IDLE_WARNING_V, DEFAULT_IDLE_WARNING_V),
+                    critical_v=self.entry.options.get(CONF_CELL_IDLE_CRITICAL_V, DEFAULT_IDLE_CRITICAL_V),
+                )
+                events.extend(filter_notices(
+                    policy, idle_events, now=now, cell_v=cell_v,
+                    recovery_v=warning + VOLTAGE_TAPER_BAND_V + 0.02,
+                    interval_min=self.entry.options.get(
+                        CONF_CELL_NOTICE_INTERVAL_MIN, DEFAULT_NOTICE_INTERVAL_MIN
+                    ),
+                ))
+            else:
+                policy.pop("idle_level", None)
             records[device_id] = record
             self._adaptive_cell_diagnostics[label] = {
                 **sample,
@@ -4866,14 +4908,25 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "voltage_level": record.get("voltage_level"),
                 "telemetry_valid": record.get("telemetry_valid"),
                 "learned_floor_pct": record.get("floor"),
+                "operating_state": load_state,
             }
             for event in events:
-                notices.append({
+                notice = {
                     **event, "id": uuid4().hex, "system": label,
                     "warning_v": warning, "cutoff_v": cutoff,
                     "taper_end_v": warning + VOLTAGE_TAPER_BAND_V,
                     "soc": soc_value, "cell_observed_at": cell_at,
-                })
+                    "operating_state": load_state,
+                }
+                notices.append(notice)
+                if (needs_ha_notification(event)
+                    and self.entry.options.get(CONF_CELL_NOTICE_HA_NOTIFICATIONS, True)):
+                    notification_id = (
+                        f"bsfai_cell_{self.entry.entry_id}_{sha256(device_id.encode()).hexdigest()[:12]}"
+                    )
+                    self.hass.async_create_task(
+                        self._async_notify_cell_incident(notification_id, notice)
+                    )
         for device_id in controlled.difference(fresh_states):
             previous = records.get(device_id, {})
             record, events = update_protection(
@@ -4888,6 +4941,54 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
                 notices.append({**event, "id": uuid4().hex, "system": label})
         self._persist["adaptive_cell_notices"] = notices[-8:]
+
+    async def _async_notify_cell_incident(self, notification_id: str, notice: dict) -> None:
+        """Upsert one HA notification per system for serious protection events."""
+        messages = {
+            "de": {
+                "cell_cutoff": "Die Zellspannung hat die Abschaltgrenze erreicht.",
+                "idle_cell_critical": "Die Zellspannung im bestätigten Leerlauf liegt an der kritischen Beobachtungsschwelle.",
+                "bms_protection": "Das BMS meldet aktiven Schutz.",
+                "soc_drop": "Der SoC ist auffällig gefallen; niedrige Zellspannung bestätigt den Vorfall.",
+                "title": "BSFAI Batterieschutz",
+                "advice": "Bitte Zellspannungen, Temperatur und Geräteprotokoll prüfen.",
+            },
+            "en": {
+                "cell_cutoff": "Cell voltage reached the cutoff threshold.",
+                "idle_cell_critical": "Cell voltage in confirmed idle reached the critical monitoring threshold.",
+                "bms_protection": "The BMS reports active protection.",
+                "soc_drop": "A sudden SoC drop was corroborated by low cell voltage.",
+                "title": "BSFAI battery protection",
+                "advice": "Please check cell voltages, temperature and the device log.",
+            },
+            "fr": {
+                "cell_cutoff": "La tension de cellule a atteint le seuil de coupure.",
+                "idle_cell_critical": "La tension de cellule au repos confirmé a atteint le seuil critique de surveillance.",
+                "bms_protection": "Le BMS signale une protection active.",
+                "soc_drop": "Une chute du SoC est confirmée par une faible tension de cellule.",
+                "title": "Protection de batterie BSFAI",
+                "advice": "Vérifiez les tensions, la température et le journal de l’appareil.",
+            },
+            "nl": {
+                "cell_cutoff": "De celspanning heeft de uitschakelgrens bereikt.",
+                "idle_cell_critical": "De celspanning in bevestigde rust heeft de kritieke bewakingsgrens bereikt.",
+                "bms_protection": "Het BMS meldt actieve beveiliging.",
+                "soc_drop": "Een plotselinge SoC-daling is bevestigd door een lage celspanning.",
+                "title": "BSFAI-accubeveiliging",
+                "advice": "Controleer celspanningen, temperatuur en het apparaatlogboek.",
+            },
+        }
+        language = str(self.hass.config.language or "en").lower().split("-")[0]
+        text = messages.get(language, messages["en"])
+        message = f"{notice['system']}\n\n{text.get(notice['kind'], '')}\n\n{text['advice']}"
+        if notice.get("cell_v") is not None:
+            message += f" ({notice['cell_v']:.3f} V)"
+        try:
+            await self.hass.services.async_call("persistent_notification", "create", {
+                "notification_id": notification_id, "title": text["title"], "message": message,
+            }, blocking=True)
+        except Exception:
+            _LOGGER.exception("Could not publish battery protection notification")
 
     async def async_acknowledge_cell_notice(self, notice_id: str) -> None:
         notices = self._persist.get("adaptive_cell_notices", [])

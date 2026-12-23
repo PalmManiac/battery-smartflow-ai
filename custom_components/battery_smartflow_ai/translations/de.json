@@ -336,6 +336,7 @@
       "phase_shelly_not_configured": "Bitte zuerst die Shelly-Pro-3EM-Verbindung einrichten.",
       "phase_scope_shared": "Für die direkte Shelly-Phasenregelung eine separate Sensorzuordnung verwenden.",
       "invalid_phase_grid_entities": "Mindestens einen eindeutigen vorzeichenbehafteten Netzsensor einer Phase zuordnen.",
+      "invalid_cell_idle_thresholds": "Die kritische Leerlaufschwelle muss unter der Warnschwelle liegen.",
       "invalid_cell_protection_dependencies": "Bitte zuerst Expertenmodus und Zellspannungsschutz aktivieren. Der Zellspannungsschutz benötigt den Expertenmodus.",
       "invalid_zensdk_ip": "Gib eine private IPv4-Adresse des Zendure-Geräts ein.",
       "invalid_surplus_load": "Wähle einen eindeutigen Schalter und gib gültige Werte für Leistung und Priorität ein.",
@@ -493,7 +494,12 @@
           "expert_mode_enabled": "Expertenmodus aktivieren",
           "cell_voltage_protection_enabled": "Zellspannungs-Schutz aktivieren",
           "adaptive_cell_protection": "Adaptiven Zellschutz aktivieren",
-          "full_charge_maintenance_enabled": "Regelmäßige Vollladungswartung aktivieren"
+          "full_charge_maintenance_enabled": "Regelmäßige Vollladungswartung aktivieren",
+          "cell_notice_interval_min": "Mindestabstand zwischen Hinweisen (Minuten)",
+          "cell_idle_monitoring": "Zellspannung im stabilen Leerlauf zusätzlich beobachten",
+          "cell_idle_warning_v": "Leerlauf-Warnschwelle (V)",
+          "cell_idle_critical_v": "Kritische Leerlauf-Beobachtungsschwelle (V)",
+          "cell_notice_ha_notifications": "Ernsthafte Schutzereignisse in Home Assistant melden"
         }
       },
       "expert_cell_voltage": {
