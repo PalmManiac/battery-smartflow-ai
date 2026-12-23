@@ -171,16 +171,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
           this._cellNoticeMinimized = action === "minimize" ? noticeId : null;
           this._scheduleRender();
         } else if (action === "acknowledge") {
-          cellNoticeAction.disabled = true;
-          this._hass.callService("battery_smartflow_ai", "acknowledge_cell_notice", {
-            entry_id: entryId, notice_id: noticeId,
-          }).then(() => {
-            this._cellNoticeMinimized = null;
-            this._scheduleRender();
-          }).catch((error) => {
-            cellNoticeAction.disabled = false;
-            this._showNotice(String(error));
-          });
+          this._acknowledgeCellNotice(entryId, noticeId);
         }
         return;
       }
@@ -2313,8 +2304,9 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const stepId = String(this._optionsStepId || "");
       const topology = stepId === "electrical_topology" || stepId.startsWith("topology_");
       const wide = this._optionsFlowLoading || stepId.startsWith("surplus_load") || stepId.startsWith("energy_scope") || stepId.startsWith("group_wizard") || topology;
-      const sensorLayout = stepId.startsWith("surplus_load") || stepId === "group_wizard_sensors" || stepId === "group_wizard_pv_add" || stepId.startsWith("energy_scope");
-      const sizeClass = wide ? ` options-modal-wide${topology ? " options-modal-topology" : sensorLayout ? " options-modal-sensors" : ""}` : "";
+      const groupLayout = this._groupWizardActive || stepId.startsWith("group_wizard");
+      const sensorLayout = stepId.startsWith("surplus_load") || groupLayout || stepId.startsWith("energy_scope");
+      const sizeClass = wide || groupLayout ? ` options-modal-wide${topology ? " options-modal-topology" : ""}${sensorLayout ? " options-modal-sensors" : ""}${groupLayout ? " options-modal-group" : ""}` : "";
       const body = this._optionsFlowLoading
         ? `<div class="options-loading" role="status" aria-live="polite" aria-busy="true" style="display:flex;align-items:center;justify-content:center;gap:12px;min-height:150px"><progress></progress><p>${this._escape(this._t("options_loading"))}</p></div>`
         : this._optionsFlowError
@@ -3508,6 +3500,26 @@ class BatterySmartFlowDashboard extends HTMLElement {
     return `<section class="autarky-panel"><div class="autarky-panel-head"><h3>${this._escape(this._t("autarky_title"))}</h3></div><div class="autarky-gauges">${gauges}</div></section>`;
   }
 
+  async _acknowledgeCellNotice(entryId, noticeId) {
+    if (this._cellNoticePending) return;
+    this._cellNoticePending = noticeId;
+    this._cellNoticeError = null;
+    this._scheduleRender();
+    try {
+      await this._hass.callService("battery_smartflow_ai", "acknowledge_cell_notice", {
+        entry_id: entryId, notice_id: noticeId,
+      });
+      this._cellNoticeAcknowledged ??= new Set();
+      this._cellNoticeAcknowledged.add(noticeId);
+      this._cellNoticeMinimized = null;
+    } catch (error) {
+      this._cellNoticeError = { id: noticeId, message: String(error) };
+    } finally {
+      this._cellNoticePending = null;
+      this._scheduleRender();
+    }
+  }
+
   _cellNoticeView(entities) {
     const notices = entities.flatMap((entity) =>
       this._systemSignalSensorKey(entity) === "cell_voltage_soc_plausibility"
@@ -3516,9 +3528,14 @@ class BatterySmartFlowDashboard extends HTMLElement {
         })) : []
     ).filter((notice) => notice.id && notice.entryId)
       .sort((a, b) => b.at - a.at);
-    const notice = notices[0];
+    if (this._cellNoticeAcknowledged) {
+      for (const id of this._cellNoticeAcknowledged) {
+        if (!notices.some((notice) => notice.id === id)) this._cellNoticeAcknowledged.delete(id);
+      }
+    }
+    const notice = notices.find((item) => !this._cellNoticeAcknowledged?.has(item.id));
     if (!notice || this._isOptionsDialogOpen()) return "";
-    const action = (name, label) => `<button class="apply" type="button" data-cell-notice-action="${name}" data-entry-id="${this._escape(notice.entryId)}" data-notice-id="${this._escape(notice.id)}">${this._escape(this._t(label))}</button>`;
+    const action = (name, label) => `<button class="apply" type="button" data-cell-notice-action="${name}" data-entry-id="${this._escape(notice.entryId)}" data-notice-id="${this._escape(notice.id)}" ${this._cellNoticePending === notice.id ? "disabled" : ""}>${this._escape(this._t(label))}</button>`;
     if (this._cellNoticeMinimized === notice.id) {
       return `<div class="settings-notice">${action("show", "cell_notice_show")}</div>`;
     }
@@ -3541,9 +3558,13 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const advice = notice.kind === "cell_taper" ? "cell_notice_taper_advice" : "cell_notice_advice";
     const eventTime = Number.isFinite(notice.at)
       ? `<p>${this._escape(this._t("cell_notice_event_time"))} ${this._escape(new Date(notice.at * 1000).toLocaleString(this._hass?.locale?.language || "en"))}</p>` : "";
+    const snapshot = threshold || taperThreshold
+      ? `<p class="training-muted">${this._escape(this._t("cell_notice_threshold_snapshot"))}</p>` : "";
+    const error = this._cellNoticeError?.id === notice.id
+      ? `<p role="alert">${this._escape(this._t("cell_notice_ack_failed"))} ${this._escape(this._cellNoticeError.message)}</p>` : "";
     const floor = notice.floor != null
       ? `<p><strong>${this._escape(this._t("cell_notice_floor"))} ${number(notice.floor)} %</strong></p>` : "";
-    return `<div class="options-modal-backdrop" role="presentation"><section class="options-modal" role="dialog" aria-modal="true" aria-labelledby="cell-notice-title"><div class="options-modal-header"><div><h2 id="cell-notice-title">${this._escape(this._t("cell_notice_title"))}</h2><small>${this._escape(notice.system)}</small></div></div><p><strong>${this._escape(this._t(kind))}${detail}</strong></p>${voltage}${threshold}${taperThreshold}${eventTime}${floor}<p>${this._escape(this._t(advice))}</p><div class="settings-actions">${action("settings", "cell_notice_settings")}${action("minimize", "cell_notice_later")}${action("acknowledge", "cell_notice_ack")}</div></section></div>`;
+    return `<div class="options-modal-backdrop" role="presentation"><section class="options-modal options-modal-cell-notice" role="dialog" aria-modal="true" aria-labelledby="cell-notice-title"><div class="options-modal-header"><div><h2 id="cell-notice-title">${this._escape(this._t("cell_notice_title"))}</h2><small>${this._escape(notice.system)}</small></div></div><p><strong>${this._escape(this._t(kind))}${detail}</strong></p>${voltage}${threshold}${taperThreshold}${snapshot}${eventTime}${floor}<p>${this._escape(this._t(advice))}</p>${error}<div class="settings-actions">${action("settings", "cell_notice_settings")}${action("minimize", "cell_notice_later")}${action("acknowledge", "cell_notice_ack")}</div></section></div>`;
   }
 
   _overviewMetrics(entities) {
@@ -3797,6 +3818,20 @@ class BatterySmartFlowDashboard extends HTMLElement {
           .portal-nav-children{position:static;min-width:0;margin:0 0 3px 12px;box-shadow:none;border:0;background:transparent}
           .portal-nav-children button{white-space:normal}
         }
+        .options-modal-group{container-type:inline-size}
+        .options-modal-group .option-editor-body{display:grid;grid-template-columns:minmax(0,1fr)}
+        .options-modal-group .option-field{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.5fr);width:100%;min-width:0;align-items:center;gap:12px}
+        .options-modal-group .option-field>span{min-width:0;overflow-wrap:anywhere}
+        .options-modal-group .option-field>input:not([type=checkbox]),.options-modal-group .option-field>select,.options-modal-group .option-field>.entity-picker{box-sizing:border-box;width:100%;max-width:100%;min-width:0}
+        .options-modal-group .option-field>input[type=checkbox]{justify-self:end}
+        .options-modal-group .entity-picker select{box-sizing:border-box;width:100%;max-width:100%;min-width:0}
+        .options-modal-group .option-editor-body>.apply{min-width:0;max-width:100%}
+        @container (max-width:640px){
+          .options-modal-group .option-field{grid-template-columns:minmax(0,1fr);align-items:start;gap:8px}
+          .options-modal-group .option-field>input[type=checkbox]{justify-self:start}
+        }
+        .options-modal-cell-notice{overflow-y:auto;overflow-wrap:anywhere}
+        .options-modal-cell-notice .settings-actions{flex:none}
       </style>
       <main class="shell">
         ${this._portalNavigation()}
