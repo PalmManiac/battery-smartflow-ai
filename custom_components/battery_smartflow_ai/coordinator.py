@@ -299,6 +299,7 @@ from .regulation_power_controller import (
 from .feedforward_shadow import evaluate_feedforward_shadow
 from .device_command import DeviceCommandBuilder
 from .phase_export_limit import (
+    PHASE_SENSOR_MAX_AGE_S,
     PHASE_EXPORT_STATE_LIMITING,
     PhaseExportCommandHistory,
     PhaseExportCommandTracker,
@@ -2137,8 +2138,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._grid_refresh_cancel = None
         self._grid_refresh_pending = False
         self._grid_last_refresh_monotonic: float | None = None
-        self._phase_export_urgent_trigger = PhaseExportUrgentTrigger()
+        self._phase_export_urgent_triggers: dict[str, PhaseExportUrgentTrigger] = {}
         self._phase_export_urgent_in_progress = False
+        self._phase_export_urgent_retry_cancels: dict[str, Any] = {}
         self._control_cycle_lock = asyncio.Lock()
 
         self.runtime_mode: dict[str, Any] = {
@@ -2523,6 +2525,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self._grid_refresh_cancel is not None:
                 self._grid_refresh_cancel()
                 self._grid_refresh_cancel = None
+            for cancel in self._phase_export_urgent_retry_cancels.values():
+                cancel()
+            self._phase_export_urgent_retry_cancels.clear()
             self._grid_refresh_pending = False
 
         return _unsubscribe
@@ -2543,9 +2548,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "unit_of_measurement"
                 ),
             ),
+            reading_at=getattr(new_state, "last_changed", None),
         ):
             # Schedule on the event loop like _flush_grid_event_refresh.
-            self.hass.add_job(self._async_phase_export_urgent_refresh)
+            self.hass.add_job(
+                self._async_phase_export_urgent_refresh, str(data.get("entity_id"))
+            )
             return
         if not grid_value_changed(
             getattr(old_state, "state", None),
@@ -2566,7 +2574,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 limits[str(entity_id)] = float(limit_w)
         return limits
 
-    def _phase_export_urgent_refresh_due(self, entity_id: Any, raw_state: Any) -> bool:
+    def _phase_export_urgent_refresh_due(
+        self, entity_id: Any, raw_state: Any, *, reading_at: Any = None
+    ) -> bool:
         """Return whether this phase reading needs a control cycle right now."""
 
         if (
@@ -2578,7 +2588,19 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         limit_w = self._phase_export_limit_w_by_entity().get(str(entity_id))
         if limit_w is None:
             return False
-        return self._phase_export_urgent_trigger.should_refresh(
+        if reading_at is not None:
+            try:
+                reading_age_s = (
+                    dt_util.as_utc(self._clock.utc_now()) - dt_util.as_utc(reading_at)
+                ).total_seconds()
+            except (TypeError, ValueError):
+                return False
+            if not 0 <= reading_age_s <= PHASE_SENSOR_MAX_AGE_S:
+                return False
+        trigger = self._phase_export_urgent_triggers.setdefault(
+            str(entity_id), PhaseExportUrgentTrigger()
+        )
+        due = trigger.should_refresh(
             now_s=self._clock.monotonic(),
             phase_power_w=raw_state,
             limit_w=limit_w,
@@ -2592,8 +2614,54 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
             ),
         )
+        retry_after_s = getattr(trigger, "retry_after_s", None)
+        retry_cancels = self._phase_export_urgent_retry_cancels
+        if due:
+            cancel = retry_cancels.pop(str(entity_id), None)
+            if cancel is not None:
+                cancel()
+        elif retry_after_s is not None:
+            self._schedule_phase_export_urgent_retry(str(entity_id), retry_after_s)
+        return due
 
-    async def _async_phase_export_urgent_refresh(self) -> None:
+    def _schedule_phase_export_urgent_retry(
+        self, entity_id: str, delay_s: float
+    ) -> None:
+        """Look at a phase reading again once the urgent interval is over.
+
+        A meter that only reports changes sends nothing while the export
+        stays above the limit, so without this the violation would wait for
+        the next regular cycle.
+        """
+
+        retry_cancels = self._phase_export_urgent_retry_cancels
+        if retry_cancels.get(entity_id) is not None:
+            return
+
+        @callback
+        def _retry(_now) -> None:
+            retry_cancels.pop(entity_id, None)
+            state = self.hass.states.get(entity_id)
+            if state is None:
+                return
+            reading_at = getattr(state, "last_changed", None)
+            if self._phase_export_urgent_refresh_due(
+                entity_id,
+                power_to_watts(
+                    getattr(state, "state", None),
+                    (getattr(state, "attributes", None) or {}).get(
+                        "unit_of_measurement"
+                    ),
+                ),
+                reading_at=reading_at,
+            ):
+                self.hass.add_job(self._async_phase_export_urgent_refresh, entity_id)
+
+        retry_cancels[entity_id] = async_call_later(
+            self.hass, max(0.05, float(delay_s)), _retry
+        )
+
+    async def _async_phase_export_urgent_refresh(self, entity_id: str | None = None) -> None:
         """Run one control cycle now, without the request-refresh cooldown.
 
         ``async_request_refresh`` is debounced by Home Assistant (10 s
@@ -2602,6 +2670,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
 
         if self._phase_export_urgent_in_progress or getattr(self, "_control_cycle_running", False):
+            if entity_id:
+                self._schedule_phase_export_urgent_retry(entity_id, 0.25)
             return
         self._phase_export_urgent_in_progress = True
         try:
