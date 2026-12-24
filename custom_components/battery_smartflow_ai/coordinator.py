@@ -5672,7 +5672,16 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             delivery_caps=self._group_delivery_caps,
                         )
                         self._persist.update(
-                            confirmed_command_state_updates(command, result)
+                            confirmed_command_state_updates(
+                                command,
+                                result,
+                                current_last_set_input_w=self._persist.get(
+                                    "last_set_input_w"
+                                ),
+                                current_last_set_output_w=self._persist.get(
+                                    "last_set_output_w"
+                                ),
+                            )
                         )
                         self._store_command_execution_result(result)
                         return result
@@ -5798,7 +5807,16 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         delivery_caps=self._group_delivery_caps,
                     )
                 self._persist.update(
-                    confirmed_command_state_updates(command, result)
+                    confirmed_command_state_updates(
+                        command,
+                        result,
+                        current_last_set_input_w=self._persist.get(
+                            "last_set_input_w"
+                        ),
+                        current_last_set_output_w=self._persist.get(
+                            "last_set_output_w"
+                        ),
+                    )
                 )
             else:
                 # V6 commands may only use the native per-system adapter. A
