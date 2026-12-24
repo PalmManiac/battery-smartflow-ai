@@ -75,10 +75,15 @@ class GridEventRefreshTests(unittest.TestCase):
             for node in coordinator_class.body
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         }
+        source = {
+            node.name: ast.unparse(node)
+            for node in coordinator_class.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
 
         # State callbacks may come from a worker thread: schedule thread-safe.
         self.assertIn(
-            "self.hass.add_job(self._async_phase_export_urgent_refresh)",
+            "self.hass.add_job(self._async_phase_export_urgent_refresh, str(data.get('entity_id')))",
             methods["_handle_grid_state_change"],
         )
         # async_request_refresh is debounced with a 10 s cooldown.
@@ -88,6 +93,20 @@ class GridEventRefreshTests(unittest.TestCase):
         self.assertNotIn(
             "self.async_request_refresh()",
             methods["_async_phase_export_urgent_refresh"],
+        )
+
+        # A delayed retry belongs to one sensor and rejects stale readings.
+        self.assertIn(
+            "self._phase_export_urgent_triggers.setdefault(str(entity_id), PhaseExportUrgentTrigger())",
+            methods["_phase_export_urgent_refresh_due"],
+        )
+        self.assertIn(
+            "self._phase_export_urgent_retry_cancels",
+            source["_schedule_phase_export_urgent_retry"],
+        )
+        self.assertIn(
+            "PHASE_SENSOR_MAX_AGE_S",
+            source["_phase_export_urgent_refresh_due"],
         )
 
     def test_only_meaningful_numeric_changes_trigger(self) -> None:

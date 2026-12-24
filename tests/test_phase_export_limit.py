@@ -585,6 +585,76 @@ class PhaseExportUrgentTriggerTests(unittest.TestCase):
         self.assertTrue(trigger.should_refresh(now_s=100.0, **kwargs))
         self.assertTrue(trigger.should_refresh(now_s=3.0, **kwargs))
 
+    def test_second_load_step_inside_the_interval_triggers(self):
+        # Field test 2026-12-24 (dev22): second step 1.4 s after the first.
+        trigger = PhaseExportUrgentTrigger(min_interval_s=5.0)
+        kwargs = {"limit_w": 800.0}
+        self.assertTrue(trigger.should_refresh(
+            now_s=51.68, phase_power_w=-1214.0, last_output_w=2400.0, **kwargs
+        ))
+        # Export grew by 787 W although the output was lowered: new violation.
+        self.assertTrue(trigger.should_refresh(
+            now_s=52.68, phase_power_w=-2001.5, last_output_w=1786.0, **kwargs
+        ))
+        # The device follows: export falls, nothing new to answer.
+        self.assertFalse(trigger.should_refresh(
+            now_s=53.73, phase_power_w=-1407.7, last_output_w=999.0, **kwargs
+        ))
+
+    def test_small_growth_inside_the_interval_is_the_same_violation(self):
+        trigger = PhaseExportUrgentTrigger(min_interval_s=5.0, regrowth_w=200.0)
+        kwargs = {"limit_w": 800.0, "last_output_w": 2400.0}
+        self.assertTrue(trigger.should_refresh(now_s=100.0, phase_power_w=-1700.0, **kwargs))
+        self.assertFalse(trigger.should_refresh(now_s=101.0, phase_power_w=-1900.0, **kwargs))
+        self.assertTrue(trigger.should_refresh(now_s=102.0, phase_power_w=-1900.1, **kwargs))
+
+    def test_rejected_reading_reports_when_to_look_again(self):
+        trigger = PhaseExportUrgentTrigger(min_interval_s=5.0)
+        kwargs = {"phase_power_w": -1700.0, "limit_w": 800.0, "last_output_w": 2400.0}
+        self.assertTrue(trigger.should_refresh(now_s=100.0, **kwargs))
+        self.assertIsNone(trigger.retry_after_s)
+        self.assertFalse(trigger.should_refresh(now_s=102.0, **kwargs))
+        self.assertAlmostEqual(trigger.retry_after_s, 3.0)
+        # A steady value above the limit is answered when the interval ends.
+        self.assertTrue(trigger.should_refresh(now_s=105.0, **kwargs))
+        self.assertIsNone(trigger.retry_after_s)
+        # Readings that do not qualify never ask for a retry.
+        self.assertFalse(trigger.should_refresh(
+            now_s=106.0, phase_power_w=-600.0, limit_w=800.0, last_output_w=2400.0
+        ))
+        self.assertIsNone(trigger.retry_after_s)
+
+    def test_second_step_cap_matches_the_remaining_load(self):
+        # Same field test: the cycle the second reading now starts.
+        history = PhaseExportCommandHistory(settle_s=12.0)
+        history.observe(30.0, 2400.0)
+        history.observe(51.68, 2400.0)
+        output_range = history.observe(52.68, 1786.0, 0.0)
+        self.assertEqual(output_range, (1786.0, 2400.0))
+        self.assertAlmostEqual(compute_phase_export_cap_w(
+            phase_power_w=-2001.5, last_output_w=1786.0, limit_w=800, buffer_w=200,
+            recent_output_range_w=output_range,
+        ), 998.5)
+
+    def test_urgent_interval_state_is_independent_per_phase_sensor(self):
+        triggers = {
+            "sensor.l2": PhaseExportUrgentTrigger(min_interval_s=5.0),
+            "sensor.l3": PhaseExportUrgentTrigger(min_interval_s=5.0),
+        }
+        kwargs = {"limit_w": 800.0, "last_output_w": 2400.0}
+        self.assertTrue(triggers["sensor.l2"].should_refresh(
+            now_s=100.0, phase_power_w=-1700.0, **kwargs
+        ))
+        self.assertTrue(triggers["sensor.l3"].should_refresh(
+            now_s=101.0, phase_power_w=-1700.0, **kwargs
+        ))
+        self.assertFalse(triggers["sensor.l2"].should_refresh(
+            now_s=102.0, phase_power_w=-1800.0, **kwargs
+        ))
+        self.assertTrue(triggers["sensor.l2"].should_refresh(
+            now_s=102.0, phase_power_w=-1900.1, **kwargs
+        ))
+
 
 class PhaseExportSameReadingTests(unittest.TestCase):
     """Without a new phase reading the cap must not rise."""

@@ -333,6 +333,11 @@ class PhaseExportCommandHistory:
 # shortest time between two such cycles; it must cover the time the device
 # needs to follow a command, so one violation is not answered twice.
 PHASE_EXPORT_URGENT_MIN_INTERVAL_S = 5.0
+# Inside that interval a reading still starts a cycle when the export has
+# grown by more than this since the reading that started the last one. A
+# device that follows its command lowers the export, so growth means a
+# further load step (or a first reading that caught the drop only in part).
+PHASE_EXPORT_URGENT_REGROWTH_W = 200.0
 
 
 def phase_export_exceeds_limit(phase_power_w: Any, limit_w: Any) -> bool:
@@ -358,14 +363,23 @@ class PhaseExportUrgentTrigger:
     The regular cycle and the coalesced grid refresh can take several seconds
     to act on a load drop; until then the device keeps feeding the phase.
     Only readings above the limit while the device is commanded to deliver
-    power qualify, and at most one cycle per ``min_interval_s`` is started.
+    power qualify, and at most one cycle per ``min_interval_s`` is started
+    for the same violation. A reading whose export has grown by more than
+    ``regrowth_w`` since the last started cycle is a new violation and is
+    not delayed. ``retry_after_s`` tells the caller when a reading that was
+    only rejected by the interval may be looked at again.
     """
 
     def __init__(
-        self, min_interval_s: float = PHASE_EXPORT_URGENT_MIN_INTERVAL_S
+        self,
+        min_interval_s: float = PHASE_EXPORT_URGENT_MIN_INTERVAL_S,
+        regrowth_w: float = PHASE_EXPORT_URGENT_REGROWTH_W,
     ) -> None:
         self._min_interval_s = max(0.0, float(min_interval_s))
+        self._regrowth_w = max(0.0, float(regrowth_w))
         self._last_s: float | None = None
+        self._last_export_w: float | None = None
+        self.retry_after_s: float | None = None
 
     def should_refresh(
         self,
@@ -375,6 +389,7 @@ class PhaseExportUrgentTrigger:
         limit_w: Any,
         last_output_w: Any,
     ) -> bool:
+        self.retry_after_s = None
         now = _finite(now_s)
         if now is None:
             return False
@@ -383,12 +398,22 @@ class PhaseExportUrgentTrigger:
             return False
         if not phase_export_exceeds_limit(phase_power_w, limit_w):
             return False
+        export_w = -float(phase_power_w)
         if (
             self._last_s is not None
             and 0.0 <= now - self._last_s < self._min_interval_s
+            and (
+                self._last_export_w is None
+                or export_w - self._last_export_w <= self._regrowth_w
+            )
         ):
+            # Same violation: wait, but let the caller come back once the
+            # interval is over. A meter that only reports changes sends
+            # nothing further while the export stays where it is.
+            self.retry_after_s = self._min_interval_s - (now - self._last_s)
             return False
         self._last_s = now
+        self._last_export_w = export_w
         return True
 
 
