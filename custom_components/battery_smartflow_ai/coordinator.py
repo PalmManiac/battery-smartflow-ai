@@ -299,6 +299,7 @@ from .regulation_power_controller import (
 from .feedforward_shadow import evaluate_feedforward_shadow
 from .device_command import DeviceCommandBuilder
 from .phase_export_limit import (
+    PHASE_EXPORT_FEEDBACK_AFTER_PHASE_MAX_S,
     PHASE_SENSOR_MAX_AGE_S,
     PHASE_EXPORT_STATE_LIMITING,
     PhaseExportCommandHistory,
@@ -5949,6 +5950,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             measured_at=feedback_observed_at,
             phase_reading_at=phase_reading_id,
             now_utc=dt_util.as_utc(self._clock.utc_now()),
+            max_feedback_after_phase_s=PHASE_EXPORT_FEEDBACK_AFTER_PHASE_MAX_S,
         )
         guards = getattr(self, "_phase_export_reading_guards", None)
         if guards is None:
@@ -8775,6 +8777,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             now = self._clock.utc_now()
 
             native_runtime = getattr(self, "native_zendure", None)
+            if (
+                getattr(self, "_phase_export_urgent_in_progress", False)
+                and native_runtime is not None
+                and hasattr(native_runtime, "async_refresh_selected_zensdk_state")
+            ):
+                await native_runtime.async_refresh_selected_zensdk_state()
             native_baseline = (
                 native_runtime.consume_control_baseline()
                 if native_runtime is not None

@@ -46,6 +46,10 @@ PHASE_SENSOR_MAX_AGE_S = 45.0
 # output lies somewhere between the commands of that window.
 PHASE_EXPORT_SETTLE_S = 12.0
 PHASE_EXPORT_SETTLE_TOLERANCE_W = 10.0
+# A just-polled device output can arrive slightly after the phase meter's
+# value-change timestamp. Treat close timestamps as one observation window;
+# wider gaps leave the existing conservative command range in place.
+PHASE_EXPORT_FEEDBACK_AFTER_PHASE_MAX_S = 0.4
 
 
 def phase_reading_is_stale(age_s: Any, max_age_s: Any = PHASE_SENSOR_MAX_AGE_S) -> bool:
@@ -283,6 +287,7 @@ class PhaseExportCommandHistory:
         self, now_s: Any, commanded_output_w: Any, reading_age_s: Any = None,
         *, measured_output_w: Any = None, measured_at: Any = None,
         phase_reading_at: Any = None, now_utc: Any = None,
+        max_feedback_after_phase_s: Any = 0.0,
     ) -> tuple[float, float] | None:
         now = _finite(now_s)
         commanded = _finite(commanded_output_w)
@@ -304,11 +309,20 @@ class PhaseExportCommandHistory:
         measured = _finite(measured_output_w)
         try:
             feedback_age = (now_utc - measured_at).total_seconds()
+            feedback_phase_skew = (
+                measured_at - phase_reading_at
+            ).total_seconds()
+            allowed_feedback_skew = max(
+                0.0,
+                _finite(max_feedback_after_phase_s) or 0.0,
+            )
             confirmed = (
                 measured is not None
                 and abs(measured - commanded) <= 80.0
                 and 0 <= feedback_age <= PHASE_SENSOR_MAX_AGE_S
-                and measured_at <= phase_reading_at <= now_utc
+                and feedback_phase_skew <= allowed_feedback_skew
+                and phase_reading_at <= now_utc
+                and measured_at <= now_utc
                 and now - feedback_age >= self._entries[-1][0]
             )
         except (TypeError, AttributeError):
