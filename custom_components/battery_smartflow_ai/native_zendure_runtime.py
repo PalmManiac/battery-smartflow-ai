@@ -120,6 +120,7 @@ STATUS_CAPTURING = "capturing"
 STATUS_OBSERVING = "observing"
 STATUS_ERROR = "error"
 ZENSDK_POLL_INTERVAL = 3.0
+ZENSDK_URGENT_POLL_TIMEOUT = 0.5
 ZENSDK_OFFLINE_AFTER_FAILURES = 3
 ZENSDK_MAX_DATA_AGE = 30.0
 NATIVE_CONTROL_MAX_DATA_AGE = 30.0
@@ -254,6 +255,7 @@ class NativeZendureRuntime:
         self._zensdk_next_poll: dict[str, float] = {}
         self._zensdk_poll_delay: dict[str, float] = {}
         self._zensdk_attempt_history: list[dict[str, Any]] = []
+        self._zensdk_poll_lock = asyncio.Lock()
         self._hems_gate = ZendureHemsCommandGate()
         self._first_write_result: NativeWriteVerification | None = None
         self._write_lock = asyncio.Lock()
@@ -1574,11 +1576,12 @@ class NativeZendureRuntime:
                 return TransportWriteResult(outcome.accepted, outcome.http_status)
 
             async def read():
-                result = await async_read_zensdk_reports(
-                    self._bootstrap,
-                    self._get_json,
-                    address_overrides=self._zensdk_address_overrides,
-                )
+                async with self._zensdk_poll_lock:
+                    result = await async_read_zensdk_reports(
+                        self._bootstrap,
+                        self._get_json,
+                        address_overrides=self._zensdk_address_overrides,
+                    )
                 self._record_zensdk_cycle(result)
                 self._apply_messages(result.messages)
                 for message in result.messages:
@@ -2514,12 +2517,13 @@ class NativeZendureRuntime:
         due = self._due_zensdk_devices(current)
         if not due:
             return
-        result = await async_read_zensdk_reports(
-            self._bootstrap,
-            self._get_json,
-            candidate_ids=frozenset(due),
-            address_overrides=self._zensdk_address_overrides,
-        )
+        async with self._zensdk_poll_lock:
+            result = await async_read_zensdk_reports(
+                self._bootstrap,
+                self._get_json,
+                candidate_ids=frozenset(due),
+                address_overrides=self._zensdk_address_overrides,
+            )
         # Start the retry delay after the request finishes. Measuring it from
         # the poll's start can consume the whole backoff while trying the
         # device-list IP and derived hostname sequentially, causing immediate
@@ -2529,6 +2533,57 @@ class NativeZendureRuntime:
         self._apply_messages(result.messages)
         for candidate_id in due:
             self._schedule_zensdk_poll(candidate_id, completed)
+
+    async def async_refresh_selected_zensdk_state(self) -> bool:
+        """Poll the selected ZenSDK device once for an urgent phase update.
+
+        A phase meter can trigger a limit reduction while its last device
+        output report still shows the previous command. One short local read
+        lets the same control cycle use the device's current output when the
+        normal poll is not already in flight. If a poll is running, keep the
+        conservative command history and let that poll finish normally.
+        """
+
+        if (
+            not self._control_enabled
+            or self._bootstrap is None
+            or self._selected_device is None
+            or self._normalizer is None
+        ):
+            return False
+        device = self._inventory.devices.get(self._selected_device)
+        if (
+            device is None
+            or self._selected_control_transport(device).transport
+            is not ZendureTransport.ZENSDK
+            or self._zensdk_poll_lock.locked()
+        ):
+            return False
+
+        # Do not let a slow LAN request delay the urgent control cycle. The
+        # no-await lock check above avoids queueing behind a normal poll.
+        async with self._zensdk_poll_lock:
+            result = await async_read_zensdk_reports(
+                self._bootstrap,
+                self._get_json,
+                timeout=ZENSDK_URGENT_POLL_TIMEOUT,
+                candidate_ids=frozenset({self._selected_device}),
+                address_overrides=self._zensdk_address_overrides,
+            )
+        if not any(
+            message.device_candidate_id == self._selected_device
+            and message.transport == "zensdk"
+            for message in result.messages
+        ):
+            return False
+
+        completed = asyncio.get_running_loop().time()
+        self._record_zensdk_cycle(result)
+        self._apply_messages(result.messages)
+        self._schedule_zensdk_poll(self._selected_device, completed)
+        self._refresh_snapshots()
+        self._notify()
+        return True
 
     def _initialize_zensdk_schedule(self, now_monotonic: float) -> None:
         """Schedule every supported local device independently."""
