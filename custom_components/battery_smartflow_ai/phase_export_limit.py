@@ -286,7 +286,8 @@ class PhaseExportCommandHistory:
     def observe(
         self, now_s: Any, commanded_output_w: Any, reading_age_s: Any = None,
         *, measured_output_w: Any = None, measured_at: Any = None,
-        phase_reading_at: Any = None, now_utc: Any = None,
+        phase_reading_at: Any = None, phase_command_at: Any = None,
+        now_utc: Any = None,
         max_feedback_after_phase_s: Any = 0.0,
     ) -> tuple[float, float] | None:
         now = _finite(now_s)
@@ -316,11 +317,21 @@ class PhaseExportCommandHistory:
                 0.0,
                 _finite(max_feedback_after_phase_s) or 0.0,
             )
+            # A delayed poll can confirm the command when the phase meter's
+            # own changed reading was recorded after that command was sent.
+            phase_reading_after_command = bool(
+                phase_command_at is not None
+                and phase_reading_at >= phase_command_at
+                and measured_at >= phase_command_at
+            )
             confirmed = (
                 measured is not None
                 and abs(measured - commanded) <= 80.0
                 and 0 <= feedback_age <= PHASE_SENSOR_MAX_AGE_S
-                and feedback_phase_skew <= allowed_feedback_skew
+                and (
+                    feedback_phase_skew <= allowed_feedback_skew
+                    or phase_reading_after_command
+                )
                 and phase_reading_at <= now_utc
                 and measured_at <= now_utc
                 and now - feedback_age >= self._entries[-1][0]
@@ -888,6 +899,35 @@ def resolve_phase_pv_power(
     return total, valid
 
 
+# These strategies integrate discharge power from their previous request.
+PHASE_EXPORT_INTEGRATED_INTENTS = frozenset(
+    {"cover_deficit", "peak_discharge", "arbitrage_discharge", "manual_discharge"}
+)
+
+
+def phase_export_request_baseline_w(
+    *, limiting: bool, intent: Any, request_w: Any, sent_w: Any
+) -> float | None:
+    """Align an integrated discharge request with a phase-limited command.
+
+    While the phase cap is active, the strategy's request can keep integrating
+    the same export correction even though the cap already reduced the output.
+    Lift a lower request to the output actually sent so the next cycle starts
+    from that command. Higher requests and other intents remain untouched.
+    """
+
+    request, sent = _finite(request_w), _finite(sent_w)
+    if (
+        not limiting
+        or str(intent or "") not in PHASE_EXPORT_INTEGRATED_INTENTS
+        or request is None
+        or sent is None
+        or sent <= request
+    ):
+        return None
+    return sent
+
+
 class PhaseExportFeedbackHold:
     """Avoid duplicate ordinary export reductions while a phase cap takes effect."""
 
@@ -918,6 +958,13 @@ class PhaseExportFeedbackHold:
             "age_seconds": round(max(0.0, now_s - started), 3),
             "sent_at": sent_at.isoformat() if hasattr(sent_at, "isoformat") else None,
         }
+
+    def sent_at_for(self, phase_key: str) -> Any:
+        """Return the active cap command timestamp for one phase, if any."""
+
+        if self._pending is None or self._pending[0] != phase_key:
+            return None
+        return self._pending[3]
 
     def hold(
         self, *, phase_key: str | None, now_s: float, measured_w: Any,

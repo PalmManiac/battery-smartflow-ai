@@ -312,6 +312,7 @@ from .phase_export_limit import (
     evaluate_phase_export_limit,
     phase_assignment_status,
     phase_assignment_unknown,
+    phase_export_request_baseline_w,
     power_to_watts,
     PhaseExportFeedbackHold,
     resolve_phase_pv_power,
@@ -5944,11 +5945,18 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         history = histories.setdefault(
             f"{history_key}:{config.get('phase')}", PhaseExportCommandHistory()
         )
+        feedback_guard = getattr(self, "_phase_export_feedback_guard", None)
+        phase_command_at = (
+            feedback_guard.sent_at_for(power_entity)
+            if feedback_guard is not None
+            else None
+        )
         recent_output_range_w = history.observe(
             self._clock.monotonic(), last_output_w or 0.0, phase_power_age_s,
             measured_output_w=feedback_output_w,
             measured_at=feedback_observed_at,
             phase_reading_at=phase_reading_id,
+            phase_command_at=phase_command_at,
             now_utc=dt_util.as_utc(self._clock.utc_now()),
             max_feedback_after_phase_s=PHASE_EXPORT_FEEDBACK_AFTER_PHASE_MAX_S,
         )
@@ -12496,6 +12504,15 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         now=now,
                         direction="output",
                     )
+
+            request_baseline_w = phase_export_request_baseline_w(
+                limiting=phase_key is not None,
+                intent=getattr(strategy_intent, "intent", None),
+                request_w=self._persist.get("prev_discharge_w", 0.0),
+                sent_w=self._persist.get("last_set_output_w", 0.0),
+            )
+            if request_baseline_w is not None:
+                self._persist["prev_discharge_w"] = request_baseline_w
 
             is_charging = ac_mode == ZENDURE_MODE_INPUT and in_w > 0.0
 
