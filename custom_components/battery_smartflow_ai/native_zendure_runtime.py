@@ -1111,6 +1111,7 @@ class NativeZendureRuntime:
         """
 
         overview = self.hardware_overview()
+        fresh_states = self.fresh_device_state_map()
         snapshots = []
         for (system_id, device), item in zip(
             sorted(self._inventory.devices.items()), overview
@@ -1131,6 +1132,24 @@ class NativeZendureRuntime:
             soc = measurements.get("soc_pct")
             capacity = measurements.get("capacity_kwh")
             protected = measurements.get("protection_active")
+            hardware_soc_limit = None
+            native_state = fresh_states.get(system_id)
+            soc_limit = (
+                native_state.diagnostics.get("socLimit")
+                if native_state is not None
+                else None
+            )
+            if soc_limit is not None and soc_limit.valid:
+                try:
+                    reported_soc_limit = float(soc_limit.value)
+                except (TypeError, ValueError):
+                    reported_soc_limit = None
+                if (
+                    reported_soc_limit is not None
+                    and math.isfinite(reported_soc_limit)
+                    and reported_soc_limit in (0.0, 1.0, 2.0)
+                ):
+                    hardware_soc_limit = int(reported_soc_limit)
             setup_status = self._setup_status(
                 system_id,
                 item.control_state is not DeviceControlState.UNSUPPORTED,
@@ -1163,6 +1182,7 @@ class NativeZendureRuntime:
                         and protected.value
                     ),
                     "soc_pct": soc.value if soc is not None and soc.valid else None,
+                    "hardware_soc_limit": hardware_soc_limit,
                     "reserve_soc_pct": float(reserve_soc_pct),
                     "maximum_soc_pct": float(maximum_soc_pct),
                     "capacity_kwh": (

@@ -1192,9 +1192,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         total_limit_w = 0.0
         for device_id in members:
-            member_limit_w = _to_float(
-                snapshot_by_id[device_id].get("max_discharge_w"), 0.0
-            )
+            snapshot = snapshot_by_id[device_id]
+            if snapshot.get("hardware_soc_limit") == 2:
+                continue
+            member_limit_w = _to_float(snapshot.get("max_discharge_w"), 0.0)
             if member_limit_w is None or not math.isfinite(member_limit_w):
                 return None
             if device_id == selected_id:
@@ -1759,30 +1760,47 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._group_delivery_caps.get(device_id, float("inf"))
                     if direction == "charge" else float("inf"),
                 ),
-                max_discharge_w=min(
-                    (
-                        min(protected_output(device_id), max(0.0, selected_max_discharge_w))
-                        if device_id == selected_id and selected_max_discharge_w is not None
-                        else protected_output(device_id)
-                    ),
-                    self._group_delivery_caps.get(device_id, float("inf"))
-                    if direction == "discharge" else float("inf"),
+                max_discharge_w=(
                     0.0
-                    if target_w < 0
-                    and device_circuits is grid_circuits_by_device
-                    and active_phase_export_limits(scope.get("phase_export_limits") or ())
-                    and phase_assignment_unknown(topology, device_id)
-                    else float("inf"),
+                    if snapshot_by_id[device_id].get("hardware_soc_limit") == 2
+                    else min(
+                        (
+                            min(
+                                protected_output(device_id),
+                                max(0.0, selected_max_discharge_w),
+                            )
+                            if device_id == selected_id and selected_max_discharge_w is not None
+                            else protected_output(device_id)
+                        ),
+                        self._group_delivery_caps.get(device_id, float("inf"))
+                        if direction == "discharge" else float("inf"),
+                        0.0
+                        if target_w < 0
+                        and device_circuits is grid_circuits_by_device
+                        and active_phase_export_limits(scope.get("phase_export_limits") or ())
+                        and phase_assignment_unknown(topology, device_id)
+                        else float("inf"),
+                    )
                 ),
                 circuit_ids=tuple(device_circuits[device_id]),
-                block_reasons=(
-                    ("pv_forecast_covers_charge",)
-                    if target_w > 0
-                    and getattr(strategy_intent, "intent", None) == "planned_charge"
-                    and self._forecast_blocks_planned_ac_charge(
-                        device_id, snapshot_by_id[device_id]
+                block_reasons=tuple(
+                    reason
+                    for reason, blocked in (
+                        (
+                            "hardware_soc_lower_limit",
+                            direction == "discharge"
+                            and snapshot_by_id[device_id].get("hardware_soc_limit") == 2,
+                        ),
+                        (
+                            "pv_forecast_covers_charge",
+                            target_w > 0
+                            and getattr(strategy_intent, "intent", None) == "planned_charge"
+                            and self._forecast_blocks_planned_ac_charge(
+                                device_id, snapshot_by_id[device_id]
+                            ),
+                        ),
                     )
-                    else ()
+                    if blocked
                 ),
             )
             for device_id in members
@@ -11826,10 +11844,21 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             discharge_allowed_for_regulation = bool(
                 not cell_voltage_discharge_blocked
-                and (soc_limit != 2 or native_pv_passthrough_selected)
+                and (
+                    soc_limit != 2
+                    or native_pv_passthrough_selected
+                    or (
+                        group_max_output_w is not None
+                        and float(group_max_output_w) > 0.0
+                    )
+                )
                 and (
                     not discharge_blocked_by_soc_min
                     or low_soc_passthrough_allowed
+                    or (
+                        group_max_output_w is not None
+                        and float(group_max_output_w) > 0.0
+                    )
                 )
             )
 
