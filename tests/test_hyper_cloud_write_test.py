@@ -42,7 +42,7 @@ def setup(*, global_enabled=False, transport=ZendureTransport.CLOUD_MQTT,
                     float(authorized.command.output_limit_w), observed_at=datetime.now(timezone.utc))
             self.command_diagnostics["commands"].append({
                 "command_id": verification_id,
-                "readback_at": datetime.now(timezone.utc).isoformat() if reply and not retained else None,
+                "readback_at": datetime.now(timezone.utc) if reply and not retained else None,
                 "readback_value": float(authorized.command.output_limit_w) if reply and not retained else None,
             })
             return SimpleNamespace(status=CloudCommandStatus.SENT, verification_ids=(verification_id,))
@@ -80,6 +80,23 @@ def test_dispatch_resolves_hyper_from_identity_without_optional_profile_key():
 
     runtime._async_verify_hyper_cloud_property = verify
     assert asyncio.run(NativeZendureRuntime.async_run_first_write_test(runtime, device_id=device_id)) == "cloud_path"
+
+
+def test_interrupted_one_watt_test_can_restore_its_known_original():
+    runtime, device_id, calls = setup()
+    with patch("custom_components.battery_smartflow_ai.native_zendure_runtime._fresh_native_state", return_value=True):
+        result = asyncio.run(NativeZendureRuntime._async_verify_hyper_cloud_property(
+            runtime, device_id, recovery_original_w=99))
+    assert result.status == "restored" and result.restore_status == "readback_confirmed"
+    assert [c for c in calls if c[0] == "write"] == [("write", 100, True), ("write", 99, True)]
+
+
+def test_recovery_cannot_set_an_arbitrary_value():
+    runtime, device_id, calls = setup()
+    with pytest.raises(ValueError, match="recovery_not_within_one_watt"):
+        asyncio.run(NativeZendureRuntime._async_verify_hyper_cloud_property(
+            runtime, device_id, recovery_original_w=50))
+    assert not calls
 
 
 @pytest.mark.parametrize("options,error", [

@@ -49,6 +49,14 @@ verify_native_write:
       description: Optional configured native system ID for the Hyper 2000 Cloud test; defaults to the selected system. No device discovery or reassignment is performed.
       selector:
         text:
+    recovery_original_w:
+      required: false
+      description: Only for an interrupted Hyper one-watt test. Explicit known original output limit to restore; must be within 1 W of the fresh current value. Never used automatically.
+      selector:
+        number:
+          min: 0
+          step: 1
+          mode: box
 
 start_regulation_training:
   name: Start passive regulation training

@@ -1513,14 +1513,20 @@ class NativeZendureRuntime:
             "native_calibration_command": "unsupported",
         }
 
-    async def async_run_first_write_test(self, *, device_id: str | None = None) -> NativeWriteVerification:
+    async def async_run_first_write_test(self, *, device_id: str | None = None,
+                                         recovery_original_w: float | None = None) -> NativeWriteVerification:
         """Run an explicit reversible test without enabling automatic control."""
 
         async with self._write_lock:
             target_id = device_id or self._selected_device
             source = self._inventory.devices.get(target_id or "")
             if _is_hyper_identity(source):
+                if recovery_original_w is not None:
+                    return await self._async_verify_hyper_cloud_property(
+                        target_id, recovery_original_w=recovery_original_w)
                 return await self._async_verify_hyper_cloud_property(target_id)
+            if recovery_original_w is not None:
+                raise ValueError("unsupported_recovery_device")
             if device_id is not None and device_id != self._selected_device:
                 raise ValueError("unsupported_test_device")
             if self._bootstrap is None or self._selected_device is None:
@@ -1617,7 +1623,8 @@ class NativeZendureRuntime:
             self._notify()
             return self._first_write_result
 
-    async def _async_verify_hyper_cloud_property(self, device_id: str) -> NativeWriteVerification:
+    async def _async_verify_hyper_cloud_property(self, device_id: str, *,
+                                                recovery_original_w: float | None = None) -> NativeWriteVerification:
         """One-watt Cloud property test, gated, fresh-read and restore required.
 
         The user-confirmed diagnostic owns this one write while the global
@@ -1648,6 +1655,14 @@ class NativeZendureRuntime:
         maximum = profile.profile.capabilities.max_output_w if profile else 0
         if not math.isfinite(original) or not 0 <= original <= maximum:
             raise ValueError("invalid_original_output_limit")
+        if recovery_original_w is not None:
+            recovery = float(recovery_original_w)
+            # Recover a known original value after an interrupted one-watt
+            # test, never a general setpoint or an automatic startup action.
+            if (not math.isfinite(recovery) or not recovery.is_integer()
+                    or not 0 <= recovery <= maximum or abs(original - recovery) > 1):
+                raise ValueError("recovery_not_within_one_watt")
+            original = recovery
         target = original + 1 if original < maximum else original - 1
         test_device = replace(source, control_state=DeviceControlState.ACTIVE,
                               selected_transport=ZendureTransport.CLOUD_MQTT)
@@ -1696,7 +1711,8 @@ class NativeZendureRuntime:
             record = next((c for c in self._transport.command_diagnostics.get("commands", ())
                            if c.get("command_id") == pending_verification_id), None)
             if record and record.get("readback_at") and record.get("readback_value") is not None:
-                observed = datetime.fromisoformat(record["readback_at"])
+                raw_observed = record["readback_at"]
+                observed = raw_observed if isinstance(raw_observed, datetime) else datetime.fromisoformat(raw_observed)
                 return PropertyReadback(float(record["readback_value"]), observed)
             return None
 

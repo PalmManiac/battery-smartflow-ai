@@ -50,6 +50,27 @@ class Gate:
 
 
 class FirstWriteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_read_callback_error_still_attempts_verified_restoration(self):
+        writes = []
+
+        async def send(prop, value, correlation):
+            writes.append(value)
+            return TransportWriteResult(True)
+
+        async def read():
+            if len(writes) == 1:
+                raise TypeError("bad callback timestamp")
+            return PropertyReadback(100, datetime.now(timezone.utc))
+
+        result = await async_verify_reversible_write(
+            gate=Gate(), request=request(101), context=None,
+            property_name="outputLimit", original_value=100, requested_value=101,
+            send_property=send, read_property=read, timeout=0.01, poll_interval=0,
+        )
+        self.assertEqual(writes, [101, 100])
+        self.assertEqual(result.status, "timeout")
+        self.assertEqual(result.restore_status, "readback_confirmed")
+
     async def test_write_and_restore_both_require_fresh_readback(self):
         writes = []
         manager = NativeCommandVerificationManager()

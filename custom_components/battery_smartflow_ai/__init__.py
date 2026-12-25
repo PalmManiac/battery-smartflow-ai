@@ -199,7 +199,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         async def async_verify_native_write(call: ServiceCall) -> None:
             coordinator = _coordinator_for_call(hass, call)
             device_id = call.data.get("device_id")
-            if device_id is None:
+            recovery = call.data.get("recovery_original_w")
+            if recovery is not None:
+                await coordinator.native_zendure.async_run_first_write_test(
+                    device_id=device_id, recovery_original_w=float(recovery))
+            elif device_id is None:
                 await coordinator.native_zendure.async_run_first_write_test()
             else:
                 await coordinator.native_zendure.async_run_first_write_test(device_id=device_id)
@@ -213,6 +217,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                     vol.Optional("entry_id"): str,
                     vol.Required("confirm"): vol.In({True}),
                     vol.Optional("device_id"): str,
+                    vol.Optional("recovery_original_w"): vol.All(vol.Coerce(float), vol.Range(min=0)),
                 }
             ),
         )

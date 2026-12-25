@@ -132,9 +132,14 @@ async def async_verify_reversible_write(
         )
     if not transport.accepted:
         return result(NativeWriteStatus.TRANSPORT_ERROR, transport_status=transport.status)
-    readback, mismatch = await _await_readback(
-        read_property, final_value, sent_at, timeout, poll_interval
-    )
+    try:
+        readback, mismatch = await _await_readback(
+            read_property, final_value, sent_at, timeout, poll_interval
+        )
+    except Exception:
+        # A diagnostic callback error after an accepted write must not skip
+        # the restoration below. Never turn it into a successful readback.
+        readback, mismatch = None, None
     write_status = (
         NativeWriteStatus.READBACK_MISMATCH if mismatch
         else NativeWriteStatus.TIMEOUT
