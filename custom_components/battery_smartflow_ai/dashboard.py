@@ -38,6 +38,7 @@ from .const import (
 )
 from .electrical_topology import normalize_electrical_topology
 from .energy_scopes import normalize_energy_scope_config, selected_energy_scope
+from .control_loops import configured_control_loops, loop_house_load_unique_id
 
 _PANEL_PATH = "battery-smartflow-ai"
 _PANEL_URL = "/battery_smartflow_ai/hems-dashboard.js"
@@ -495,7 +496,32 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
             if source.get("pv_entity")
         ]
         if any(value for key, value in sources.items() if key not in {"name", "entry_id"}):
-            power_sources.append(sources)
+            loops = configured_control_loops(entry)
+            if len(loops) > 1:
+                for loop in loops:
+                    public_members = {device_label(member)["id"] for member in loop.members}
+                    batteries = [value for public_id, value in native_battery_power.items()
+                                 if public_id in public_members]
+                    power_sources.append({
+                        **sources, "group_id": loop.group_id, "name": loop.name,
+                        "grid_scope": {key: loop.scope.get(key, [] if key != "grid_mode" else "none")
+                                       for key in ("grid_mode", "grid_power_entities", "grid_phase_power_entities", "grid_import_entities", "grid_export_entities")},
+                        "price_now": loop.scope.get("price_entity"),
+                        "grid_power": None, "grid_import": None, "grid_export": None,
+                        "house_load": entity_registry.async_get_entity_id(
+                            "sensor", DOMAIN, loop_house_load_unique_id(entry.entry_id, loop.group_id)),
+                        "soc": None, "battery_power": None,
+                        "pv": None, "native_pv": None,
+                        "scoped_pv_entities": list(dict.fromkeys(
+                            entity for source in loop.scope.get("pv_sources", ())
+                            for entity in source["power_entities"])),
+                        "native_battery_power": batteries,
+                        "native_pv_power": [{"pv_entity": value["pv_entity"],
+                                             **({"online_entity": value["online_entity"]} if value.get("online_entity") else {})}
+                                            for value in batteries if value.get("pv_entity")],
+                    })
+            else:
+                power_sources.append(sources)
 
     # Multiple config entries can reach dashboard setup concurrently. Protect
     # the check-and-register sequence so each instance cannot register the

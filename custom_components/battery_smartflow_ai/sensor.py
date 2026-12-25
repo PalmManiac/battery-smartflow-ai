@@ -63,6 +63,7 @@ from .core.full_charge_maintenance import (
     MaintenanceWindow,
 )
 from .core.models import ValueValidity
+from .control_loops import configured_control_loops, house_load_row, loop_house_load_unique_id
 from .device_profiles import DEVICE_PROFILES
 from .diagnostic_values import (
     safe_diagnostic_sensor_value,
@@ -2119,6 +2120,9 @@ async def async_setup_entry(
         )
         for description in SENSORS
     ]
+    loops = configured_control_loops(entry)
+    if len(loops) > 1:
+        entities.extend(ControlLoopHouseLoadSensor(entry, coordinator, loop) for loop in loops)
     if coordinator.entities.grid_mode in GRID_MODE_SHELLY_PRO_3EM_OPTIONS:
         entities.extend(
             ZendureSmartFlowSensor(entry, coordinator, description)
@@ -2683,6 +2687,41 @@ def _device_id_for_identifiers(
     return device.id if device is not None else None
 
 
+class ControlLoopHouseLoadSensor(CoordinatorEntity, SensorEntity):
+    """One group's calculated house load without changing existing sensors."""
+
+    _attr_has_entity_name = True
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:home-lightning-bolt"
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, entry, coordinator, loop):
+        super().__init__(coordinator)
+        self._group_id = loop.group_id
+        self._attr_unique_id = loop_house_load_unique_id(entry.entry_id, loop.group_id)
+        label = {"de": "Hauslast", "fr": "Consommation du logement", "nl": "Huisverbruik"}.get(
+            coordinator.hass.config.language, "House load")
+        self._attr_name = f"{label} {loop.name}"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+
+    @property
+    def native_value(self):
+        return house_load_row(self.coordinator.data, self._group_id).get("house_load_w")
+
+    @property
+    def available(self):
+        return self.coordinator.last_update_success and self.native_value is not None
+
+    @property
+    def extra_state_attributes(self):
+        row = house_load_row(self.coordinator.data, self._group_id)
+        return {"group_id": self._group_id, "group_name": row.get("name"),
+                "grid_entities": row.get("grid_entities", []),
+                "calculated": True}
+
+
 class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
 
@@ -2746,7 +2785,8 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
                     "entry_id": self.coordinator.entry.entry_id}
         if self.entity_description.runtime_key == "shadow_allocation_status":
             details = (self.coordinator.data or {}).get("details") or {}
-            return details.get("shadow_allocation")
+            return {**(details.get("shadow_allocation") or {}),
+                    "control_loops": details.get("control_loops", [])}
         if self.entity_description.runtime_key == "surplus_load_preview_status":
             details = (self.coordinator.data or {}).get("details") or {}
             return details.get("surplus_load_preview")

@@ -2156,6 +2156,13 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def grid_event_entity_ids(self) -> tuple[str, ...]:
         """Return configured HA grid-power sources that can trigger a refresh."""
 
+        from .control_loops import configured_control_loops
+        loops = configured_control_loops(self.entry)
+        if len(loops) > 1:
+            return tuple(dict.fromkeys(entity for loop in loops for key in (
+                "grid_power_entities", "grid_phase_power_entities", "grid_import_entities", "grid_export_entities",
+            ) for entity in loop.scope.get(key, ())))
+
         if self.entities.grid_power_entities or self.entities.grid_phase_power_entities:
             entity_ids = self.entities.grid_power_entities or self.entities.grid_phase_power_entities
         elif self.entities.grid_import_entities or self.entities.grid_export_entities:
@@ -7125,6 +7132,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_shutdown(self) -> None:
         """Stop owned consumer switches when the integration unloads."""
 
+        for child in getattr(self, "_control_loop_children", {}).values():
+            await child.async_shutdown()
+
         task = self._surplus_measurement_task
         if task is not None and not task.done():
             task.cancel()
@@ -7587,6 +7597,67 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     break
 
     async def _async_update_data(self) -> dict[str, Any]:
+        """Evaluate every meter group using one shared native connection."""
+        from .control_loops import configured_control_loops, GroupNativeView, scoped_entry, loop_house_load
+
+        loops = configured_control_loops(self.entry)
+        native = getattr(self, "native_zendure", None)
+        if len(loops) < 2 or native is None:
+            return await self._async_update_single_group_data()
+        shared = native.shared if isinstance(native, GroupNativeView) else native
+        selected = self.entry.options.get(CONF_NATIVE_ZENDURE_SELECTED_DEVICE)
+        primary = next((loop for loop in loops if selected in loop.members), loops[0])
+        children = getattr(self, "_control_loop_children", None)
+        if children is None:
+            children = self._control_loop_children = {}
+        results = []
+        primary_data = {}
+        for loop in (primary, *(item for item in loops if item is not primary)):
+            is_primary = loop is primary
+            worker = self if is_primary else children.get(loop.group_id)
+            if worker is None:
+                worker = type(self)(self.hass, scoped_entry(self.entry, loop, secondary=True), clock=self._clock)
+                worker.native_zendure = GroupNativeView(shared, loop, primary=False)
+                children[loop.group_id] = worker
+            if is_primary and not isinstance(self.native_zendure, GroupNativeView):
+                self.native_zendure = GroupNativeView(shared, loop, primary=True)
+            view = worker.native_zendure
+            if isinstance(view, GroupNativeView):
+                view.loop = loop
+            try:
+                if not is_primary and worker._persist.get("last_ts") is None:
+                    await worker._load()
+                    worker._persist["last_ts"] = self._clock.utc_now().isoformat()
+                worker.runtime_mode = dict(self.runtime_mode)
+                data = await worker._async_update_single_group_data()
+                if not is_primary:
+                    worker.data = data
+                status = loop.error or ("active" if view.control_enabled else "observation")
+            except Exception:
+                _LOGGER.exception("Control loop %s failed", loop.group_id)
+                data = {}
+                status = "update_failed"
+            if is_primary:
+                primary_data = data
+            grid_import, grid_export = worker._get_grid()
+            results.append({
+                "group_id": loop.group_id, "name": loop.name,
+                "member_count": len(loop.members),
+                "grid_entities": list(loop.scope.get("grid_power_entities", ())) + list(loop.scope.get("grid_import_entities", ())) + list(loop.scope.get("grid_export_entities", ())),
+                "price_entity": loop.scope.get("price_entity"),
+                "grid_import_w": grid_import, "grid_export_w": grid_export,
+                "house_load_w": loop_house_load(data),
+                "control_enabled": bool(view.control_enabled), "status": status,
+                "decision_reason": data.get("decision_reason", (data.get("details") or {}).get("decision_reason")),
+                "command_status": worker._persist.get("command_execution_status"),
+                "command_reason": worker._persist.get("command_execution_reason"),
+            })
+        self._control_loop_results = results
+        details = dict(primary_data.get("details") or {})
+        details["control_loops"] = results
+        return {**primary_data, "details": details}
+
+    async def _async_update_single_group_data(self) -> dict[str, Any]:
         # Include periodic cycles in the same throttle so grid events cannot
         # cause a second control evaluation immediately after one just ran.
         await self._async_retry_pending_debug_export()

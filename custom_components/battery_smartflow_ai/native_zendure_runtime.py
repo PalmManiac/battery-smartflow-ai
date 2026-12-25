@@ -190,7 +190,6 @@ class NativeZendureRuntime:
             if isinstance(group, Mapping)
             and group.get("control_enabled") is True
             and isinstance(group.get("members"), (list, tuple))
-            and selected_device in group.get("members", ())
             for member in group.get("members", ())
             if isinstance(member, str)
         ) if isinstance(groups, Mapping) else frozenset()
@@ -422,23 +421,24 @@ class NativeZendureRuntime:
 
         return self._selected_device
 
-    def regulation_training_context(self) -> dict[str, str | None] | None:
+    def regulation_training_context(self, *, device_id: str | None = None) -> dict[str, str | None] | None:
         """Return private identity context for per-device training storage."""
 
-        if self._selected_device is None:
+        target = device_id or self._selected_device
+        if target is None:
             return None
-        device = self._inventory.devices.get(self._selected_device)
+        device = self._inventory.devices.get(target)
         if device is None:
             return None
-        state = self._states.get(self._selected_device)
-        transport = self._active_control_transport() or device.selected_transport
+        state = self._states.get(target)
+        transport = self._effective_control_transport(device).transport or device.selected_transport
         firmware = (
             str(state.firmware.value)
             if state is not None and state.firmware.valid
             else None
         )
         return {
-            "device_id": self._selected_device,
+            "device_id": target,
             "transport": transport.value,
             "device_model": device.model or "unknown",
             "firmware_context": firmware,
@@ -446,11 +446,15 @@ class NativeZendureRuntime:
 
     def selected_capacity(self):
         """Use only packs of the selected system, never a legacy setting."""
+        return self.capacity_for(self._selected_device)
+
+    def capacity_for(self, device_id: str | None):
+        """Read capacity for one loop's selected system without changing ownership."""
         from .native_capacity import native_capacity
 
         expected = next((item.pack_count for item in self._bootstrap.devices
-                         if item.candidate.candidate_id == self._selected_device), None) if self._bootstrap else None
-        state = self.selected_device_state()
+                         if item.candidate.candidate_id == device_id), None) if self._bootstrap else None
+        state = self.fresh_device_state_map().get(device_id)
         return native_capacity(
             state,
             expected,
@@ -624,10 +628,12 @@ class NativeZendureRuntime:
         direction: str,
         status: str,
         observed_at: datetime,
+        device_id: str | None = None,
     ) -> bool:
         """Correlate neutral physical-effect feedback with a native command."""
 
-        if self._selected_device is None:
+        target_device_id = device_id or self._selected_device
+        if target_device_id is None:
             return False
         target_key = {
             "input": "inputLimit",
@@ -636,7 +642,7 @@ class NativeZendureRuntime:
         if target_key is None:
             return False
         command = self._command_verification.active_for(
-            self._selected_device,
+            target_device_id,
             target_key,
         )
         if command is None or command.readback_at is None:
