@@ -218,3 +218,24 @@ not indefinite Cloud availability or active battery regulation.
 
 The live installation remains on its tested local build, with control disabled;
 preparing this contribution does not change it.
+
+## Hyper Cloud stop/readback correction under commissioning
+
+Legacy Hyper `deviceAutomation` stop does not reliably clear stored hardware
+limits. The previous Cloud mapping nevertheless expected both limits to be zero,
+unlike the explicit paired property write already used by the Local MQTT path.
+The Cloud Hyper stop now explicitly writes both limits to zero and still requires
+genuine device reports; broker acceptance and retained/echoed values do not prove
+success. Other models and nonzero automation programs keep their mapping.
+
+The existing developer verification service also supports configured Hyper Cloud
+devices while global automatic control is **off**: a bounded one-watt output-limit
+change, fresh readback and verified restoration, on the existing shared session.
+It cannot change AC mode, start an automation or enable either control loop.
+The native HEMS, device, transport and freshness gate remains enforced for each
+write. Physical control must remain off if either test or restoration fails.
+
+Local validation: 13 focused tests passed (including 6 subtests); full suite
+1,467 passed and 673 subtests passed, with exactly the same 53 failure names as
+the tested beta4 baseline. Version of this commissioning build:
+`6.2.0-beta4-ugso.1`. Live commissioning results will be recorded separately.

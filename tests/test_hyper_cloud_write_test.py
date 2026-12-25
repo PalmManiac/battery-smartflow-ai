@@ -1,0 +1,92 @@
+"""Explicit Cloud verification cannot enable an automatic controller."""
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from test_zendure_zensdk import NativeZendureRuntime
+from test_native_device_command_gate import main_device
+from custom_components.battery_smartflow_ai.core.models import DeviceInventory, MeasuredValue, ZendureTransport
+from custom_components.battery_smartflow_ai.hardware.zendure.cloud_mqtt_commands import CloudCommandStatus
+from custom_components.battery_smartflow_ai.hardware.zendure.first_write import async_verify_reversible_write
+from custom_components.battery_smartflow_ai.native_command_verification import NativeCommandVerificationManager
+
+
+def setup(*, global_enabled=False, transport=ZendureTransport.CLOUD_MQTT,
+          hems_allowed=True, reply=True, age=0):
+    device = main_device(active=False, transport=ZendureTransport.CLOUD_MQTT,
+                         model="Hyper 2000", profile_key="Hyper 2000", product_id="legacy")
+    reading = MeasuredValue.available(100.0, observed_at=datetime.now(timezone.utc)-timedelta(seconds=age))
+    state = SimpleNamespace(online=MeasuredValue.available(True),
+                            protection_active=MeasuredValue.available(False),
+                            setpoints=SimpleNamespace(output_limit_w=reading))
+    calls = []
+
+    class Transport:
+        async def async_request_state(self, device_id):
+            calls.append(("read", device_id))
+
+        async def async_execute_authorized(self, authorized, *, property_test=False):
+            calls.append(("write", authorized.command.output_limit_w, property_test))
+            if reply:
+                state.setpoints.output_limit_w = MeasuredValue.available(
+                    float(authorized.command.output_limit_w), observed_at=datetime.now(timezone.utc))
+            return SimpleNamespace(status=CloudCommandStatus.SENT)
+
+    runtime = SimpleNamespace(
+        _control_enabled=global_enabled, _bootstrap=object(), _transport=Transport(),
+        _inventory=DeviceInventory(devices=(device,)),
+        fresh_device_state_map=lambda: {device.system_id: state},
+        _setup_status=lambda *_: "configured",
+        _effective_control_transport=lambda _: SimpleNamespace(transport=transport),
+        _hems_gate=SimpleNamespace(decision=lambda _: SimpleNamespace(
+            command_allowed=hems_allowed, reason=None if hems_allowed else "zendure_hems_active")),
+        _command_verification=NativeCommandVerificationManager(), _notify=lambda: None,
+    )
+    return runtime, device.system_id, calls
+
+
+def test_cloud_write_and_restore_use_existing_session_with_controller_off():
+    runtime, device_id, calls = setup()
+    with patch("custom_components.battery_smartflow_ai.native_zendure_runtime._fresh_native_state", return_value=True):
+        result = asyncio.run(NativeZendureRuntime._async_verify_hyper_cloud_property(runtime, device_id))
+    assert result.status == "restored" and result.restore_status == "readback_confirmed"
+    assert [c for c in calls if c[0] == "write"] == [("write", 101, True), ("write", 100, True)]
+    assert runtime._control_enabled is False
+
+
+@pytest.mark.parametrize("options,error", [
+    ({"global_enabled": True}, "disable_automatic_control_before_test"),
+    ({"transport": ZendureTransport.LOCAL_MQTT}, "cloud_test_transport_not_selected"),
+    ({"age": 76}, "output_limit_not_fresh"),
+])
+def test_preconditions_fail_without_writes(options, error):
+    runtime, device_id, calls = setup(**options)
+    with pytest.raises(ValueError, match=error):
+        asyncio.run(NativeZendureRuntime._async_verify_hyper_cloud_property(runtime, device_id))
+    assert not calls
+
+
+@pytest.mark.parametrize("fresh,hems", [(False, True), (True, False)])
+def test_real_safety_gate_still_blocks_stale_or_hems_owned_device(fresh, hems):
+    runtime, device_id, calls = setup(hems_allowed=hems)
+    with patch("custom_components.battery_smartflow_ai.native_zendure_runtime._fresh_native_state", return_value=fresh):
+        result = asyncio.run(NativeZendureRuntime._async_verify_hyper_cloud_property(runtime, device_id))
+    assert result.status == "blocked"
+    assert not calls and runtime._control_enabled is False
+
+
+def test_broker_acceptance_without_fresh_report_is_not_success():
+    runtime, device_id, calls = setup(reply=False)
+
+    async def bounded(**kwargs):
+        return await async_verify_reversible_write(**{**kwargs, "timeout": 0.01, "poll_interval": 0})
+
+    with patch("custom_components.battery_smartflow_ai.native_zendure_runtime._fresh_native_state", return_value=True), \
+         patch("custom_components.battery_smartflow_ai.native_zendure_runtime.async_verify_reversible_write", bounded):
+        result = asyncio.run(NativeZendureRuntime._async_verify_hyper_cloud_property(runtime, device_id))
+    assert result.status == "timeout" and result.restore_status == "failed"
+    assert len([c for c in calls if c[0] == "write"]) == 2
+    assert runtime._control_enabled is False

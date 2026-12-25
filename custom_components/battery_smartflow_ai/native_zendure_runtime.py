@@ -1513,10 +1513,16 @@ class NativeZendureRuntime:
             "native_calibration_command": "unsupported",
         }
 
-    async def async_run_first_write_test(self) -> NativeWriteVerification:
-        """Run the explicit SF2400AC ZenSDK +1 W write and restore test."""
+    async def async_run_first_write_test(self, *, device_id: str | None = None) -> NativeWriteVerification:
+        """Run an explicit reversible test without enabling automatic control."""
 
         async with self._write_lock:
+            target_id = device_id or self._selected_device
+            source = self._inventory.devices.get(target_id or "")
+            if source is not None and source.profile_key == "Hyper 2000":
+                return await self._async_verify_hyper_cloud_property(target_id)
+            if device_id is not None and device_id != self._selected_device:
+                raise ValueError("unsupported_test_device")
             if self._bootstrap is None or self._selected_device is None:
                 raise ValueError("native_device_not_ready")
             state = self._states.get(self._selected_device)
@@ -1610,6 +1616,93 @@ class NativeZendureRuntime:
             )
             self._notify()
             return self._first_write_result
+
+    async def _async_verify_hyper_cloud_property(self, device_id: str) -> NativeWriteVerification:
+        """One-watt Cloud property test, gated, fresh-read and restore required.
+
+        The user-confirmed diagnostic owns this one write while the global
+        controller is OFF. It uses the existing Cloud session and write lock,
+        never grants authority to a coordinator and never switches AC mode.
+        """
+        if self._control_enabled:
+            raise ValueError("disable_automatic_control_before_test")
+        source = self._inventory.devices.get(device_id)
+        state = self.fresh_device_state_map().get(device_id)
+        if (self._bootstrap is None or self._transport is None or source is None
+                or state is None or source.profile_key != "Hyper 2000"
+                or self._setup_status(device_id, True) != "configured"):
+            raise ValueError("native_device_not_ready")
+        if self._effective_control_transport(source).transport is not ZendureTransport.CLOUD_MQTT:
+            raise ValueError("cloud_test_transport_not_selected")
+        current = state.setpoints.output_limit_w
+        now = datetime.now(timezone.utc)
+        if (not current.valid or current.value is None or current.observed_at is None
+                or not 0 <= (now - current.observed_at).total_seconds() <= 75):
+            raise ValueError("output_limit_not_fresh")
+        identities = tuple(i for i in source.native_identities
+                           if i.transport is ZendureTransport.CLOUD_MQTT)
+        if len(identities) != 1:
+            raise ValueError("ambiguous_or_missing_device_identity")
+        profile = resolve_zendure_device(identities[0])
+        original = float(current.value)
+        maximum = profile.profile.capabilities.max_output_w if profile else 0
+        if not math.isfinite(original) or not 0 <= original <= maximum:
+            raise ValueError("invalid_original_output_limit")
+        target = original + 1 if original < maximum else original - 1
+        test_device = replace(source, control_state=DeviceControlState.ACTIVE,
+                              selected_transport=ZendureTransport.CLOUD_MQTT)
+        gate = NativeDeviceCommandGate(self._hems_gate)
+        context = NativeCommandContext(
+            inventory=DeviceInventory(devices=(test_device,)),
+            states={device_id: state}, selected_device_id=device_id,
+            native_control_enabled=True,
+            available_transports=frozenset({ZendureTransport.CLOUD_MQTT}),
+            required_state_valid=_fresh_native_state(state, device=source),
+        )
+        command = DeviceCommand(
+            "output", output_limit_w=target, reason="native_first_write_test",
+            should_write_mode=False, should_write_input=False,
+            should_write_output=True,
+        )
+        request = NativeCommandRequest(device_id, ZendureTransport.CLOUD_MQTT, command)
+
+        async def send(prop: str, value: float, _correlation: str):
+            if prop != "outputLimit" or value not in {original, target}:
+                return TransportWriteResult(False)
+            latest = self.fresh_device_state_map().get(device_id)
+            if latest is None:
+                return TransportWriteResult(False)
+            async def send_authorized(authorized):
+                return await self._transport.async_execute_authorized(
+                    authorized, property_test=True,
+                )
+            checked, outcome = await gate.execute(
+                replace(request, command=replace(command, output_limit_w=value)),
+                replace(context, states={device_id: latest},
+                        required_state_valid=_fresh_native_state(latest, device=source)),
+                send_authorized,
+            )
+            if not checked.accepted or outcome is None:
+                return TransportWriteResult(False)
+            return TransportWriteResult(outcome.status is CloudCommandStatus.SENT)
+
+        async def read():
+            await self._transport.async_request_state(device_id)
+            latest = self.fresh_device_state_map().get(device_id)
+            reading = latest.setpoints.output_limit_w if latest else None
+            if reading is not None and reading.valid and reading.observed_at is not None:
+                return PropertyReadback(float(reading.value), reading.observed_at)
+            return None
+
+        self._first_write_result = await async_verify_reversible_write(
+            gate=gate, request=request, context=context,
+            property_name="outputLimit", original_value=original,
+            requested_value=target, send_property=send, read_property=read,
+            timeout=75, poll_interval=1,
+            verification_manager=self._command_verification,
+        )
+        self._notify()
+        return self._first_write_result
 
     async def async_execute_device_command(
         self, command: DeviceCommand, *, device_id: str | None = None

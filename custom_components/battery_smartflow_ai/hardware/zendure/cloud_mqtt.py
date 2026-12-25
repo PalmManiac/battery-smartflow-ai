@@ -325,7 +325,7 @@ class ZendureCloudMqttTransport:
         return self._verification.diagnostics()
 
     async def async_execute_authorized(
-        self, authorized: AuthorizedNativeCommand
+        self, authorized: AuthorizedNativeCommand, *, property_test: bool = False
     ) -> CloudCommandResult:
         """Execute a gate-issued command; this is not an arbitrary publish API."""
 
@@ -341,7 +341,9 @@ class ZendureCloudMqttTransport:
                     self._verification,
                     clock=self._clock,
                 )
-            result = await asyncio.to_thread(self._command_adapter.execute, authorized)
+            result = await asyncio.to_thread(
+                self._command_adapter.execute, authorized, property_test=property_test
+            )
             for command_id in result.verification_ids:
                 self._schedule_command_timeout(command_id)
             return result
