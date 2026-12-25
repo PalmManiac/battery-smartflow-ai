@@ -16,7 +16,7 @@ from custom_components.battery_smartflow_ai.native_command_verification import N
 
 
 def setup(*, global_enabled=False, transport=ZendureTransport.CLOUD_MQTT,
-          hems_allowed=True, reply=True, age=0):
+          hems_allowed=True, reply=True, age=0, retained=False):
     device = main_device(active=False, transport=ZendureTransport.CLOUD_MQTT,
                          model="Hyper 2000", profile_key="Hyper 2000", product_id="legacy")
     # Production discovered inventory records do not populate profile_key.
@@ -28,15 +28,24 @@ def setup(*, global_enabled=False, transport=ZendureTransport.CLOUD_MQTT,
     calls = []
 
     class Transport:
+        def __init__(self):
+            self.command_diagnostics = {"commands": []}
+
         async def async_request_state(self, device_id):
             calls.append(("read", device_id))
 
         async def async_execute_authorized(self, authorized, *, property_test=False):
             calls.append(("write", authorized.command.output_limit_w, property_test))
+            verification_id = str(len(self.command_diagnostics["commands"]) + 1)
             if reply:
                 state.setpoints.output_limit_w = MeasuredValue.available(
                     float(authorized.command.output_limit_w), observed_at=datetime.now(timezone.utc))
-            return SimpleNamespace(status=CloudCommandStatus.SENT)
+            self.command_diagnostics["commands"].append({
+                "command_id": verification_id,
+                "readback_at": datetime.now(timezone.utc).isoformat() if reply and not retained else None,
+                "readback_value": float(authorized.command.output_limit_w) if reply and not retained else None,
+            })
+            return SimpleNamespace(status=CloudCommandStatus.SENT, verification_ids=(verification_id,))
 
     runtime = SimpleNamespace(
         _control_enabled=global_enabled, _bootstrap=object(), _transport=Transport(),
@@ -94,8 +103,9 @@ def test_real_safety_gate_still_blocks_stale_or_hems_owned_device(fresh, hems):
     assert not calls and runtime._control_enabled is False
 
 
-def test_broker_acceptance_without_fresh_report_is_not_success():
-    runtime, device_id, calls = setup(reply=False)
+@pytest.mark.parametrize("reply,retained", [(False, False), (True, True)])
+def test_broker_acceptance_or_retained_sensor_cache_is_not_success(reply, retained):
+    runtime, device_id, calls = setup(reply=reply, retained=retained)
 
     async def bounded(**kwargs):
         return await async_verify_reversible_write(**{**kwargs, "timeout": 0.01, "poll_interval": 0})

@@ -1665,8 +1665,10 @@ class NativeZendureRuntime:
             should_write_output=True,
         )
         request = NativeCommandRequest(device_id, ZendureTransport.CLOUD_MQTT, command)
+        pending_verification_id = None
 
         async def send(prop: str, value: float, _correlation: str):
+            nonlocal pending_verification_id
             if prop != "outputLimit" or value not in {original, target}:
                 return TransportWriteResult(False)
             latest = self.fresh_device_state_map().get(device_id)
@@ -1684,14 +1686,18 @@ class NativeZendureRuntime:
             )
             if not checked.accepted or outcome is None:
                 return TransportWriteResult(False)
+            pending_verification_id = next(iter(outcome.verification_ids), None)
             return TransportWriteResult(outcome.status is CloudCommandStatus.SENT)
 
         async def read():
             await self._transport.async_request_state(device_id)
-            latest = self.fresh_device_state_map().get(device_id)
-            reading = latest.setpoints.output_limit_w if latest else None
-            if reading is not None and reading.valid and reading.observed_at is not None:
-                return PropertyReadback(float(reading.value), reading.observed_at)
+            # Use this exact transport command's genuine report, not a sensor
+            # cache which may contain a retained packet after reconnection.
+            record = next((c for c in self._transport.command_diagnostics.get("commands", ())
+                           if c.get("command_id") == pending_verification_id), None)
+            if record and record.get("readback_at") and record.get("readback_value") is not None:
+                observed = datetime.fromisoformat(record["readback_at"])
+                return PropertyReadback(float(record["readback_value"]), observed)
             return None
 
         self._first_write_result = await async_verify_reversible_write(
