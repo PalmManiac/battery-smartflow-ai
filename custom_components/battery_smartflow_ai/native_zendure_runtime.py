@@ -1519,7 +1519,7 @@ class NativeZendureRuntime:
         async with self._write_lock:
             target_id = device_id or self._selected_device
             source = self._inventory.devices.get(target_id or "")
-            if source is not None and source.profile_key == "Hyper 2000":
+            if _is_hyper_identity(source):
                 return await self._async_verify_hyper_cloud_property(target_id)
             if device_id is not None and device_id != self._selected_device:
                 raise ValueError("unsupported_test_device")
@@ -1629,7 +1629,7 @@ class NativeZendureRuntime:
         source = self._inventory.devices.get(device_id)
         state = self.fresh_device_state_map().get(device_id)
         if (self._bootstrap is None or self._transport is None or source is None
-                or state is None or source.profile_key != "Hyper 2000"
+                or state is None or not _is_hyper_identity(source)
                 or self._setup_status(device_id, True) != "configured"):
             raise ValueError("native_device_not_ready")
         if self._effective_control_transport(source).transport is not ZendureTransport.CLOUD_MQTT:
@@ -3468,6 +3468,14 @@ def _numeric_value(measured: Any) -> float | None:
         return max(0.0, float(measured.value))
     except (TypeError, ValueError):
         return None
+
+
+def _is_hyper_identity(device: MainDevice | None) -> bool:
+    """Fresh discovered systems need not have the optional profile_key set."""
+    return device is not None and any(
+        matrix is not None and matrix.profile_key == "Hyper 2000"
+        for matrix in (resolve_zendure_device(identity) for identity in device.native_identities)
+    )
 
 
 def _fresh_native_state(

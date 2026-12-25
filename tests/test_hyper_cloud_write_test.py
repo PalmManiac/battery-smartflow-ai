@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -18,6 +19,8 @@ def setup(*, global_enabled=False, transport=ZendureTransport.CLOUD_MQTT,
           hems_allowed=True, reply=True, age=0):
     device = main_device(active=False, transport=ZendureTransport.CLOUD_MQTT,
                          model="Hyper 2000", profile_key="Hyper 2000", product_id="legacy")
+    # Production discovered inventory records do not populate profile_key.
+    device = replace(device, profile_key=None)
     reading = MeasuredValue.available(100.0, observed_at=datetime.now(timezone.utc)-timedelta(seconds=age))
     state = SimpleNamespace(online=MeasuredValue.available(True),
                             protection_active=MeasuredValue.available(False),
@@ -55,6 +58,19 @@ def test_cloud_write_and_restore_use_existing_session_with_controller_off():
     assert result.status == "restored" and result.restore_status == "readback_confirmed"
     assert [c for c in calls if c[0] == "write"] == [("write", 101, True), ("write", 100, True)]
     assert runtime._control_enabled is False
+
+
+def test_dispatch_resolves_hyper_from_identity_without_optional_profile_key():
+    runtime, device_id, _ = setup()
+    runtime._write_lock = asyncio.Lock()
+    runtime._selected_device = device_id
+
+    async def verify(target_id):
+        assert target_id == device_id
+        return "cloud_path"
+
+    runtime._async_verify_hyper_cloud_property = verify
+    assert asyncio.run(NativeZendureRuntime.async_run_first_write_test(runtime, device_id=device_id)) == "cloud_path"
 
 
 @pytest.mark.parametrize("options,error", [
