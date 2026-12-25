@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
 import importlib
-from pathlib import Path
 import sys
-from types import SimpleNamespace
-from types import ModuleType
 import unittest
+from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 from support import bootstrap
-
 
 bootstrap()
 
@@ -61,7 +59,10 @@ sys.modules.setdefault("homeassistant.helpers", ha_helpers)
 sys.modules.setdefault("homeassistant.helpers.entity_platform", ha_entity_platform)
 sys.modules.setdefault("homeassistant.helpers.entity_registry", ha_entity_registry)
 
-from custom_components.battery_smartflow_ai.device_profiles import (  # noqa: E402
+from custom_components.battery_smartflow_ai.core.models import (
+    DeviceCapabilities,
+)
+from custom_components.battery_smartflow_ai.device_profiles import (
     DEVICE_PROFILE_MODELS,
     DEVICE_PROFILES,
     SF2400AC_PROFILE,
@@ -70,15 +71,13 @@ from custom_components.battery_smartflow_ai.device_profiles import (  # noqa: E4
     remove_deprecated_profile_overrides,
     resolve_charge_limits,
 )
-from custom_components.battery_smartflow_ai.core.models import (  # noqa: E402
-    DeviceCapabilities,
-)
-from custom_components.battery_smartflow_ai.mode_arbiter import (  # noqa: E402
+from custom_components.battery_smartflow_ai.mode_arbiter import (
     build_mode_arbiter_config,
 )
-from custom_components.battery_smartflow_ai.regulation_power_controller import (  # noqa: E402
+from custom_components.battery_smartflow_ai.regulation_power_controller import (
     build_regulation_power_config,
 )
+
 number_module = importlib.import_module(
     "custom_components.battery_smartflow_ai.number"
 )
@@ -219,6 +218,28 @@ class PowerLimitNumberTests(unittest.IsolatedAsyncioTestCase):
 
 
 class TypedDeviceProfileTests(unittest.TestCase):
+    def test_sf2400ac_discharge_steps_are_raised_only_for_its_profile(self):
+        sf2400ac = DEVICE_PROFILES["SF2400AC"]
+        self.assertEqual(sf2400ac["DISCHARGE_MAX_STEP_UP"], 700.0)
+        self.assertEqual(sf2400ac["DISCHARGE_MAX_STEP_DOWN"], 900.0)
+        self.assertEqual(sf2400ac["CHARGE_MAX_STEP_UP"], 550.0)
+        self.assertEqual(sf2400ac["CHARGE_MAX_STEP_DOWN"], 800.0)
+
+        for key in (
+            "SF2400AC+",
+            "SF2400Pro",
+            "SF3000MixAC+",
+            "SF4000MixAC+",
+            "SF4000MixPro",
+        ):
+            with self.subTest(profile=key):
+                self.assertEqual(
+                    DEVICE_PROFILES[key]["DISCHARGE_MAX_STEP_UP"], 550.0
+                )
+                self.assertEqual(
+                    DEVICE_PROFILES[key]["DISCHARGE_MAX_STEP_DOWN"], 800.0
+                )
+
     def test_original_sf800_has_its_own_conservative_profile(self):
         profile = DEVICE_PROFILES["SF800"]
         pro = DEVICE_PROFILES["SF800Pro"]
@@ -445,6 +466,8 @@ class TypedDeviceProfileTests(unittest.TestCase):
         self.assertTrue(arbiter.requires_stable_export_for_input)
         self.assertEqual(power.max_input_w, 1111.0)
         self.assertEqual(power.max_output_w, 777.0)
+        self.assertEqual(power.discharge_max_step_up, 700.0)
+        self.assertEqual(power.discharge_max_step_down, 900.0)
 
     def test_partial_mapping_builder_defaults_remain_unchanged(self) -> None:
         arbiter = build_mode_arbiter_config({})
