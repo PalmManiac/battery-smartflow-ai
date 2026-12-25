@@ -85,6 +85,7 @@ from .hardware.zendure.zensdk_commands import (
     ZenSdkCommandStatus,
 )
 from .native_capacity import native_capacity
+from .native_cloud_refresh import cloud_telemetry_refresh_needed
 from .native_command_verification import (
     EffectStatus,
     NativeCommandVerificationManager,
@@ -2408,6 +2409,7 @@ class NativeZendureRuntime:
                 loop = asyncio.get_running_loop()
                 await self._async_poll_zensdk(now_monotonic=loop.time())
                 self._refresh_snapshots()
+                await self._async_refresh_cloud_telemetry()
                 await self._advance_local_handover()
                 self._notify()
                 await asyncio.sleep(1.0)
@@ -2427,6 +2429,18 @@ class NativeZendureRuntime:
                 await self._transport.async_stop()
             if self._local_transport is not None:
                 await self._local_transport.async_stop()
+
+    async def _async_refresh_cloud_telemetry(self) -> None:
+        """Refresh sparse account telemetry even while regulation is disabled."""
+        transport = self._transport
+        if transport is None or transport.state is not ConnectionState.CONNECTED:
+            return
+        now = datetime.now(timezone.utc)
+        for system_id, state in tuple(self._states.items()):
+            if self._device_configured_transport(system_id) not in (None, ZendureTransport.CLOUD_MQTT):
+                continue
+            if cloud_telemetry_refresh_needed(state, now=now):
+                await transport.async_request_state(system_id)
 
     def _capture_failure_is_fatal(self, reason: str) -> bool:
         """Keep a proven local transport alive when Cloud observation fails."""
@@ -2884,6 +2898,7 @@ class NativeZendureRuntime:
             ),
             "connection_phase": getattr(transport, "connection_phase", "unknown"),
             "connection": dict(getattr(transport, "connection_diagnostics", {})),
+            "state_refresh": getattr(transport, "state_refresh_diagnostics", None),
             "last_message_at": getattr(transport, "last_message_at", None),
             "devices": [
                 {
