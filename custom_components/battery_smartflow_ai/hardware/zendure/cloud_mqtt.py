@@ -1146,7 +1146,7 @@ class PahoReadOnlyMqttSession:
         writes: tuple[CloudPropertyWrite, ...],
     ) -> bool:
         topic, payload = _property_write_request(product_id, device_id, writes)
-        result = self._client.publish(topic, payload, qos=0, retain=False)
+        result = self._client.publish(topic, payload, qos=1, retain=False)
         result_code = getattr(result, "rc", None)
         if result_code is None:
             try:
@@ -1166,7 +1166,7 @@ class PahoReadOnlyMqttSession:
         topic, payload = _function_invoke_request(
             product_id, device_id, invocation, message_id, timestamp
         )
-        result = self._client.publish(topic, payload, qos=0, retain=False)
+        result = self._client.publish(topic, payload, qos=1, retain=False)
         result_code = getattr(result, "rc", None)
         if result_code is None:
             try:

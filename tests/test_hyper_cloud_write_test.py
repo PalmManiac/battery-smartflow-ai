@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
+from unittest.mock import Mock
 
 import pytest
 from test_zendure_zensdk import NativeZendureRuntime
@@ -164,3 +165,18 @@ def test_post_write_refresh_is_bounded_and_only_legacy_gets_longer_window(model,
         await cloud.async_stop()
 
     asyncio.run(run())
+
+
+def test_cloud_property_and_automation_publications_use_qos1_without_retention():
+    from custom_components.battery_smartflow_ai.hardware.zendure.cloud_mqtt import PahoReadOnlyMqttSession
+    from custom_components.battery_smartflow_ai.hardware.zendure.cloud_mqtt_commands import CloudPropertyWrite, CloudFunctionInvocation
+
+    session = object.__new__(PahoReadOnlyMqttSession)
+    session._client = SimpleNamespace(publish=Mock(return_value=SimpleNamespace(rc=0)))
+    assert session.write_properties("product", "device", (CloudPropertyWrite("outputLimit", 0, 1, 100),))
+    invocation = CloudFunctionInvocation("deviceAutomation", ({
+        "autoModelProgram": 0, "autoModelValue": 0, "msgType": 1, "autoModel": 0,
+    },), {"outputLimit": 0})
+    assert session.invoke_function("product", "device", invocation, 2, 100)
+    assert all(call.kwargs == {"qos": 1, "retain": False}
+               for call in session._client.publish.call_args_list)
