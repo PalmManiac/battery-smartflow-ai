@@ -2891,7 +2891,10 @@ class ControlLoopAutarkySensor(ControlLoopHouseLoadSensor):
         self._key = description.key
         self._attr_unique_id = loop_autarky_unique_id(entry.entry_id, loop.group_id, self._key)
         # Reuse existing translations on beta4's existing group device.
-        self._attr_name = None
+        # None means "the device's main entity" in HA and suppresses the
+        # translated period label. Remove the inherited house-load override
+        # so HA resolves the description's existing autarky translation.
+        del self._attr_name
         self._attr_translation_key = description.translation_key
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, f"{entry.entry_id}_group_{loop.group_id}")},

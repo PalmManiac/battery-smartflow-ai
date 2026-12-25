@@ -104,6 +104,7 @@ def test_autarky_sensor_reads_own_period_and_keeps_stable_identity():
     class HouseSensor:
         def __init__(self, entry, coordinator, loop):
             self.coordinator, self._group_id = coordinator, loop.group_id
+            self._attr_name = "House load"
     from custom_components.battery_smartflow_ai.control_loops import house_load_row
     namespace = {"ControlLoopHouseLoadSensor": HouseSensor, "DeviceInfo": dict,
                  "DOMAIN": "battery_smartflow_ai", "house_load_row": house_load_row,
@@ -121,6 +122,8 @@ def test_autarky_sensor_reads_own_period_and_keeps_stable_identity():
                     SimpleNamespace(group_id="garden", name="Haus2"), description)
     assert house.native_value == 10 and garden.native_value == 90
     assert house._attr_unique_id != garden._attr_unique_id
+    assert "_attr_name" not in house.__dict__
+    assert house._attr_translation_key == "autarky_today_pct"
     coordinator.data["details"]["control_loops"].pop()
     assert garden.native_value is None and house.native_value == 10
 
