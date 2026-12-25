@@ -18,6 +18,7 @@ from custom_components.battery_smartflow_ai.hardware.zendure.cloud_mqtt_commands
     CloudCommandStatus,
     ZendureCloudCommandAdapter,
     map_cloud_command,
+    plan_cloud_command,
 )
 from custom_components.battery_smartflow_ai.native_command_verification import (
     CommandVerificationStatus,
@@ -285,6 +286,76 @@ class CloudCommandMappingTests(unittest.TestCase):
         self.assertEqual(arguments["autoModelProgram"], 1)
         self.assertEqual(arguments["autoModelValue"]["chargingPower"], 600)
         self.assertEqual(arguments["autoModelValue"]["prices"], [1] * 24)
+
+    def test_hyper_stop_explicitly_zeros_both_stored_limits(self):
+        data = asyncio.run(bootstrap("Hyper 2000"))
+        for mode in ("input", "output"):
+            with self.subTest(mode=mode):
+                plan = plan_cloud_command(envelope(DeviceCommand(
+                    mode, input_limit_w=0, output_limit_w=0,
+                    should_write_mode=True, should_write_input=True,
+                    should_write_output=True,
+                )), data, first_message_id=1, timestamp=100)
+                self.assertIsNone(plan.invocation)
+                self.assertEqual([(w.property_name, w.value) for w in plan.property_writes],
+                                 [("acMode", 1 if mode == "input" else 2),
+                                  ("inputLimit", 0), ("outputLimit", 0)])
+
+    def test_hyper_stop_retains_real_readback_requirement(self):
+        data = asyncio.run(bootstrap("Hyper 2000"))
+        publisher = Publisher()
+        manager = NativeCommandVerificationManager()
+        now = datetime.now(timezone.utc)
+        adapter = ZendureCloudCommandAdapter(data, publisher, manager, clock=lambda: now)
+        adapter.execute(envelope(DeviceCommand(
+            "output", input_limit_w=0, output_limit_w=0,
+            should_write_mode=False, should_write_input=True, should_write_output=True,
+        )))
+        self.assertFalse(hasattr(publisher, "invocations"))
+        self.assertTrue(all(c["status"] == "transport_ok" for c in manager.diagnostics()["commands"]))
+        adapter.observe_properties(device_id="cloud_mqtt:main-1", properties={"inputLimit": 1200},
+                                   observed_at=now+timedelta(seconds=1))
+        self.assertEqual(manager.diagnostics()["commands"][0]["status"], "readback_mismatch")
+        adapter.observe_properties(device_id="cloud_mqtt:main-1", properties={"outputLimit": 0},
+                                   observed_at=now+timedelta(seconds=1), retained=True)
+        self.assertEqual(manager.diagnostics()["commands"][1]["status"], "transport_ok")
+
+    def test_single_device_zero_limit_stops_use_explicit_paired_properties(self):
+        data = asyncio.run(bootstrap("Hyper 2000"))
+        for mode, write_input, write_output in (("input", True, False), ("output", False, True)):
+            with self.subTest(mode=mode):
+                plan = plan_cloud_command(envelope(DeviceCommand(
+                    mode, input_limit_w=0, output_limit_w=0,
+                    should_write_mode=False, should_write_input=write_input,
+                    should_write_output=write_output,
+                )), data, first_message_id=1, timestamp=100)
+                self.assertIsNone(plan.invocation)
+                self.assertEqual([(w.property_name, w.value) for w in plan.property_writes],
+                                 [("inputLimit", 0), ("outputLimit", 0)])
+
+    def test_explicit_hyper_property_test_does_not_change_mode_or_automation(self):
+        data = asyncio.run(bootstrap("Hyper 2000"))
+        publisher = Publisher()
+        adapter = ZendureCloudCommandAdapter(data, publisher, NativeCommandVerificationManager())
+        for value in (101, 100):
+            result = adapter.execute(envelope(DeviceCommand(
+                "output", output_limit_w=value, should_write_mode=False,
+                should_write_input=False, should_write_output=True,
+            )), property_test=True)
+            self.assertEqual(result.status, CloudCommandStatus.SENT)
+        self.assertFalse(hasattr(publisher, "invocations"))
+        self.assertEqual([[(w.property_name, w.value) for w in c[2]] for c in publisher.calls],
+                         [[("outputLimit", 101)], [("outputLimit", 100)]])
+
+    def test_property_test_rejects_other_models_and_command_shapes(self):
+        for model in ("Hyper 2000", "SolarFlow 2400 AC"):
+            data = asyncio.run(bootstrap(model))
+            for command in (DeviceCommand("output", output_limit_w=1, should_write_mode=True),
+                            DeviceCommand("input", input_limit_w=1)):
+                with self.subTest(model=model, command=command):
+                    with self.assertRaisesRegex(ValueError, "unsupported_property_test"):
+                        plan_cloud_command(envelope(command), data, first_message_id=1,
+                                           timestamp=100, property_test=True)
 
 
 if __name__ == "__main__":

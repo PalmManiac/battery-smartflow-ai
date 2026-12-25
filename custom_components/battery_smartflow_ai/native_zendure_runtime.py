@@ -85,6 +85,7 @@ from .hardware.zendure.zensdk_commands import (
     ZenSdkCommandStatus,
 )
 from .native_capacity import native_capacity
+from .native_cloud_refresh import cloud_telemetry_refresh_needed
 from .native_command_verification import (
     EffectStatus,
     NativeCommandVerificationManager,
@@ -192,7 +193,6 @@ class NativeZendureRuntime:
             if isinstance(group, Mapping)
             and group.get("control_enabled") is True
             and isinstance(group.get("members"), (list, tuple))
-            and selected_device in group.get("members", ())
             for member in group.get("members", ())
             if isinstance(member, str)
         ) if isinstance(groups, Mapping) else frozenset()
@@ -463,23 +463,24 @@ class NativeZendureRuntime:
 
         return self._selected_device
 
-    def regulation_training_context(self) -> dict[str, str | None] | None:
+    def regulation_training_context(self, *, device_id: str | None = None) -> dict[str, str | None] | None:
         """Return private identity context for per-device training storage."""
 
-        if self._selected_device is None:
+        target = device_id or self._selected_device
+        if target is None:
             return None
-        device = self._inventory.devices.get(self._selected_device)
+        device = self._inventory.devices.get(target)
         if device is None:
             return None
-        state = self._states.get(self._selected_device)
-        transport = self._active_control_transport() or device.selected_transport
+        state = self._states.get(target)
+        transport = self._effective_control_transport(device).transport or device.selected_transport
         firmware = (
             str(state.firmware.value)
             if state is not None and state.firmware.valid
             else None
         )
         return {
-            "device_id": self._selected_device,
+            "device_id": target,
             "transport": transport.value,
             "device_model": device.model or "unknown",
             "firmware_context": firmware,
@@ -487,11 +488,15 @@ class NativeZendureRuntime:
 
     def selected_capacity(self):
         """Use only packs of the selected system, never a legacy setting."""
+        return self.capacity_for(self._selected_device)
+
+    def capacity_for(self, device_id: str | None):
+        """Read capacity for one loop's selected system without changing ownership."""
         from .native_capacity import native_capacity
 
         expected = next((item.pack_count for item in self._bootstrap.devices
-                         if item.candidate.candidate_id == self._selected_device), None) if self._bootstrap else None
-        state = self.selected_device_state()
+                         if item.candidate.candidate_id == device_id), None) if self._bootstrap else None
+        state = self.fresh_device_state_map().get(device_id)
         return native_capacity(
             state,
             expected,
@@ -681,10 +686,12 @@ class NativeZendureRuntime:
         direction: str,
         status: str,
         observed_at: datetime,
+        device_id: str | None = None,
     ) -> bool:
         """Correlate neutral physical-effect feedback with a native command."""
 
-        if self._selected_device is None:
+        target_device_id = device_id or self._selected_device
+        if target_device_id is None:
             return False
         target_key = {
             "input": "inputLimit",
@@ -693,7 +700,7 @@ class NativeZendureRuntime:
         if target_key is None:
             return False
         command = self._command_verification.active_for(
-            self._selected_device,
+            target_device_id,
             target_key,
         )
         if command is None or command.readback_at is None:
@@ -1506,10 +1513,16 @@ class NativeZendureRuntime:
             "native_calibration_command": "unsupported",
         }
 
-    async def async_run_first_write_test(self) -> NativeWriteVerification:
-        """Run the explicit SF2400AC ZenSDK +1 W write and restore test."""
+    async def async_run_first_write_test(self, *, device_id: str | None = None) -> NativeWriteVerification:
+        """Run an explicit reversible test without enabling automatic control."""
 
         async with self._write_lock:
+            target_id = device_id or self._selected_device
+            source = self._inventory.devices.get(target_id or "")
+            if _is_hyper_identity(source):
+                return await self._async_verify_hyper_cloud_property(target_id)
+            if device_id is not None and device_id != self._selected_device:
+                raise ValueError("unsupported_test_device")
             if self._bootstrap is None or self._selected_device is None:
                 raise ValueError("native_device_not_ready")
             state = self._states.get(self._selected_device)
@@ -1603,6 +1616,99 @@ class NativeZendureRuntime:
             )
             self._notify()
             return self._first_write_result
+
+    async def _async_verify_hyper_cloud_property(self, device_id: str) -> NativeWriteVerification:
+        """One-watt Cloud property test, gated, fresh-read and restore required.
+
+        The user-confirmed diagnostic owns this one write while the global
+        controller is OFF. It uses the existing Cloud session and write lock,
+        never grants authority to a coordinator and never switches AC mode.
+        """
+        if self._control_enabled:
+            raise ValueError("disable_automatic_control_before_test")
+        source = self._inventory.devices.get(device_id)
+        state = self.fresh_device_state_map().get(device_id)
+        if (self._bootstrap is None or self._transport is None or source is None
+                or state is None or not _is_hyper_identity(source)
+                or self._setup_status(device_id, True) != "configured"):
+            raise ValueError("native_device_not_ready")
+        if self._effective_control_transport(source).transport is not ZendureTransport.CLOUD_MQTT:
+            raise ValueError("cloud_test_transport_not_selected")
+        current = state.setpoints.output_limit_w
+        now = datetime.now(timezone.utc)
+        if (not current.valid or current.value is None or current.observed_at is None
+                or not 0 <= (now - current.observed_at).total_seconds() <= 75):
+            raise ValueError("output_limit_not_fresh")
+        identities = tuple(i for i in source.native_identities
+                           if i.transport is ZendureTransport.CLOUD_MQTT)
+        if len(identities) != 1:
+            raise ValueError("ambiguous_or_missing_device_identity")
+        profile = resolve_zendure_device(identities[0])
+        original = float(current.value)
+        maximum = profile.profile.capabilities.max_output_w if profile else 0
+        if not math.isfinite(original) or not 0 <= original <= maximum:
+            raise ValueError("invalid_original_output_limit")
+        target = original + 1 if original < maximum else original - 1
+        test_device = replace(source, control_state=DeviceControlState.ACTIVE,
+                              selected_transport=ZendureTransport.CLOUD_MQTT)
+        gate = NativeDeviceCommandGate(self._hems_gate)
+        context = NativeCommandContext(
+            inventory=DeviceInventory(devices=(test_device,)),
+            states={device_id: state}, selected_device_id=device_id,
+            native_control_enabled=True,
+            available_transports=frozenset({ZendureTransport.CLOUD_MQTT}),
+            required_state_valid=_fresh_native_state(state, device=source),
+        )
+        command = DeviceCommand(
+            "output", output_limit_w=target, reason="native_first_write_test",
+            should_write_mode=False, should_write_input=False,
+            should_write_output=True,
+        )
+        request = NativeCommandRequest(device_id, ZendureTransport.CLOUD_MQTT, command)
+        pending_verification_id = None
+
+        async def send(prop: str, value: float, _correlation: str):
+            nonlocal pending_verification_id
+            if prop != "outputLimit" or value not in {original, target}:
+                return TransportWriteResult(False)
+            latest = self.fresh_device_state_map().get(device_id)
+            if latest is None:
+                return TransportWriteResult(False)
+            async def send_authorized(authorized):
+                return await self._transport.async_execute_authorized(
+                    authorized, property_test=True,
+                )
+            checked, outcome = await gate.execute(
+                replace(request, command=replace(command, output_limit_w=value)),
+                replace(context, states={device_id: latest},
+                        required_state_valid=_fresh_native_state(latest, device=source)),
+                send_authorized,
+            )
+            if not checked.accepted or outcome is None:
+                return TransportWriteResult(False)
+            pending_verification_id = next(iter(outcome.verification_ids), None)
+            return TransportWriteResult(outcome.status is CloudCommandStatus.SENT)
+
+        async def read():
+            await self._transport.async_request_state(device_id)
+            # Use this exact transport command's genuine report, not a sensor
+            # cache which may contain a retained packet after reconnection.
+            record = next((c for c in self._transport.command_diagnostics.get("commands", ())
+                           if c.get("command_id") == pending_verification_id), None)
+            if record and record.get("readback_at") and record.get("readback_value") is not None:
+                observed = datetime.fromisoformat(record["readback_at"])
+                return PropertyReadback(float(record["readback_value"]), observed)
+            return None
+
+        self._first_write_result = await async_verify_reversible_write(
+            gate=gate, request=request, context=context,
+            property_name="outputLimit", original_value=original,
+            requested_value=target, send_property=send, read_property=read,
+            timeout=75, poll_interval=1,
+            verification_manager=self._command_verification,
+        )
+        self._notify()
+        return self._first_write_result
 
     async def async_execute_device_command(
         self, command: DeviceCommand, *, device_id: str | None = None
@@ -2402,6 +2508,7 @@ class NativeZendureRuntime:
                 loop = asyncio.get_running_loop()
                 await self._async_poll_zensdk(now_monotonic=loop.time())
                 self._refresh_snapshots()
+                await self._async_refresh_cloud_telemetry()
                 await self._advance_local_handover()
                 self._notify()
                 await asyncio.sleep(1.0)
@@ -2421,6 +2528,18 @@ class NativeZendureRuntime:
                 await self._transport.async_stop()
             if self._local_transport is not None:
                 await self._local_transport.async_stop()
+
+    async def _async_refresh_cloud_telemetry(self) -> None:
+        """Refresh sparse account telemetry even while regulation is disabled."""
+        transport = self._transport
+        if transport is None or transport.state is not ConnectionState.CONNECTED:
+            return
+        now = datetime.now(timezone.utc)
+        for system_id, state in tuple(self._states.items()):
+            if self._device_configured_transport(system_id) not in (None, ZendureTransport.CLOUD_MQTT):
+                continue
+            if cloud_telemetry_refresh_needed(state, now=now):
+                await transport.async_request_state(system_id)
 
     def _capture_failure_is_fatal(self, reason: str) -> bool:
         """Keep a proven local transport alive when Cloud observation fails."""
@@ -2534,7 +2653,7 @@ class NativeZendureRuntime:
         for candidate_id in due:
             self._schedule_zensdk_poll(candidate_id, completed)
 
-    async def async_refresh_selected_zensdk_state(self) -> bool:
+    async def async_refresh_selected_zensdk_state(self, *, device_id: str | None = None) -> bool:
         """Poll the selected ZenSDK device once for an urgent phase update.
 
         A phase meter can trigger a limit reduction while its last device
@@ -2544,14 +2663,15 @@ class NativeZendureRuntime:
         conservative command history and let that poll finish normally.
         """
 
+        target = device_id or self._selected_device
         if (
             not self._control_enabled
             or self._bootstrap is None
-            or self._selected_device is None
+            or target is None
             or self._normalizer is None
         ):
             return False
-        device = self._inventory.devices.get(self._selected_device)
+        device = self._inventory.devices.get(target)
         if (
             device is None
             or self._selected_control_transport(device).transport
@@ -2567,11 +2687,11 @@ class NativeZendureRuntime:
                 self._bootstrap,
                 self._get_json,
                 timeout=ZENSDK_URGENT_POLL_TIMEOUT,
-                candidate_ids=frozenset({self._selected_device}),
+                candidate_ids=frozenset({target}),
                 address_overrides=self._zensdk_address_overrides,
             )
         if not any(
-            message.device_candidate_id == self._selected_device
+            message.device_candidate_id == target
             and message.transport == "zensdk"
             for message in result.messages
         ):
@@ -2580,7 +2700,7 @@ class NativeZendureRuntime:
         completed = asyncio.get_running_loop().time()
         self._record_zensdk_cycle(result)
         self._apply_messages(result.messages)
-        self._schedule_zensdk_poll(self._selected_device, completed)
+        self._schedule_zensdk_poll(target, completed)
         self._refresh_snapshots()
         self._notify()
         return True
@@ -2877,6 +2997,7 @@ class NativeZendureRuntime:
             ),
             "connection_phase": getattr(transport, "connection_phase", "unknown"),
             "connection": dict(getattr(transport, "connection_diagnostics", {})),
+            "state_refresh": getattr(transport, "state_refresh_diagnostics", None),
             "last_message_at": getattr(transport, "last_message_at", None),
             "devices": [
                 {
@@ -3353,6 +3474,14 @@ def _numeric_value(measured: Any) -> float | None:
         return max(0.0, float(measured.value))
     except (TypeError, ValueError):
         return None
+
+
+def _is_hyper_identity(device: MainDevice | None) -> bool:
+    """Fresh discovered systems need not have the optional profile_key set."""
+    return device is not None and any(
+        matrix is not None and matrix.profile_key == "Hyper 2000"
+        for matrix in (resolve_zendure_device(identity) for identity in device.native_identities)
+    )
 
 
 def _fresh_native_state(

@@ -3619,7 +3619,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       : "";
   }
 
-  _autarkyView(entities) {
+  _autarkyView(entities, source = null) {
     const definitions = [
       ["autarky_now_pct", "autarky_now"],
       ["autarky_today_pct", "autarky_today"],
@@ -3628,10 +3628,12 @@ class BatterySmartFlowDashboard extends HTMLElement {
       ["autarky_quarter_pct", "autarky_quarter"],
       ["autarky_year_pct", "autarky_year"],
     ];
-    const configured = (this._panel && this._panel.config && this._panel.config.sensor_entities) || {};
+    const configured = source
+      ? Object.fromEntries(definitions.map(([key]) => [key, source.autarky?.[key] ? [source.autarky[key]] : []]))
+      : (this._panel && this._panel.config && this._panel.config.sensor_entities) || {};
     if (!definitions.some(([key]) => Array.isArray(configured[key]) && configured[key].length)) return "";
     const gauges = definitions.map(([key, labelKey]) => {
-      const entity = this._find(entities, [key]);
+      const entity = source ? this._hass.states[source.autarky?.[key]] : this._find(entities, [key]);
       const value = this._economicsNumber(entity);
       const percentage = value === null ? null : Math.max(0, Math.min(100, value));
       const dash = percentage === null ? "0 239" : `${(239 * percentage / 100).toFixed(1)} 239`;
@@ -3642,7 +3644,8 @@ class BatterySmartFlowDashboard extends HTMLElement {
         : "";
       return `<article class="autarky-gauge-card${entity ? " history-card" : ""}${percentage === null ? " gauge-unavailable" : ""}" data-render-key="autarky:${key}"${history}><div class="autarky-gauge"><svg viewBox="0 0 176 108" role="img" aria-label="${this._escape(`${label}: ${display}`)}"><path class="autarky-gauge-track" d="M 16 94 A 72 72 0 0 1 160 94" pathLength="239"/><path class="autarky-gauge-fill" d="M 16 94 A 72 72 0 0 1 160 94" pathLength="239" style="stroke-dasharray:${dash}"/></svg><strong>${this._escape(display)}</strong></div><span>${this._escape(label)}</span></article>`;
     }).join("");
-    return `<section class="autarky-panel"><div class="autarky-panel-head"><h3>${this._escape(this._t("autarky_title"))}</h3></div><div class="autarky-gauges">${gauges}</div></section>`;
+    const title = source ? `${source.name} · ${this._t("autarky_title")}` : this._t("autarky_title");
+    return `<section class="autarky-panel"><div class="autarky-panel-head"><h3>${this._escape(title)}</h3></div><div class="autarky-gauges">${gauges}</div></section>`;
   }
 
   async _acknowledgeCellNotice(entryId, noticeId) {
@@ -3753,7 +3756,10 @@ class BatterySmartFlowDashboard extends HTMLElement {
         }).join("");
       }
     }
-    const autarky = this._autarkyView(entities);
+    const loopSources = (this._panel?.config?.power_sources || []).filter(source => source.autarky);
+    const autarky = loopSources.length
+      ? `<div class="loop-autarky-panels">${loopSources.map(source => this._autarkyView(entities, source)).join("")}</div>`
+      : this._autarkyView(entities);
     return autarky
       ? `<div class="overview-split"><div class="overview-flow">${flow}</div>${autarky}</div>`
       : flow;

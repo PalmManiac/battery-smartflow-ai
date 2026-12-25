@@ -198,7 +198,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     if not hass.services.has_service(DOMAIN, SERVICE_VERIFY_NATIVE_WRITE):
         async def async_verify_native_write(call: ServiceCall) -> None:
             coordinator = _coordinator_for_call(hass, call)
-            await coordinator.native_zendure.async_run_first_write_test()
+            device_id = call.data.get("device_id")
+            if device_id is None:
+                await coordinator.native_zendure.async_run_first_write_test()
+            else:
+                await coordinator.native_zendure.async_run_first_write_test(device_id=device_id)
 
         hass.services.async_register(
             DOMAIN,
@@ -208,6 +212,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 {
                     vol.Optional("entry_id"): str,
                     vol.Required("confirm"): vol.In({True}),
+                    vol.Optional("device_id"): str,
                 }
             ),
         )

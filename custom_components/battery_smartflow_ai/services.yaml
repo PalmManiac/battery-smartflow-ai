@@ -31,7 +31,7 @@ stop_debug_recording:
 
 verify_native_write:
   name: Verify first native Zendure write
-  description: Developer-only SF2400AC ZenSDK test. Changes outputLimit by 1 W, verifies a fresh readback, and restores the original value. Disable competing writers first.
+  description: Explicit reversible SF2400AC ZenSDK or Hyper 2000 Cloud test. Changes outputLimit by 1 W, verifies a fresh readback, and restores the original value. Hyper Cloud requires automatic control OFF. Disable competing writers first.
   fields:
     entry_id:
       required: false
@@ -44,6 +44,11 @@ verify_native_write:
       description: Confirms that Zendure HEMS, Z-HA control, and external writers are disabled for this test.
       selector:
         boolean:
+    device_id:
+      required: false
+      description: Optional configured native system ID for the Hyper 2000 Cloud test; defaults to the selected system. No device discovery or reassignment is performed.
+      selector:
+        text:
 
 start_regulation_training:
   name: Start passive regulation training

@@ -64,6 +64,8 @@ from .core.full_charge_maintenance import (
     MaintenanceWindow,
 )
 from .core.models import ValueValidity
+from .control_loops import configured_control_loops, house_load_row, loop_house_load_unique_id
+from .control_loops import AUTARKY_KEYS, loop_autarky_unique_id
 from .core.models.states import MeasuredValue
 from .device_profiles import DEVICE_PROFILES
 from .diagnostic_values import (
@@ -2150,6 +2152,12 @@ async def async_setup_entry(
         )
         for description in SENSORS
     ]
+    loops = configured_control_loops(entry)
+    if len(loops) > 1:
+        entities.extend(ControlLoopHouseLoadSensor(entry, coordinator, loop) for loop in loops)
+        entities.extend(ControlLoopAutarkySensor(entry, coordinator, loop, description)
+                        for loop in loops for description in SENSORS
+                        if description.key in AUTARKY_KEYS)
     # Each configured group gets its own virtual device. Existing integration
     # and physical-device entities retain their original registry identities.
     from .battery_groups import reconcile_group_config
@@ -2834,6 +2842,70 @@ def _device_id_for_identifiers(
     return device.id if device is not None else None
 
 
+class ControlLoopHouseLoadSensor(CoordinatorEntity, SensorEntity):
+    """One group's calculated house load without changing existing sensors."""
+
+    _attr_has_entity_name = True
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:home-lightning-bolt"
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, entry, coordinator, loop):
+        super().__init__(coordinator)
+        self._group_id = loop.group_id
+        self._attr_unique_id = loop_house_load_unique_id(entry.entry_id, loop.group_id)
+        label = {"de": "Hauslast", "fr": "Consommation du logement", "nl": "Huisverbruik"}.get(
+            coordinator.hass.config.language, "House load")
+        self._attr_name = f"{label} {loop.name}"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+
+    @property
+    def native_value(self):
+        return house_load_row(self.coordinator.data, self._group_id).get("house_load_w")
+
+    @property
+    def available(self):
+        return self.coordinator.last_update_success and self.native_value is not None
+
+    @property
+    def extra_state_attributes(self):
+        row = house_load_row(self.coordinator.data, self._group_id)
+        return {"group_id": self._group_id, "group_name": row.get("name"),
+                "grid_entities": row.get("grid_entities", []),
+                "calculated": True}
+
+
+class ControlLoopAutarkySensor(ControlLoopHouseLoadSensor):
+    """One loop's existing autarky calculation, with independent history."""
+
+    _attr_native_unit_of_measurement = "%"
+    _attr_device_class = None
+    _attr_icon = "mdi:home-percent"
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, entry, coordinator, loop, description):
+        super().__init__(entry, coordinator, loop)
+        self.entity_description = description
+        self._key = description.key
+        self._attr_unique_id = loop_autarky_unique_id(entry.entry_id, loop.group_id, self._key)
+        # Reuse existing translations on beta4's existing group device.
+        # None means "the device's main entity" in HA and suppresses the
+        # translated period label. Remove the inherited house-load override
+        # so HA resolves the description's existing autarky translation.
+        del self._attr_name
+        self._attr_translation_key = description.translation_key
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.entry_id}_group_{loop.group_id}")},
+        )
+
+    @property
+    def native_value(self):
+        row = house_load_row(self.coordinator.data, self._group_id)
+        return (row.get("autarky") or {}).get(self._key)
+
+
 class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
 
@@ -2897,7 +2969,8 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
                     "entry_id": self.coordinator.entry.entry_id}
         if self.entity_description.runtime_key == "shadow_allocation_status":
             details = (self.coordinator.data or {}).get("details") or {}
-            return details.get("shadow_allocation")
+            return {**(details.get("shadow_allocation") or {}),
+                    "control_loops": details.get("control_loops", [])}
         if self.entity_description.runtime_key == "phase_export_limit_status":
             details = (self.coordinator.data or {}).get("details") or {}
             return details.get("phase_export_limit")

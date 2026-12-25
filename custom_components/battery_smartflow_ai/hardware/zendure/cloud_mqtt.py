@@ -36,6 +36,8 @@ from .cloud_mqtt_commands import (
     ZendureCloudCommandAdapter,
 )
 from .privacy import ZendureDiagnosticSanitizer, public_device_id
+from .device_matrix import resolve_zendure_device
+from ...native_cloud_refresh import CLOUD_TELEMETRY_REFRESH_AGE_SECONDS
 
 CLOUD_STATE_METADATA_KEYS = frozenset(
     {
@@ -169,6 +171,7 @@ class ZendureCloudMqttTransport:
         *,
         session_factory: SessionFactory | None = None,
         clock: Callable[[], datetime] | None = None,
+        monotonic: Callable[[], float] | None = None,
         reconnect_delays: tuple[float, ...] = (1.0, 2.0, 5.0, 15.0, 30.0),
         max_messages: int = _MAX_RETAINED_MESSAGES,
         use_assigned_client_id: bool = True,
@@ -180,6 +183,7 @@ class ZendureCloudMqttTransport:
             else PahoReadOnlyMqttSession
         )
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._monotonic = monotonic or time.monotonic
         self._reconnect_delays = reconnect_delays
         self._messages: deque[CloudMqttMessage] = deque(maxlen=max_messages)
         self._diagnostic_messages: deque[dict[str, Any]] = deque(
@@ -200,6 +204,9 @@ class ZendureCloudMqttTransport:
         self._connect_task: asyncio.Task[None] | None = None
         self._session_number = 0
         self._request_message_id = 0
+        self._state_read_times: dict[str, float] = {}
+        self._state_read_counts: dict[str, int] = {}
+        self._state_read_failures = 0
         self._last_message_at: datetime | None = None
         self._last_connection_phase = "not_started"
         self._last_connection_diagnostics: dict[
@@ -247,6 +254,45 @@ class ZendureCloudMqttTransport:
         return dict(self._devices)
 
     @property
+    def state_refresh_diagnostics(self) -> dict[str, Any]:
+        return {
+            "minimum_interval_seconds": CLOUD_TELEMETRY_REFRESH_AGE_SECONDS,
+            "requests": sum(self._state_read_counts.values()),
+            "failures": self._state_read_failures,
+            "per_device": {public_device_id(key): {"requests": count}
+                           for key, count in self._state_read_counts.items()},
+        }
+
+    async def async_request_state(self, candidate_id: str) -> bool:
+        """Bounded getAll read on the existing session; never a control write."""
+        session = self._session
+        if self._stopping or self._state is not ConnectionState.CONNECTED or session is None:
+            return False
+        route = next((route for route in self._routes
+                      if route[1] == candidate_id and route[2]), None)
+        if route is None:
+            return False
+        now = self._monotonic()
+        last = self._state_read_times.get(candidate_id)
+        if last is not None and now - last < CLOUD_TELEMETRY_REFRESH_AGE_SECONDS:
+            return False
+        # Reserve before awaiting: callers from different groups coalesce.
+        self._state_read_times[candidate_id] = now
+        self._request_message_id += 1
+        message_id = self._request_message_id
+        try:
+            await asyncio.wait_for(asyncio.to_thread(
+                session.request_all, route[2], route[0], message_id,
+                int(self._clock().timestamp()),
+            ), timeout=5.0)
+        except Exception as error:
+            self._state_read_failures += 1
+            _LOGGER.debug("Cloud telemetry read failed (%s); keeping existing validity", type(error).__name__)
+            return False
+        self._state_read_counts[candidate_id] = self._state_read_counts.get(candidate_id, 0) + 1
+        return True
+
+    @property
     def diagnostic_messages(self) -> tuple[dict[str, Any], ...]:
         """Return a bounded metadata-only trace of recently received packets."""
 
@@ -280,7 +326,7 @@ class ZendureCloudMqttTransport:
         return self._verification.diagnostics()
 
     async def async_execute_authorized(
-        self, authorized: AuthorizedNativeCommand
+        self, authorized: AuthorizedNativeCommand, *, property_test: bool = False
     ) -> CloudCommandResult:
         """Execute a gate-issued command; this is not an arbitrary publish API."""
 
@@ -296,9 +342,23 @@ class ZendureCloudMqttTransport:
                     self._verification,
                     clock=self._clock,
                 )
-            result = await asyncio.to_thread(self._command_adapter.execute, authorized)
+            result = await asyncio.to_thread(
+                self._command_adapter.execute, authorized, property_test=property_test
+            )
+            device = next((d for d in self._bootstrap.devices
+                           if d.candidate.candidate_id == authorized.device_id), None)
+            matrix = resolve_zendure_device(device.candidate.identity) if device else None
+            legacy_refresh = matrix is not None and matrix.profile_key == "Hyper 2000"
             for command_id in result.verification_ids:
-                self._schedule_command_timeout(command_id)
+                self._schedule_command_timeout(
+                    command_id, timeout=75.0 if legacy_refresh else _COMMAND_READBACK_TIMEOUT_SECONDS
+                )
+            if legacy_refresh and result.status is CloudCommandStatus.SENT:
+                # Unchanged zero limits may produce no delta report. Ask for
+                # real state, respecting the existing one-read/minute cap. The
+                # bounded legacy window covers that cap; no cached/echo value
+                # or looser matching tolerance may substitute for a reply.
+                await self.async_request_state(authorized.device_id)
             return result
 
     @property
@@ -418,14 +478,16 @@ class ZendureCloudMqttTransport:
         self._connected.clear()
         self._state = ConnectionState.STOPPED
 
-    def _schedule_command_timeout(self, command_id: str) -> None:
-        task = asyncio.create_task(self._expire_command_readback(command_id))
+    def _schedule_command_timeout(self, command_id: str, *,
+                                  timeout: float = _COMMAND_READBACK_TIMEOUT_SECONDS) -> None:
+        task = asyncio.create_task(self._expire_command_readback(command_id, timeout=timeout))
         self._command_timeout_tasks.add(task)
         task.add_done_callback(self._command_timeout_tasks.discard)
 
-    async def _expire_command_readback(self, command_id: str) -> None:
+    async def _expire_command_readback(self, command_id: str, *,
+                                     timeout: float = _COMMAND_READBACK_TIMEOUT_SECONDS) -> None:
         try:
-            await asyncio.sleep(_COMMAND_READBACK_TIMEOUT_SECONDS)
+            await asyncio.sleep(timeout)
             command = self._verification.get(command_id)
             active = self._verification.active_for(
                 command.device_id, command.target_key
@@ -506,7 +568,7 @@ class ZendureCloudMqttTransport:
                 await asyncio.to_thread(session.subscribe, fallback_topics)
                 requested_topics = fallback_topics
             self._subscribed_topics = requested_topics
-            for device_id, _candidate_id, product_id in self._routes:
+            for device_id, candidate_id, product_id in self._routes:
                 if product_id is None:
                     continue
                 self._request_message_id += 1
@@ -516,6 +578,8 @@ class ZendureCloudMqttTransport:
                     self._request_message_id,
                     int(self._clock().timestamp()),
                 )
+                self._state_read_times[candidate_id] = self._monotonic()
+                self._state_read_counts[candidate_id] = self._state_read_counts.get(candidate_id, 0) + 1
         except CloudMqttError as error:
             _LOGGER.warning(
                 "Zendure Cloud MQTT state request failed: %s", error.reason
@@ -1065,7 +1129,7 @@ class PahoReadOnlyMqttSession:
         topic, payload = _get_all_request(
             product_id, device_id, message_id, timestamp
         )
-        result = self._client.publish(topic, payload)
+        result = self._client.publish(topic, payload, qos=1, retain=False)
         result_code = getattr(result, "rc", None)
         if result_code is None:
             try:

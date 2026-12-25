@@ -126,6 +126,7 @@ def plan_cloud_command(
     *,
     first_message_id: int,
     timestamp: int,
+    property_test: bool = False,
 ) -> CloudCommandPlan:
     """Map only known model/protocol combinations to typed Cloud commands."""
 
@@ -146,6 +147,20 @@ def plan_cloud_command(
         raise ValueError("transport_not_approved")
     command = authorized.command
     requested: list[tuple[str, int]] = []
+    if property_test:
+        # The explicit reversible test changes only the stored output limit;
+        # it must not start/replace a legacy deviceAutomation program.
+        if (matrix.profile_key != "Hyper 2000" or command.ac_mode != "output"
+                or command.should_write_mode or command.should_write_input
+                or not command.should_write_output or command.should_write_min_soc
+                or command.should_write_max_soc):
+            raise ValueError("unsupported_property_test")
+        requested.append(("outputLimit", _whole_watts(command.output_limit_w)))
+        return CloudCommandPlan(
+            identity.product_id, identity.device_id,
+            _property_writes(requested, matrix, first_message_id, timestamp),
+            None, matrix.cloud_command_protocol,
+        )
     directional_write = any((
         command.should_write_mode,
         command.should_write_input,
@@ -250,6 +265,21 @@ def plan_cloud_command(
                 matrix.cloud_command_protocol,
             )
         if matrix.cloud_command_protocol is CloudCommandProtocol.DEVICE_AUTOMATION_OBJECT:
+            if (matrix.profile_key == "Hyper 2000" and input_limit == 0
+                    and output_limit == 0
+                    and (command.should_write_input or command.should_write_output)):
+                # Ending the automation leaves the stored Hyper limits intact.
+                # Match the verified Local MQTT stop contract: explicitly zero
+                # both limits, without claiming an invocation changed them.
+                if command.should_write_mode:
+                    requested.append(("acMode", _MODE_VALUES[command.ac_mode]))
+                requested.extend((("inputLimit", 0), ("outputLimit", 0)))
+                requested.extend(_soc_property_writes(command))
+                return CloudCommandPlan(
+                    identity.product_id, identity.device_id,
+                    _property_writes(requested, matrix, first_message_id, timestamp),
+                    None, matrix.cloud_command_protocol,
+                )
             if input_limit > 0 and matrix.profile_key != "Hyper 2000":
                 raise ValueError("legacy_charge_not_supported")
             if input_limit > 0:
@@ -388,7 +418,8 @@ class ZendureCloudCommandAdapter:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._message_id = 0
 
-    def execute(self, authorized: AuthorizedNativeCommand) -> CloudCommandResult:
+    def execute(self, authorized: AuthorizedNativeCommand, *,
+                property_test: bool = False) -> CloudCommandResult:
         """Publish once per property; never retry or switch device/transport."""
 
         now = self._clock()
@@ -396,6 +427,7 @@ class ZendureCloudCommandAdapter:
             plan = plan_cloud_command(
                 authorized, self._bootstrap, first_message_id=self._message_id + 1,
                 timestamp=int(now.timestamp()),
+                property_test=property_test,
             )
         except ValueError as error:
             return CloudCommandResult(CloudCommandStatus.REJECTED, str(error))

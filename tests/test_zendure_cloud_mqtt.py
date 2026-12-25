@@ -445,6 +445,7 @@ class CloudMqttTransportTests(unittest.IsolatedAsyncioTestCase):
             public,
             {
                 "async_execute_authorized",
+                "async_request_state",
                 "async_start",
                 "async_stop",
             },

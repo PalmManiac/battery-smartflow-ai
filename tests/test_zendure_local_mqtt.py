@@ -406,10 +406,11 @@ class LocalMqttTests(unittest.IsolatedAsyncioTestCase):
             clock=lambda: NOW,
         )
         await transport.async_start()
+        schedule = transport._schedule_command_timeout
         try:
-            with patch(
-                "custom_components.battery_smartflow_ai.hardware.zendure.cloud_mqtt._COMMAND_READBACK_TIMEOUT_SECONDS",
-                0.0,
+            with patch.object(
+                transport, "_schedule_command_timeout",
+                side_effect=lambda command_id: schedule(command_id, timeout=0.0),
             ):
                 result = await transport.async_execute_authorized(
                     authorized(data, DeviceCommand(
