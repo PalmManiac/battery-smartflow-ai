@@ -22,6 +22,7 @@ from homeassistant.util import dt as dt_util
 
 from .ai_status import map_ai_status
 from .surplus_loads import SurplusLoadPlanner, SurplusObservation, configured_surplus_loads, measured_rated_power
+from .external_cooling import ExternalCoolingController, validate_external_cooling_settings
 from .cold_wakeup import cold_wakeup_50w_should_stop, cold_wakeup_evidence
 from .adaptive_cell_protection import (
     VOLTAGE_TAPER_BAND_V,
@@ -81,6 +82,8 @@ from .const import (
     CONF_SURPLUS_LOADS,
     CONF_SURPLUS_LOADS_ENABLED,
     CONF_ENERGY_SCOPES,
+    CONF_EXTERNAL_COOLING,
+    CONF_EXTERNAL_COOLING_FAN_ENTITY,
     CONF_NATIVE_ZENDURE_SELECTED_DEVICE,
     CONF_DEVICE_PROFILE,
     CONF_PROFILE_OVERRIDES,
@@ -2245,6 +2248,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
         self._surplus_measurement_task: asyncio.Task | None = None
         self._surplus_measurement: dict[str, Any] = {"status": "idle"}
+        self._external_cooling_controller = ExternalCoolingController(hass)
+        self._external_cooling_loaded_options = dict(entry.options)
 
         self._grid_sensor_gap_grace = GridSensorGapGrace(
             grace_seconds=max(5.0, float(UPDATE_INTERVAL) * 1.5)
@@ -8304,6 +8309,90 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data["details"] = details
             self.async_set_updated_data(data)
 
+    @property
+    def external_cooling_status(self) -> dict[str, Any]:
+        """Return the latest external fan status for the status sensor."""
+
+        return self._external_cooling_controller.status
+
+    async def _async_update_external_cooling(self) -> None:
+        """Run independent temperature based fan control for each cycle."""
+
+        runtime = getattr(self, "native_zendure", None)
+        states = (
+            runtime.fresh_device_state_map()
+            if runtime is not None
+            and callable(getattr(runtime, "fresh_device_state_map", None))
+            else {}
+        )
+        await self._external_cooling_controller.async_update(
+            self.entry.options.get(CONF_EXTERNAL_COOLING),
+            states,
+        )
+
+    async def update_external_cooling_options(
+        self, options: Mapping[str, Any]
+    ) -> None:
+        """Apply cooling-only edits without restarting Zendure transport."""
+
+        async with self._control_cycle_lock:
+            self._external_cooling_loaded_options = dict(options)
+            await self._async_update_external_cooling()
+            if self.data:
+                self.async_set_updated_data(dict(self.data))
+        from .dashboard import async_update_dashboard_panel
+
+        await async_update_dashboard_panel(self.hass)
+
+    async def async_configure_external_cooling(
+        self,
+        *,
+        public_system_id: str,
+        mode: str,
+        upper_temp_c: float | None = None,
+        lower_temp_c: float | None = None,
+        manual_on: bool | None = None,
+    ) -> None:
+        """Persist portal cooling settings for one mapped Zendure system."""
+
+        runtime = getattr(self, "native_zendure", None)
+        resolve = getattr(runtime, "setup_id_for_public_id", None)
+        system_id = resolve(public_system_id) if callable(resolve) else None
+        if not system_id:
+            raise ValueError("external_cooling_system_missing")
+
+        options = dict(self.entry.options)
+        raw_config = options.get(CONF_EXTERNAL_COOLING, {})
+        config = dict(raw_config) if isinstance(raw_config, Mapping) else {}
+        current = config.get(system_id, {})
+        current = dict(current) if isinstance(current, Mapping) else {}
+        if not current.get(CONF_EXTERNAL_COOLING_FAN_ENTITY):
+            raise ValueError("external_cooling_fan_not_configured")
+
+        settings = validate_external_cooling_settings(
+            mode=mode,
+            upper_temp_c=(
+                upper_temp_c
+                if upper_temp_c is not None
+                else current.get("upper_temp_c")
+            ),
+            lower_temp_c=(
+                lower_temp_c
+                if lower_temp_c is not None
+                else current.get("lower_temp_c")
+            ),
+            manual_on=(
+                bool(manual_on)
+                if manual_on is not None
+                else current.get("manual_on") is True
+            ),
+        )
+        current.update(settings)
+        config[system_id] = current
+        options[CONF_EXTERNAL_COOLING] = config
+        self.hass.config_entries.async_update_entry(self.entry, options=options)
+        await self.update_external_cooling_options(options)
+
     async def async_shutdown(self) -> None:
         """Stop owned consumer switches when the integration unloads."""
 
@@ -8803,6 +8892,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             now = self._clock.utc_now()
 
             native_runtime = getattr(self, "native_zendure", None)
+            await self._async_update_external_cooling()
             if (
                 getattr(self, "_phase_export_urgent_in_progress", False)
                 and native_runtime is not None

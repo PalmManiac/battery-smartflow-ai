@@ -8,6 +8,7 @@ from .const import (
     CONF_BATTERY_GROUPS,
     CONF_ELECTRICAL_TOPOLOGY,
     CONF_ENERGY_SCOPES,
+    CONF_EXTERNAL_COOLING,
     CONF_NATIVE_ZENDURE_ALWAYS_SMART_MODE_1,
     CONF_NATIVE_ZENDURE_APP_TOKEN,
     CONF_NATIVE_ZENDURE_CONTROL_ENABLED,
@@ -57,6 +58,7 @@ SERVICE_APPLY_REGULATION_TRAINING_CANDIDATE = "apply_regulation_training_candida
 SERVICE_RESET_REGULATION_TRAINING_CANDIDATE = "reset_regulation_training_candidate"
 SERVICE_START_SURPLUS_MEASUREMENT = "start_surplus_measurement"
 SERVICE_STOP_SURPLUS_MEASUREMENT = "stop_surplus_measurement"
+SERVICE_CONFIGURE_EXTERNAL_COOLING = "configure_external_cooling"
 
 
 class _DisabledNativeRuntime:
@@ -133,6 +135,32 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             SERVICE_STOP_SURPLUS_MEASUREMENT,
             async_stop_surplus_measurement,
             schema=vol.Schema({vol.Optional("entry_id"): str}),
+        )
+    if not hass.services.has_service(DOMAIN, SERVICE_CONFIGURE_EXTERNAL_COOLING):
+        async def async_configure_external_cooling(call: ServiceCall) -> None:
+            coordinator = _coordinator_for_call(hass, call)
+            await coordinator.async_configure_external_cooling(
+                public_system_id=str(call.data["system_id"]),
+                mode=str(call.data["mode"]),
+                upper_temp_c=call.data.get("upper_temp_c"),
+                lower_temp_c=call.data.get("lower_temp_c"),
+                manual_on=call.data.get("manual_on"),
+            )
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_CONFIGURE_EXTERNAL_COOLING,
+            async_configure_external_cooling,
+            schema=vol.Schema(
+                {
+                    vol.Required("entry_id"): str,
+                    vol.Required("system_id"): str,
+                    vol.Required("mode"): vol.In({"automatic", "manual"}),
+                    vol.Optional("upper_temp_c"): vol.Coerce(float),
+                    vol.Optional("lower_temp_c"): vol.Coerce(float),
+                    vol.Optional("manual_on"): bool,
+                }
+            ),
         )
     if not hass.services.has_service(DOMAIN, SERVICE_START_DEBUG_RECORDING):
         async def async_start_debug_recording(call: ServiceCall) -> None:
@@ -605,6 +633,20 @@ async def _async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
     if coordinator is not None:
+        previous_cooling = getattr(
+            coordinator, "_external_cooling_loaded_options", None
+        )
+        if previous_cooling is not None:
+            previous_without_cooling = dict(previous_cooling)
+            current_without_cooling = dict(entry.options)
+            previous_without_cooling.pop(CONF_EXTERNAL_COOLING, None)
+            current_without_cooling.pop(CONF_EXTERNAL_COOLING, None)
+            if (
+                previous_without_cooling == current_without_cooling
+                and previous_cooling != dict(entry.options)
+            ):
+                await coordinator.update_external_cooling_options(entry.options)
+                return
         previous = getattr(coordinator, "_surplus_loaded_options", None)
         current = dict(entry.options)
         if previous is not None and only_surplus_loads_changed(previous, current):

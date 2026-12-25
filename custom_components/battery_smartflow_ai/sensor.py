@@ -912,6 +912,14 @@ _SENSOR_DESCRIPTIONS: tuple[ZendureSensorEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     ZendureSensorEntityDescription(
+        key="external_cooling_status",
+        translation_key="external_cooling_status",
+        runtime_key="external_cooling_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=["not_configured", "idle", "cooling", "warning"],
+        icon="mdi:fan",
+    ),
+    ZendureSensorEntityDescription(
         key="charge_strategy",
         translation_key="charge_strategy",
         runtime_key="charge_strategy",
@@ -2896,6 +2904,8 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
         if self.entity_description.runtime_key == "surplus_load_preview_status":
             details = (self.coordinator.data or {}).get("details") or {}
             return details.get("surplus_load_preview")
+        if self.entity_description.runtime_key == "external_cooling_status":
+            return self.coordinator.external_cooling_status
         if self.entity_description.runtime_key != "native_zendure_watchdog":
             return getattr(self, "_attr_extra_state_attributes", None)
         return self.coordinator.native_zendure.sensor_data().get(
@@ -2906,6 +2916,10 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
     def native_value(self):
         key = self.entity_description.runtime_key
         details = (self.coordinator.data or {}).get("details") or {}
+        if key == "external_cooling_status":
+            return self.coordinator.external_cooling_status.get(
+                "state", "not_configured"
+            )
         if key in {
             "forecast_remaining_today_kwh", "forecast_tomorrow_kwh",
             "forecast_next_3h_kwh", "forecast_next_6h_kwh",

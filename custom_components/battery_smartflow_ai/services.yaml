@@ -137,3 +137,48 @@ acknowledge_cell_notice:
       required: true
       selector:
         text:
+
+configure_external_cooling:
+  name: Configure external cooling
+  description: >-
+    Set the automatic or manual mode and temperature limits for an external fan
+    assigned to a Zendure system. The fan entity itself is selected in the
+    integration options.
+  fields:
+    entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: battery_smartflow_ai
+    system_id:
+      required: true
+      description: Privacy-safe identifier of the configured Zendure system.
+      selector:
+        text:
+    mode:
+      required: true
+      selector:
+        select:
+          options:
+            - automatic
+            - manual
+    upper_temp_c:
+      required: false
+      selector:
+        number:
+          min: -40
+          max: 120
+          step: 0.5
+          unit_of_measurement: °C
+    lower_temp_c:
+      required: false
+      selector:
+        number:
+          min: -40
+          max: 120
+          step: 0.5
+          unit_of_measurement: °C
+    manual_on:
+      required: false
+      selector:
+        boolean:

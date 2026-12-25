@@ -329,6 +329,9 @@
       "group_not_found": "Die ausgewählte Batteriegruppe ist nicht mehr vorhanden.",
       "topology_record_in_use": "Der Eintrag wird noch von einem Geräteausgang oder Stromkreis verwendet.",
       "topology_record_missing": "Der ausgewählte Topologie-Eintrag ist nicht mehr vorhanden.",
+      "external_cooling_no_devices": "Es ist kein eingerichtetes Zendure-System für die Lüfterzuordnung verfügbar.",
+      "external_cooling_system_missing": "Das ausgewählte Zendure-System ist nicht mehr eingerichtet.",
+      "external_cooling_fan_required": "Wähle einen Home-Assistant-Lüfter oder -Schalter aus.",
       "surplus_load_missing": "Der ausgewählte Verbraucher ist nicht mehr vorhanden.",
       "surplus_device_missing": "Kein geeignetes Gerät gefunden"
     },
@@ -353,7 +356,8 @@
       "duplicate_pv_forecast": "Diese Prognosequelle ist bereits einer anderen PV-Anlage zugeordnet. Wähle eine eigene Prognosequelle.",
       "invalid_pv_source": "Gib einen gültigen Namen für die PV-Anlage ein.",
       "invalid_electrical_topology": "Die Topologie ist widersprüchlich. Prüfe Phase, Stromkreis und Lastbereich.",
-      "invalid_ace1500_mode": "Wähle eine gültige ACE-1500-Betriebsart aus."
+      "invalid_ace1500_mode": "Wähle eine gültige ACE-1500-Betriebsart aus.",
+      "invalid_external_cooling_limits": "Die obere Temperaturgrenze muss über der unteren liegen. Gib gültige Temperaturen ein."
     },
     "step": {
       "init": {
@@ -365,6 +369,7 @@
           "expert": "Expertenmodus",
           "dashboard": "HEMS-Dashboard",
           "smart_mode": "Zendure-SmartMode",
+          "external_cooling": "Externe Lüfterzuordnung",
           "surplus_loads": "Überschussverbraucher",
           "native_zendure": "Natives Zendure",
           "training": "Regelungstraining",
@@ -375,6 +380,16 @@
         "title": "HEMS-Dashboard",
         "description": "Aktiviere ein eigenes Battery-SmartFlow-AI-Seitenpanel mit Anlagenübersicht und Live-Status. Bei Neuinstallationen ist es standardmäßig eingeschaltet.",
         "data": {"hems_dashboard_enabled": "HEMS-Dashboard in der Seitenleiste anzeigen"}
+      },
+      "external_cooling": {
+        "title": "Zendure-System auswählen",
+        "description": "Wähle das System aus, dessen externen Lüfter-Schalter du zuordnen möchtest.",
+        "data": {"system_id": "Zendure-System"}
+      },
+      "external_cooling_fan": {
+        "title": "Externen Lüfter zuordnen",
+        "description": "Wähle für {system_name} eine Home-Assistant-Lüfter- oder Schalter-Entität. Die Temperatur wird direkt vom Zendure-System gelesen. Aktiviere ‚Zuordnung entfernen‘, um den Schalter wieder zu lösen.",
+        "data": {"fan_entity_id": "Lüfter oder Schalter", "clear_mapping": "Zuordnung entfernen"}
       },
       "smart_mode": {
         "title": "Zendure-SmartMode",
@@ -667,6 +682,7 @@
     },
     "sensor": {
       "surplus_load_preview_status": {"name": "Überschussverbraucher-Steuerung", "state": {"not_configured": "Keine Verbraucher eingerichtet", "configuration_invalid": "Konfiguration ungültig", "ready": "Einschalten empfohlen", "telemetry_unavailable": "Messwerte fehlen", "grid_import": "Netzbezug aktiv", "battery_discharge": "Batterie entlädt", "batteries_not_full": "Batterie noch nicht voll", "switch_unavailable": "Schalter nicht erreichbar", "all_on": "Alle Verbraucher bereits an", "waiting_for_surplus": "Warte auf stabilen Überschuss", "consumer_activated": "Verbraucher eingeschaltet", "consumer_deactivated": "Verbraucher ausgeschaltet", "switch_error": "Schaltvorgang nicht bestätigt", "control_disabled": "Automatische Schaltung deaktiviert"}},
+      "external_cooling_status": {"name": "Externe Lüfterkühlung", "state": {"not_configured": "Nicht eingerichtet", "idle": "Bereit", "cooling": "Kühlung aktiv", "warning": "Prüfen erforderlich"}},
       "grid_power": {"name": "Netzleistung"},
       "ksem_phase_a_power": {"name": "Netzleistung L1"},
       "ksem_phase_b_power": {"name": "Netzleistung L2"},
