@@ -266,8 +266,8 @@ def plan_cloud_command(
             )
         if matrix.cloud_command_protocol is CloudCommandProtocol.DEVICE_AUTOMATION_OBJECT:
             if (matrix.profile_key == "Hyper 2000" and input_limit == 0
-                    and output_limit == 0 and command.should_write_input
-                    and command.should_write_output):
+                    and output_limit == 0
+                    and (command.should_write_input or command.should_write_output)):
                 # Ending the automation leaves the stored Hyper limits intact.
                 # Match the verified Local MQTT stop contract: explicitly zero
                 # both limits, without claiming an invocation changed them.

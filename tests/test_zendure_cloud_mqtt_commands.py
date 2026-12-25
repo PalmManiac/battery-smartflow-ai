@@ -320,6 +320,19 @@ class CloudCommandMappingTests(unittest.TestCase):
                                    observed_at=now+timedelta(seconds=1), retained=True)
         self.assertEqual(manager.diagnostics()["commands"][1]["status"], "transport_ok")
 
+    def test_single_device_zero_limit_stops_use_explicit_paired_properties(self):
+        data = asyncio.run(bootstrap("Hyper 2000"))
+        for mode, write_input, write_output in (("input", True, False), ("output", False, True)):
+            with self.subTest(mode=mode):
+                plan = plan_cloud_command(envelope(DeviceCommand(
+                    mode, input_limit_w=0, output_limit_w=0,
+                    should_write_mode=False, should_write_input=write_input,
+                    should_write_output=write_output,
+                )), data, first_message_id=1, timestamp=100)
+                self.assertIsNone(plan.invocation)
+                self.assertEqual([(w.property_name, w.value) for w in plan.property_writes],
+                                 [("inputLimit", 0), ("outputLimit", 0)])
+
     def test_explicit_hyper_property_test_does_not_change_mode_or_automation(self):
         data = asyncio.run(bootstrap("Hyper 2000"))
         publisher = Publisher()
