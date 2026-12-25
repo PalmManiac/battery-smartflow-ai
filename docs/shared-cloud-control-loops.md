@@ -7,9 +7,9 @@ The upstream pull request remains a draft pending active-control and full HA
 runtime review. Installation-specific deployment scripts are excluded.
 
 The earlier live observation test used 6.1.0 plus the original patch. The beta4
-port and additional autarky displays have been tested locally, not deployed to
-that installation. Its existing settings, entity IDs and disabled regulation
-remain untouched.
+port and additional autarky displays have now also been deployed and checked
+on that private installation in observation mode. Settings and existing entity
+IDs were preserved; global and both group control flags remain disabled.
 
 ## Why separate loops are needed
 
@@ -113,10 +113,50 @@ Physical charging/discharging across both groups was **not** tested or enabled.
 - All portal Node test scripts passed, including separate autarky gauges with
   distinct values and unavailable handling without fallback. JavaScript syntax,
   Python compilation and whitespace checks passed.
-- Read-only confirmation of the live installation: existing local build loaded,
-  global native control disabled, both group controls disabled. No update,
-  restart, device command, configuration change or statistic mutation performed
-  while preparing this port.
+- The initial port preparation used read-only checks. The subsequent explicitly
+  authorized beta4 deployment is documented below; it did not activate control
+  or edit stored configuration or statistics.
+
+## Live beta4 observation test, 25 December 2026
+
+- Backed up HA configuration/SSL and the complete previous component source
+  before deployment. Verified the pinned archive checksum and 178 component
+  files before switching program directories. The database and apps were not
+  included in the configuration backup and were not modified by the installer.
+- Installed code `3447701c`, then applied naming fix `9b3a405c` after the live
+  test exposed a HA naming issue: explicitly setting an entity name to None
+  suppresses its translated period label. Removing the inherited override
+  restores the existing HA translations. A regression assertion covers this.
+- HA 2026.12.3 loaded integration 6.2.0-beta4 and dashboard 1.0.101 after Core
+  restarts. All four systems were online, with the expected three-versus-one
+  group mapping, independent meters and tariffs.
+- Stored options compared recursively equal before and after deployment.
+  All **555 existing related entity IDs** remain registered. Beta4 adds 50
+  entities: 12 per-loop autarky sensors and 38 upstream group/status entities.
+  All 605 IDs remained stable across the naming correction and restart.
+- Both house-load sensors and all 12 percentage sensors were observed available.
+  Current autarky and house load changed automatically in both loops across
+  successive coordinator cycles without manual queries or browser reloads.
+  Period values match the corresponding loop's own accumulator; names are now
+  correctly translated. Portal flows and both sets of gauges were inspected.
+- A later sparse-telemetry interval made the Haus2 battery-power reading invalid.
+  Its current autarky correctly became unavailable, matching that loop's null
+  calculation. Its stored period percentages stayed available and the other
+  loop remained independent. No stale reading or invented zero was substituted.
+  This upstream telemetry/freshness limitation is not claimed fixed by this PR.
+- Global native control and both group controls remain false. Native command
+  verification contained zero commands. Incomplete electrical topology continues
+  to block regulation; no circuit/phase/fuse assignments were invented.
+- The complete available HA system-log buffer contained no SmartFlow ERROR or
+  CRITICAL entries. One upstream warning reported rejection of the wildcard
+  MQTT subscription and automatic fallback to device-scoped topics; live
+  telemetry continued through the fallback.
+- No private readings, prices, network addresses, serial numbers or credentials
+  are included here. Public installation labels remain Haus1 and Haus2 only.
+
+This verifies observation mode and native HA entity lifecycle across restarts,
+not physical charging/discharging or complete calendar-period accuracy. Existing
+history is retained; no historical statistics were rewritten or backfilled.
 
 ## Review and follow-up before active deployment
 

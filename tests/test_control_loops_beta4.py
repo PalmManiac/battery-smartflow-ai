@@ -88,6 +88,7 @@ def test_autarky_percentages_never_mix_groups_or_make_unknown_zero():
     for bad in (None, True, "75", -1, 101, float("nan"), float("inf")):
         second["details"]["autarky_now_pct"] = bad
         assert loop_autarky(second)["autarky_now_pct"] is None
+        assert loop_autarky(second)["autarky_today_pct"] == 75
     second["details"]["grid_sensor_valid"] = False
     assert set(loop_autarky(second).values()) == {None}
     assert set(loop_autarky({}).values()) == {None}
