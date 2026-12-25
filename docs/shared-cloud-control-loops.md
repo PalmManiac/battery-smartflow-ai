@@ -13,10 +13,10 @@ version identifiers are deliberately excluded.
 An anonymized real installation has four Hyper 2000 systems in one Zendure
 account, behind two independent electricity meters:
 
-| Loop | Meter | Systems | Electricity price |
-| --- | --- | --- | --- |
-| House | 500 | Ground floor 1, ground floor 2, upper floor | House tariff |
-| Garden | 512 | Garden | Separate garden tariff |
+| Loop | Hyper 2000 systems | Electricity price |
+| --- | --- | --- |
+| Haus1 | Three systems | Own tariff |
+| Haus2 | One system | Separate tariff |
 
 Each meter supplies one signed instantaneous power reading in W, with positive
 import and negative export. Separate cumulative import/export readings in kWh
