@@ -151,7 +151,12 @@ class NativeSourceFusion:
         """Return the latest raw main/pack properties received per transport."""
 
         return {
-            transport.value: self._debug_properties[(transport, system_id)]
+            transport.value: {
+                **self._debug_properties[(transport, system_id)],
+                "pack_power_diagnostics": self._normalizers[
+                    transport
+                ].pack_power_diagnostics(system_id),
+            }
             for transport in _TRANSPORTS
             if (transport, system_id) in self._debug_properties
         }
@@ -635,6 +640,7 @@ class NativeSourceFusion:
             if "power" in pack:
                 destination["charge_power_w"] = message.retained
                 destination["discharge_power_w"] = message.retained
+                destination["reported_power_w"] = message.retained
             if "faultLevel" in pack:
                 destination["protection_active"] = message.retained
 

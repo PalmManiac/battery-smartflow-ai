@@ -56,6 +56,25 @@ class CommandExecutionStateTests(unittest.TestCase):
             timestamp=timestamp,
         ), timestamp)
 
+    def test_zero_export_setting_does_not_confirm_import_or_output_overshoot(self) -> None:
+        for grid_import, grid_export, output in ((180, 0, 0), (0, 28, 180)):
+            state = (0, 0, False)
+            for _ in range(8):
+                state = advance_pv_charge_hysteresis(
+                    start_counter=state[0], stop_counter=state[1], latched=state[2],
+                    grid_import_w=grid_import, grid_export_w=grid_export, pv_w=190,
+                    pv_charge_start_export_w=0, last_output_w=output,
+                )
+            self.assertFalse(state[2])
+        state = (0, 0, False)
+        for _ in range(2):
+            state = advance_pv_charge_hysteresis(
+                start_counter=state[0], stop_counter=state[1], latched=state[2],
+                grid_import_w=0, grid_export_w=100, pv_w=300,
+                pv_charge_start_export_w=0,
+            )
+        self.assertTrue(state[2])
+
     def test_idle_group_clears_stale_output_that_blocks_pv_charge(self) -> None:
         self.assertTrue(group_idle_output_confirmed({"east": 0.0, "west": 0.0}))
         updates = confirmed_group_target_state_updates({"east": 0.0, "west": 0.0})

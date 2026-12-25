@@ -25,6 +25,8 @@ class DeliveryState:
     healthy_since: datetime | None = None
     last_sample: datetime | None = None
     quarantined_at: float | None = None
+    delivery_cap_w: float | None = None
+    cap_review_at: float | None = None
 
 
 def _number(value: Any, now: datetime) -> float | None:
@@ -82,6 +84,9 @@ class GroupDeliveryMonitor:
             valid_direction = direction in {"charge", "discharge"}
             if item.direction and item.direction != direction:
                 item.mismatch_since = item.healthy_since = item.last_sample = None
+                if item.phase == "limited":
+                    item.phase = "normal"
+                    item.delivery_cap_w = item.cap_review_at = None
             item.direction = direction
             if item.phase == "quarantined":
                 if (valid_direction and item.quarantined_at is not None
@@ -93,6 +98,14 @@ class GroupDeliveryMonitor:
                     continue
             if item.phase == "probe":
                 caps[device_id] = PROBE_LIMIT_W
+            if item.phase == "limited" and item.delivery_cap_w is not None:
+                # Retry in small steps after a stable interval. A reduced
+                # delivery must not remove a working device from the group.
+                if item.cap_review_at is not None and monotonic_now >= item.cap_review_at:
+                    item.delivery_cap_w += max(100.0, item.delivery_cap_w * 0.1)
+                    item.cap_review_at = monotonic_now + QUARANTINE_SECONDS
+                    item.mismatch_since = item.healthy_since = item.last_sample = None
+                caps[device_id] = item.delivery_cap_w
             if (not valid_direction or state is None or target < MIN_TARGET_W
                     or old.get("direction") != direction):
                 item.mismatch_since = item.healthy_since = item.last_sample = None
@@ -147,8 +160,17 @@ class GroupDeliveryMonitor:
                 duration = (stamp - item.mismatch_since).total_seconds()
                 threshold = PROBE_FAILURE_SECONDS if item.phase == "probe" else FAILURE_SECONDS
                 if duration >= threshold:
-                    item.phase = "quarantined"
-                    item.quarantined_at = monotonic_now
+                    if item.phase != "probe" and flow >= max(100.0, target * 0.25):
+                        # Sustained partial delivery is useful. Leave headroom
+                        # for normal measurement variation and device ramping.
+                        item.phase = "limited"
+                        item.delivery_cap_w = min(target, flow + max(30.0, flow * 0.1))
+                        item.cap_review_at = monotonic_now + QUARANTINE_SECONDS
+                        caps[device_id] = item.delivery_cap_w
+                    else:
+                        item.phase = "quarantined"
+                        item.quarantined_at = monotonic_now
+                        item.delivery_cap_w = item.cap_review_at = None
+                        caps[device_id] = 0.0
                     item.mismatch_since = item.healthy_since = None
-                    caps[device_id] = 0.0
         return caps

@@ -39,7 +39,7 @@ def virtual_device_model(language: str | None) -> str:
 
 INTEGRATION_MANUFACTURER = "PalmManiac"
 INTEGRATION_MODEL = "Home Assistant Integration"
-INTEGRATION_VERSION = "6.1.0"
+INTEGRATION_VERSION = "6.2.0-beta4"
 
 # V5 native Zendure discovery is observation-only in the first development
 # build. The App Token is account discovery material and must never be copied
@@ -51,6 +51,8 @@ CONF_NATIVE_ZENDURE_DEVICE_SETUPS = "native_zendure_device_setups"
 CONF_BATTERY_GROUPS = "battery_groups"
 CONF_SURPLUS_LOADS = "surplus_loads"
 CONF_SURPLUS_LOADS_ENABLED = "surplus_loads_enabled"
+CONF_EXTERNAL_COOLING = "external_cooling"
+CONF_EXTERNAL_COOLING_FAN_ENTITY = "fan_entity_id"
 CONF_ENERGY_SCOPES = "energy_scopes"
 CONF_ELECTRICAL_TOPOLOGY = "electrical_topology"
 CONF_NATIVE_ZENDURE_ZENSDK_IP = "native_zendure_zensdk_ip"
@@ -107,6 +109,9 @@ CONF_GRID_POWER_ENTITY = "grid_power_entity"      # +import / -export
 CONF_GRID_IMPORT_ENTITY = "grid_import_entity"    # import W
 CONF_GRID_EXPORT_ENTITY = "grid_export_entity"    # export W
 CONF_SHELLY_PRO_3EM_HOST = "shelly_pro_3em_host"
+CONF_KSEM_HOST = "ksem_host"
+CONF_KSEM_TLS = "ksem_tls"
+CONF_KSEM_UNIT = "ksem_unit"
 CONF_SHELLY_PRO_3EM_PASSWORD = "shelly_pro_3em_password"
 CONF_SHELLY_3EM_HOST = "shelly_3em_host"
 CONF_SHELLY_3EM_PASSWORD = "shelly_3em_password"
@@ -124,6 +129,11 @@ CONF_REGULATION_TRAINING_CANDIDATE = "regulation_training_candidate"
 CONF_EXPERT_MODE_ENABLED = "expert_mode_enabled"
 CONF_CELL_VOLTAGE_PROTECTION_ENABLED = "cell_voltage_protection_enabled"
 CONF_ADAPTIVE_CELL_PROTECTION = "adaptive_cell_protection"
+CONF_CELL_NOTICE_INTERVAL_MIN = "cell_notice_interval_min"
+CONF_CELL_NOTICE_HA_NOTIFICATIONS = "cell_notice_ha_notifications"
+CONF_CELL_IDLE_MONITORING = "cell_idle_monitoring"
+CONF_CELL_IDLE_WARNING_V = "cell_idle_warning_v"
+CONF_CELL_IDLE_CRITICAL_V = "cell_idle_critical_v"
 
 CONF_LOWEST_CELL_VOLTAGE_PACK_1 = "lowest_cell_voltage_pack_1"
 CONF_LOWEST_CELL_VOLTAGE_PACK_2 = "lowest_cell_voltage_pack_2"
@@ -146,6 +156,13 @@ CONF_OFFGRID_MODE_ENTITY = "offgrid_mode_entity"
 
 CONF_FEED_IN_TARIFF = "feed_in_tariff"
 
+# Optional per-phase export limit (battery on a single phase)
+CONF_PHASE_EXPORT_LIMIT_ENTITY = "phase_export_limit_entity"
+CONF_PHASE_EXPORT_LIMIT_W = "phase_export_limit_w"
+CONF_PHASE_EXPORT_BUFFER_W = "phase_export_buffer_w"
+CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W = "phase_export_fallback_output_w"
+CONF_PHASE_EXPORT_PV_ENTITIES = "phase_export_pv_entities"
+
 # --- Helper constants for dynamic GUI profile override entities ---
 PROFILE_OVERRIDE_PREFIX = "profile_override_"
 
@@ -156,6 +173,7 @@ SETTING_VALLEY_FACTOR = "valley_factor"
 SETTING_VERY_CHEAP_PRICE = "very_cheap_price"
 
 # --- New runtime settings for V3.5.0 ---
+SETTING_DISCHARGE_GRID_TARGET_W = "discharge_grid_target_w"
 SETTING_CELL_VOLTAGE_WARNING = "cell_voltage_warning"
 SETTING_CELL_VOLTAGE_CUTOFF = "cell_voltage_cutoff"
 SETTING_CELL_VOLTAGE_RESUME = "cell_voltage_resume"
@@ -199,6 +217,10 @@ DEFAULT_OFFGRID_LOAD_ACTIVE_W = 50.0
 
 DEFAULT_FEED_IN_TARIFF = 0.0
 
+DEFAULT_PHASE_EXPORT_LIMIT_W = 800.0
+DEFAULT_PHASE_EXPORT_BUFFER_W = 100.0
+DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W = 800.0
+
 # --------------------------------------------------
 # Device profiles (V1.5.x / V3.2.0 overrides)
 # --------------------------------------------------
@@ -224,11 +246,13 @@ GRID_MODE_SPLIT = "split"
 GRID_MODE_SHELLY_PRO_3EM = "shelly_pro_3em"
 GRID_MODE_SHELLY_PRO_3EM_MODBUS = "shelly_pro_3em_modbus"
 GRID_MODE_SHELLY_3EM = "shelly_3em"
+GRID_MODE_KSEM = "kostal_ksem"
 GRID_MODE_DIRECT_SHELLY = (
     GRID_MODE_SHELLY_PRO_3EM,
     GRID_MODE_SHELLY_PRO_3EM_MODBUS,
     GRID_MODE_SHELLY_3EM,
 )
+GRID_MODE_DIRECT_METERS = (*GRID_MODE_DIRECT_SHELLY, GRID_MODE_KSEM)
 GRID_MODE_SHELLY_PRO_3EM_OPTIONS = (
     GRID_MODE_SHELLY_PRO_3EM,
     GRID_MODE_SHELLY_PRO_3EM_MODBUS,
@@ -656,6 +680,7 @@ TECHNICAL_REASON_ENUMS = [
     "output_inside_deadband",
     "output_increase_to_reduce_import",
     "output_fast_increase_to_reduce_import",
+    "phase_export_hold_repeated_reading",
     "output_decrease_to_avoid_export",
     "output_fast_decrease_to_avoid_export",
     "output_inside_deadband_near_zero_persistent_import_trim",

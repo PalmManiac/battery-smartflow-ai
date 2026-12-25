@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
 import gzip
 import json
 import os
-from pathlib import Path
-import tempfile
 import re
+import tempfile
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 
-from .debug_package import DebugPackage, redact_secrets
 from .core.clock import SystemClock
-
+from .debug_package import DebugPackage, redact_secrets
 
 DEBUG_DIRECTORY = Path("bsfai") / "debug"
 DEFAULT_COMPRESSION_THRESHOLD_BYTES = 16 * 1024 * 1024
@@ -61,7 +60,7 @@ class DebugExportResult:
 def _filename(created_at: datetime) -> str:
     if created_at.tzinfo is None or created_at.utcoffset() is None:
         raise ValueError("Debug timestamps must be timezone-aware")
-    stamp = created_at.astimezone(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S")
+    stamp = created_at.astimezone(UTC).strftime("%Y-%m-%d_%H-%M-%S")
     return f"bsfai_debug_{stamp}.json"
 
 
@@ -105,7 +104,6 @@ def _anonymize_entity_ids(value):
     """
 
     aliases: dict[str, str] = {}
-    native_devices: dict[str, str] = {}
 
     def anonymize(item, *, key: str | None = None):
         if isinstance(item, dict):
@@ -117,16 +115,6 @@ def _anonymize_entity_ids(value):
             return [anonymize(child) for child in item]
         if not isinstance(item, str):
             return item
-
-        if key == "native_zendure_selected_device":
-            transport, separator, device = item.partition(":")
-            if not separator:
-                transport, device = "native", item
-            if device not in native_devices:
-                native_devices[device] = (
-                    f"debug_device_{len(native_devices) + 1:02d}"
-                )
-            return f"{transport}:{native_devices[device]}"
 
         match = _ENTITY_ID_PATTERN.fullmatch(item)
         if match is None or match.group(1) not in _ENTITY_DOMAINS:

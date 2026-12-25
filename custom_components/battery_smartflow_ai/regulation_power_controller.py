@@ -948,6 +948,31 @@ class RegulationPowerController:
 
             raw_target = prev - delta
             
+        # Correct sustained small export only inside the normal deadband.
+        # The grid history counts fresh consecutive export samples.
+        export_trim_w = 0.0
+        if (
+            reason == "output_inside_deadband"
+            and intent.intent in ("cover_deficit", "arbitrage_discharge")
+            and arbiter.resolved_mode == "output" and arbiter.allowed
+            and not economic_target_metadata.get("economic_target_active", False)
+            and target_import_w >= 0.0
+            and prev > self._discharge_keepalive_w()
+            and grid.small_export_cycles >= 3
+            and not grid.fast_load_rise_detected and not grid.fast_load_drop_detected
+            and not grid.post_load_drop_hold_active
+            and not grid.post_output_overshoot_hold_active
+        ):
+            confirmed = min(
+                target_import_w - float(grid.grid_now_w),
+                target_import_w - float(grid.grid_avg_short_w),
+                target_import_w - float(grid.grid_avg_medium_w),
+            )
+            if confirmed >= 8.0:
+                export_trim_w = min(20.0, confirmed * 0.35)
+                raw_target = max(0.0, raw_target - export_trim_w)
+                reason = "output_persistent_export_trim"
+
         # V4.3.0-dev3:
         # Near-zero import trim for active OUTPUT regulation.
         #
@@ -1032,6 +1057,7 @@ class RegulationPowerController:
                 ),
                 "adaptive_step_limit_up_w": round(adaptive_step_limit_up_w, 2),
                 "adaptive_step_limit_down_w": round(adaptive_step_limit_down_w, 2),
+                "persistent_export_trim_w": round(export_trim_w, 2),
                 "near_zero_trim_w": round(float(near_zero_trim_w or 0.0), 2),
                 "near_zero_controller_reason": near_zero_reason,
                 **near_zero_metadata,

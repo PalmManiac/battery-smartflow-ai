@@ -2,11 +2,14 @@
 
 ## Status
 
-This proposal was developed and tested against release 6.1.0. It is not a
-release or a claim of compatibility with the subsequent 6.2.0 beta changes.
-The upstream pull request is a draft pending reconciliation with those changes
-and review of active control. Installation-specific deployment scripts and local
-version identifiers are deliberately excluded.
+This proposal is integrated with upstream 6.2.0-beta4, commit `5a3ae957`.
+The upstream pull request remains a draft pending active-control and full HA
+runtime review. Installation-specific deployment scripts are excluded.
+
+The earlier live observation test used 6.1.0 plus the original patch. The beta4
+port and additional autarky displays have been tested locally, not deployed to
+that installation. Its existing settings, entity IDs and disabled regulation
+remain untouched.
 
 ## Why separate loops are needed
 
@@ -42,13 +45,19 @@ account is undesirable when the devices are already managed together.
   ownership.
 - Add one calculated house-load power sensor per loop. Unique IDs use the
   config-entry ID and stable group ID rather than the editable group name.
+- Add six autarky sensors per loop: current, today, week, month, quarter and
+  year. Each uses its own coordinator accumulator and persistence, with a
+  separate set of gauges in the portal. Existing primary autarky entities and
+  their history remain unchanged; no history is copied between loops or
+  reconstructed for periods before this feature was installed.
 - Missing or invalid house-load/grid data produces unavailable, while a valid
   zero remains zero. A missing group row never falls back to another group.
 
 The group command view requires both global and group control opt-in, rejects
 commands outside its group, and retains the native HEMS/freshness/protection
 checks. Conflicting device ownership, duplicate meters, ambiguous scopes,
-missing electrical connections and directly shared circuits block the loops.
+missing electrical connections and shared circuits (including common ancestors)
+block the loops.
 No circuit, phase or fuse assignments are invented.
 
 ## Validation on a private Home Assistant installation
@@ -81,15 +90,38 @@ serial numbers and network addresses are intentionally omitted.
 These are observation-mode live tests and simulated command-routing tests.
 Physical charging/discharging across both groups was **not** tested or enabled.
 
+## Beta4 port and local validation
+
+- Preserve beta4's control-cycle lock around the complete set of loops, including
+  urgent phase refreshes. Subscribe to both loops' meter, phase and phase-limit
+  entities and route urgent ZenSDK reads to the correct device.
+- Preserve beta4's native/group sensor definitions, registry identity handling,
+  phase diagnostics and fan controller. One primary fan owner reads temperatures
+  from all systems; secondary contexts do not duplicate fan or surplus commands.
+- Remove primary legacy price/forecast/off-grid/additional-battery sources from
+  secondary virtual entries without editing the saved config entry.
+- Reject common ancestor circuits until a joint allocator can enforce their
+  aggregate limits. A failed secondary grid read does not hide the primary loop.
+- Local full suite: **1,444 passed, 667 subtests passed, 53 failed**. Unmodified
+  beta4: **1,416 passed, 667 subtests passed, the same 53 failures**. Failure names
+  were compared; none were added by this patch. The suite is not claimed green.
+- **28 targeted tests passed**, plus the two upstream phase-coordinator tests.
+  Added checks cover whole-cycle concurrency/failure isolation, common ancestor
+  rejection, secondary source isolation, both phase subscriptions, group-specific
+  urgent reads, single fan ownership, independent real autarky accumulators and
+  restored periods, percentage validity, stable IDs and sensor ownership.
+- All portal Node test scripts passed, including separate autarky gauges with
+  distinct values and unavailable handling without fallback. JavaScript syntax,
+  Python compilation and whitespace checks passed.
+- Read-only confirmation of the live installation: existing local build loaded,
+  global native control disabled, both group controls disabled. No update,
+  restart, device command, configuration change or statistic mutation performed
+  while preparing this port.
+
 ## Review and follow-up before active deployment
 
-- Reconcile the proposal with current main, including the newer control-cycle
-  lock, phase export limits, cooling and group metrics. The live results above
-  must not be interpreted as validation of a port to 6.2.0 beta.
-- Review shared ancestor circuit limits: current conflict detection covers
-  directly shared circuits, not aggregate limits on common ancestors.
-- Review inherited legacy/off-grid/forecast settings for secondary coordinator
-  contexts and all delegated native-runtime APIs for group ownership.
+- Review delegated runtime APIs and secondary coordinator lifecycle with the full
+  HA runtime, beyond the repository's lightweight test stubs.
 - Verify coordinator lifecycle, persistence and failure isolation with the full
   HA runtime, then explicitly commission physical control with confirmed
   electrical topology. Keep control disabled until that work is complete.

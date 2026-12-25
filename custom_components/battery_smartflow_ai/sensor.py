@@ -42,6 +42,7 @@ from .const import (
     DOMAIN,
     FORECAST_STATUS_ENUMS,
     GRID_MODE_SHELLY_PRO_3EM_OPTIONS,
+    GRID_MODE_KSEM,
     INTEGRATION_MANUFACTURER,
     INTEGRATION_MODEL,
     INTEGRATION_VERSION,
@@ -64,6 +65,8 @@ from .core.full_charge_maintenance import (
 )
 from .core.models import ValueValidity
 from .control_loops import configured_control_loops, house_load_row, loop_house_load_unique_id
+from .control_loops import AUTARKY_KEYS, loop_autarky_unique_id
+from .core.models.states import MeasuredValue
 from .device_profiles import DEVICE_PROFILES
 from .diagnostic_values import (
     safe_diagnostic_sensor_value,
@@ -78,6 +81,7 @@ from .native_device_overview import (
     NativeDisplayValueState,
     legacy_display_retains_stale_value,
 )
+from .native_pack_display import infer_pack_display_direction
 from .native_entity_availability import (
     OPTIONAL_NATIVE_MAIN_SENSOR_KEYS,
     optional_native_main_sensor_available,
@@ -88,6 +92,7 @@ from .native_registry_identity import (
     native_main_device_identifier,
     native_pack_device_identifier,
 )
+from .group_system_metrics import GROUP_METRIC_KEYS
 from .price_currency import price_input_profile
 from .remaining_output_time import RemainingOutputTime
 
@@ -893,11 +898,28 @@ _SENSOR_DESCRIPTIONS: tuple[ZendureSensorEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     ZendureSensorEntityDescription(
+        key="phase_export_limit_status",
+        translation_key="phase_export_limit_status",
+        runtime_key="phase_export_limit_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=["disabled", "ok", "limiting", "fallback"],
+        icon="mdi:transmission-tower-export",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    ZendureSensorEntityDescription(
         key="surplus_load_preview_status",
         translation_key="surplus_load_preview_status",
         runtime_key="surplus_load_preview_status",
         icon="mdi:power-plug-outline",
         entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    ZendureSensorEntityDescription(
+        key="external_cooling_status",
+        translation_key="external_cooling_status",
+        runtime_key="external_cooling_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=["not_configured", "idle", "cooling", "warning"],
+        icon="mdi:fan",
     ),
     ZendureSensorEntityDescription(
         key="charge_strategy",
@@ -1844,7 +1866,11 @@ RETIRED_DIAGNOSTIC_SENSOR_KEYS = frozenset(
     for description in _SENSOR_DESCRIPTIONS
     if description.entity_category == EntityCategory.DIAGNOSTIC
     and description.key not in DEBUG_STATUS_SENSOR_KEYS
-    and description.key not in {"shadow_allocation_status", "surplus_load_preview_status"}
+    and description.key not in {
+        "shadow_allocation_status",
+        "surplus_load_preview_status",
+        "phase_export_limit_status",
+    }
 )
 
 SENSORS: tuple[ZendureSensorEntityDescription, ...] = tuple(
@@ -1950,6 +1976,12 @@ SHELLY_PRO_3EM_PHASE_SENSORS = (
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=0,
     ),
+)
+
+KSEM_PHASE_SENSORS = (
+    replace(SHELLY_PRO_3EM_PHASE_SENSORS[0], translation_key="ksem_phase_a_power"),
+    replace(SHELLY_PRO_3EM_PHASE_SENSORS[1], translation_key="ksem_phase_b_power"),
+    replace(SHELLY_PRO_3EM_PHASE_SENSORS[2], translation_key="ksem_phase_c_power"),
 )
 
 NATIVE_ZENDURE_SENSOR_KEYS = frozenset(
@@ -2123,10 +2155,52 @@ async def async_setup_entry(
     loops = configured_control_loops(entry)
     if len(loops) > 1:
         entities.extend(ControlLoopHouseLoadSensor(entry, coordinator, loop) for loop in loops)
-    if coordinator.entities.grid_mode in GRID_MODE_SHELLY_PRO_3EM_OPTIONS:
+        entities.extend(ControlLoopAutarkySensor(entry, coordinator, loop, description)
+                        for loop in loops for description in SENSORS
+                        if description.key in AUTARKY_KEYS)
+    # Each configured group gets its own virtual device. Existing integration
+    # and physical-device entities retain their original registry identities.
+    from .battery_groups import reconcile_group_config
+    from .const import CONF_BATTERY_GROUPS
+
+    try:
+        groups = reconcile_group_config(entry.options.get(CONF_BATTERY_GROUPS))["groups"]
+    except (TypeError, ValueError):
+        groups = {}
+    for group_id, group in groups.items():
         entities.extend(
-            ZendureSmartFlowSensor(entry, coordinator, description)
-            for description in SHELLY_PRO_3EM_PHASE_SENSORS
+            BatteryGroupSystemSensor(entry, coordinator, group_id, group["name"], description)
+            for description in NATIVE_MAIN_SENSORS
+            if description.key in GROUP_METRIC_KEYS
+        )
+        entities.extend(
+            BatteryGroupSystemSensor(
+                entry, coordinator, group_id, group["name"],
+                replace(description, key=group_key),
+            )
+            for description in NATIVE_PACK_SENSORS
+            for pack_key, group_key in (
+                ("temperature_c", "battery_max_temperature_c"),
+                ("cell_min_v", "battery_min_cell_voltage_v"),
+            )
+            if description.key == pack_key
+        )
+        entities.extend(
+            BatteryGroupSystemSensor(
+                entry, coordinator, group_id, group["name"],
+                replace(description, key="system_max_temperature_c",
+                        translation_key="group_system_max_temperature_c"),
+            )
+            for description in NATIVE_MAIN_SENSORS
+            if description.key == "temperature_c"
+        )
+    if coordinator.entities.grid_mode in (*GRID_MODE_SHELLY_PRO_3EM_OPTIONS, GRID_MODE_KSEM):
+        entities.extend(
+            ZendureSmartFlowSensor(
+                entry, coordinator,
+                description,
+            )
+            for description in (KSEM_PHASE_SENSORS if coordinator.entities.grid_mode == GRID_MODE_KSEM else SHELLY_PRO_3EM_PHASE_SENSORS)
         )
     add_entities(entities)
 
@@ -2242,6 +2316,46 @@ async def async_setup_entry(
     unsubscribe = coordinator.async_add_listener(add_discovered_native_entities)
     if hasattr(entry, "async_on_unload"):
         entry.async_on_unload(unsubscribe)
+
+
+class BatteryGroupSystemSensor(CoordinatorEntity, SensorEntity):
+    """A read-only aggregate belonging to one configured battery group."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, entry, coordinator, group_id, group_name, description):
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._group_id = group_id
+        self._attr_unique_id = f"{DOMAIN}_{entry.entry_id}_group_{group_id}_{description.key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.entry_id}_group_{group_id}")},
+            name=f"{group_name} · BSFAI",
+            manufacturer=INTEGRATION_MANUFACTURER,
+            model=virtual_device_model(coordinator.hass.config.language),
+            sw_version=INTEGRATION_VERSION,
+            via_device_id=_device_id_for_identifiers(
+                coordinator.hass, {(DOMAIN, entry.entry_id)}, entry.entry_id
+            ),
+        )
+
+    @property
+    def native_value(self):
+        details = (self.coordinator.data or {}).get("details") or {}
+        group = (details.get("group_system_metrics") or {}).get(self._group_id) or {}
+        return group.get(self.entity_description.key)
+
+    @property
+    def extra_state_attributes(self):
+        details = (self.coordinator.data or {}).get("details") or {}
+        group = (details.get("group_system_metrics") or {}).get(self._group_id) or {}
+        attributes = {
+            "member_count": group.get("member_count"),
+            "missing_member_count": group.get("missing_member_count"),
+        }
+        if self.entity_description.key == "system_max_temperature_c":
+            attributes.update(group.get("system_temperature_details") or {})
+        return attributes
 
 
 class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
@@ -2391,6 +2505,38 @@ class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
                 return system
         return None
 
+    def _pack_display_direction(self, item):
+        """Return a display-only estimate for a sparse legacy pack report."""
+        if self._kind != "pack" or item is None:
+            return None
+        parent = self._parent_system()
+        if parent is None:
+            return None
+        return infer_pack_display_direction(
+            model=parent.model,
+            online=parent.online,
+            system=parent.measurements,
+            pack=item.measurements,
+            now=dt_util.utcnow(),
+        )
+
+    def _pack_display_measurement(self, item, measured):
+        key = self.entity_description.measurement_key
+        if self._kind != "pack" or key not in {
+            "charge_power_w", "discharge_power_w", "power_w", "status"
+        }:
+            return measured
+        estimate = self._pack_display_direction(item)
+        if estimate is None:
+            return measured
+        value = {
+            "charge_power_w": estimate.charge_w,
+            "discharge_power_w": estimate.discharge_w,
+            "power_w": estimate.discharge_w - estimate.charge_w,
+            "status": "charge" if estimate.charge_w > 0 else "discharge",
+        }[key]
+        return MeasuredValue.available(value, observed_at=estimate.observed_at)
+
     def _measurement_display_state(
         self,
         measured,
@@ -2491,6 +2637,13 @@ class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
     def extra_state_attributes(self):
         item = self._item()
         attributes = {}
+        if self._kind == "pack" and self.entity_description.measurement_key in {
+            "charge_power_w", "discharge_power_w", "power_w", "status"
+        }:
+            estimate = self._pack_display_direction(item)
+            if estimate is not None:
+                attributes["direction_source"] = estimate.source
+                attributes["direction_confidence"] = estimate.confidence
         if self._kind == "main" and item is not None:
             attributes["v4_migration_binding"] = (
                 "confirmed" if item.migration_bound else "not_bound"
@@ -2566,6 +2719,7 @@ class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
         description = self.entity_description
         if description.source == "measurement":
             measured = item.measurements.get(description.measurement_key)
+            measured = self._pack_display_measurement(item, measured)
             if (
                 description.measurement_key == "localAPIEnable"
                 and (measured is None or not measured.valid)
@@ -2601,6 +2755,7 @@ class NativeZendureHardwareSensor(CoordinatorEntity, SensorEntity):
         source = self.entity_description.source
         if source == "measurement":
             measured = item.measurements.get(self.entity_description.measurement_key)
+            measured = self._pack_display_measurement(item, measured)
             if self.entity_description.measurement_key == "smartMode":
                 return smart_mode_state(
                     self._measurement_value_for_display(measured)
@@ -2722,6 +2877,32 @@ class ControlLoopHouseLoadSensor(CoordinatorEntity, SensorEntity):
                 "calculated": True}
 
 
+class ControlLoopAutarkySensor(ControlLoopHouseLoadSensor):
+    """One loop's existing autarky calculation, with independent history."""
+
+    _attr_native_unit_of_measurement = "%"
+    _attr_device_class = None
+    _attr_icon = "mdi:home-percent"
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, entry, coordinator, loop, description):
+        super().__init__(entry, coordinator, loop)
+        self.entity_description = description
+        self._key = description.key
+        self._attr_unique_id = loop_autarky_unique_id(entry.entry_id, loop.group_id, self._key)
+        # Reuse existing translations on beta4's existing group device.
+        self._attr_name = None
+        self._attr_translation_key = description.translation_key
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.entry_id}_group_{loop.group_id}")},
+        )
+
+    @property
+    def native_value(self):
+        row = house_load_row(self.coordinator.data, self._group_id)
+        return (row.get("autarky") or {}).get(self._key)
+
+
 class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
 
@@ -2787,9 +2968,14 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
             details = (self.coordinator.data or {}).get("details") or {}
             return {**(details.get("shadow_allocation") or {}),
                     "control_loops": details.get("control_loops", [])}
+        if self.entity_description.runtime_key == "phase_export_limit_status":
+            details = (self.coordinator.data or {}).get("details") or {}
+            return details.get("phase_export_limit")
         if self.entity_description.runtime_key == "surplus_load_preview_status":
             details = (self.coordinator.data or {}).get("details") or {}
             return details.get("surplus_load_preview")
+        if self.entity_description.runtime_key == "external_cooling_status":
+            return self.coordinator.external_cooling_status
         if self.entity_description.runtime_key != "native_zendure_watchdog":
             return getattr(self, "_attr_extra_state_attributes", None)
         return self.coordinator.native_zendure.sensor_data().get(
@@ -2799,6 +2985,18 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
     @property
     def native_value(self):
         key = self.entity_description.runtime_key
+        details = (self.coordinator.data or {}).get("details") or {}
+        if key == "external_cooling_status":
+            return self.coordinator.external_cooling_status.get(
+                "state", "not_configured"
+            )
+        if key in {
+            "forecast_remaining_today_kwh", "forecast_tomorrow_kwh",
+            "forecast_next_3h_kwh", "forecast_next_6h_kwh",
+            "forecast_gross_remaining_today_kwh", "forecast_gross_tomorrow_kwh",
+            "forecast_gross_next_3h_kwh", "forecast_gross_next_6h_kwh",
+        } and details.get("forecast_status") != "available":
+            return None
         if key in NATIVE_ZENDURE_SENSOR_KEYS:
             val = self.coordinator.native_zendure.sensor_data().get(key)
             if self.device_class == SensorDeviceClass.TIMESTAMP:

@@ -6,6 +6,7 @@ bootstrap()
 from copy import deepcopy
 from types import SimpleNamespace
 import asyncio
+import time
 import pytest
 
 from custom_components.battery_smartflow_ai.control_loops import (
@@ -132,7 +133,8 @@ def test_coordinator_runs_two_isolated_loops_without_starting_another_transport(
         def __init__(self, hass, config_entry, **kwargs):
             self.hass, self.entry = hass, config_entry
             self._persist, self.runtime_mode = {"last_ts": "loaded"}, {"ai_mode": "automatic"}
-            self._clock = None
+            self._clock = SimpleNamespace(monotonic=time.monotonic)
+            self._control_cycle_lock = asyncio.Lock()
             self.data = None
         def _get_grid(self):
             scope = self._selected_energy_scope(self.entry)

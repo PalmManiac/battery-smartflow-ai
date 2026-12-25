@@ -43,6 +43,7 @@ from .pack_inventory import (
 # independently fail-closed at 30 seconds in ``native_zendure_runtime``.
 DEFAULT_STALE_AFTER_SECONDS = 90.0
 LEGACY_GROUPED_REPORT_STALE_AFTER_SECONDS = 180.0
+PACK_POWER_DIRECTION_MAX_AGE_SECONDS = 30.0
 _LEGACY_GROUPED_REPORT_MODELS = LEGACY_GROUPED_PACK_MODELS
 
 
@@ -305,6 +306,7 @@ class _PackAccumulator:
     serial_number: str | None = None
     last_message_at: datetime | None = None
     position: int | None = None
+    power_diagnostic: dict[str, Any] | None = None
 
 
 class ZendureCloudNormalizer:
@@ -784,16 +786,44 @@ class ZendureCloudNormalizer:
                 self._unknown_pack[system_id],
                 observed_at,
             )
-            self._apply_pack_power(accumulator, raw_pack, observed_at)
+            model_key = "".join(
+                character for character in str(self._models.get(system_id, "")).casefold()
+                if character.isalnum()
+            )
+            self._apply_pack_power(
+                accumulator, raw_pack, observed_at,
+                allow_recent_current=model_key in _LEGACY_GROUPED_REPORT_MODELS,
+            )
+
+    def pack_power_diagnostics(self, system_id: str) -> dict[str, Any]:
+        """Return the last power decision per pack for the debug export."""
+        return {
+            "packs": {
+                pack_id: dict(pack.power_diagnostic)
+                for pack_id, pack in self._pack_values.get(system_id, {}).items()
+                if pack.power_diagnostic is not None
+            }
+        }
 
     def _apply_pack_power(
         self,
         accumulator: _PackAccumulator,
         raw_pack: Mapping[str, Any],
         observed_at: datetime,
+        *,
+        allow_recent_current: bool = False,
     ) -> None:
         power = raw_pack.get("power")
+        if "power" in raw_pack:
+            accumulator.values["reported_power_w"] = _Observed(
+                float(power) if _is_number(power) and power >= 0 else None,
+                ValueValidity.VALID if _is_number(power) and power >= 0 else ValueValidity.INVALID,
+                observed_at,
+            )
         state = raw_pack.get("state")
+        direction_source = "state" if state is not None else None
+        current_observed_at = None
+        direction_detail = None
         if state is None and _is_number(power):
             # Hyper pack reports often split state and power into different
             # messages. A current in this same report gives the direction
@@ -801,10 +831,68 @@ class ZendureCloudNormalizer:
             current = raw_pack.get("batcur")
             if power == 0:
                 state = 0
+                direction_source = "zero_power"
             elif isinstance(current, int) and not isinstance(current, bool):
                 signed_current = _signed_16_tenths(current)
                 state = 1 if signed_current > 0 else 2 if signed_current < 0 else None
-        if _is_number(power) and power >= 0 and state in (0, 1, 2):
+                direction_source = "same_report_current" if state is not None else None
+            elif allow_recent_current and "batcur" not in raw_pack:
+                # Legacy Hyper reports can split power and current across messages.
+                # Only use a recent measurement of this same pack. Do not refresh
+                # its timestamp or infer direction from a different pack.
+                previous = accumulator.values.get("current_a")
+                voltage = accumulator.values.get("voltage_v")
+                direction_detail = "pack_current_or_voltage_unavailable"
+                if (
+                    previous is not None and previous.validity is ValueValidity.VALID
+                    and voltage is not None and voltage.validity is ValueValidity.VALID
+                ):
+                    age = (observed_at - previous.observed_at).total_seconds()
+                    voltage_age = (observed_at - voltage.observed_at).total_seconds()
+                    direction_detail = (
+                        "pack_current_or_voltage_stale"
+                        if not (0 <= age <= PACK_POWER_DIRECTION_MAX_AGE_SECONDS
+                                and 0 <= voltage_age <= PACK_POWER_DIRECTION_MAX_AGE_SECONDS)
+                        else "power_current_mismatch"
+                    )
+                    if (
+                        0 <= age <= PACK_POWER_DIRECTION_MAX_AGE_SECONDS
+                        and 0 <= voltage_age <= PACK_POWER_DIRECTION_MAX_AGE_SECONDS
+                        and _is_number(previous.value) and previous.value != 0
+                        and _is_number(voltage.value) and voltage.value > 0
+                        and abs(abs(previous.value * voltage.value) - power)
+                        <= max(5.0, power * 0.2)
+                    ):
+                        state = 1 if previous.value > 0 else 2
+                        direction_source = "recent_pack_current"
+                        current_observed_at = previous.observed_at
+                        direction_detail = None
+        if "power" in raw_pack:
+            raw_fields = {}
+            for key in ("power", "state", "batcur"):
+                if key not in raw_pack:
+                    continue
+                value = raw_pack[key]
+                raw_fields[key] = (
+                    value if value is None or _is_number(value) or isinstance(value, bool)
+                    else {"type": type(value).__name__}
+                )
+            reason = (
+                "power_null" if power is None else
+                "power_not_numeric" if not _is_number(power) else
+                "negative_power" if power < 0 else
+                "direction_unavailable" if not _is_number(state) or state not in (0, 1, 2)
+                else "valid"
+            )
+            accumulator.power_diagnostic = {
+                "observed_at": observed_at,
+                "reason": reason,
+                "direction_source": direction_source,
+                "direction_detail": direction_detail,
+                "current_observed_at": current_observed_at,
+                "raw_fields": raw_fields,
+            }
+        if _is_number(power) and power >= 0 and _is_number(state) and state in (0, 1, 2):
             accumulator.values["charge_power_w"] = _Observed(
                 float(power) if state == 1 else 0.0,
                 ValueValidity.VALID,
@@ -845,6 +933,10 @@ class ZendureCloudNormalizer:
             soc_pct=value("soc_pct"),
             charge_power_w=value("charge_power_w"),
             discharge_power_w=value("discharge_power_w"),
+            reported_power_w=self._value(
+                accumulator.values, "reported_power_w",
+                supported | {"reported_power_w"}, online, now, system_id,
+            ),
             voltage_v=value("voltage_v"),
             current_a=value("current_a"),
             cell_min_v=value("cell_min_v"),

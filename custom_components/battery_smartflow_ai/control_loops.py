@@ -17,6 +17,38 @@ from .energy_scopes import normalize_energy_scope_config
 from .electrical_topology import normalize_electrical_topology
 from .core.models import CommandExecutionResult, CommandExecutionStatus
 
+AUTARKY_KEYS = tuple(f"autarky_{period}_pct" for period in (
+    "now", "today", "week", "month", "quarter", "year",
+))
+
+
+def loop_autarky_unique_id(entry_id: str, group_id: str, key: str) -> str:
+    """Keep every period separate without changing existing entity identities."""
+    return f"battery_smartflow_ai_{entry_id}_loop_{group_id}_{key}"
+
+
+def loop_autarky(data: Mapping[str, Any]) -> dict[str, float | None]:
+    """Expose only valid percentages from this loop's own accumulator."""
+    valid_grid = (data.get("details") or {}).get("grid_sensor_valid") is True
+    result = {}
+    for key in AUTARKY_KEYS:
+        value = (data.get("details") or {}).get(key, data.get(key))
+        result[key] = (float(value) if valid_grid and not isinstance(value, bool)
+                       and isinstance(value, (int, float)) and math.isfinite(value)
+                       and 0 <= value <= 100 else None)
+    return result
+
+
+def loop_event_entities(loop: ControlLoop, groups: Mapping[str, Any]) -> tuple[str, ...]:
+    """Include the loop's meters and beta4 phase-limit/phase-control sources."""
+    return tuple(dict.fromkeys((
+        *_meter_entities(loop.scope),
+        *(limit["power_entity"] for limit in loop.scope.get("phase_export_limits", ())
+          if limit.get("enabled", True) and limit.get("power_entity")),
+        *(entity for entity in groups.get(loop.group_id, {}).get("phase_entities", {}).values()
+          if entity),
+    )))
+
 
 def loop_house_load_unique_id(entry_id: str, group_id: str) -> str:
     """Keep the entity identity stable when a group is renamed or reordered."""
@@ -69,8 +101,10 @@ def configured_control_loops(entry: Any) -> tuple[ControlLoop, ...]:
     for group_id, group in groups.items():
         if not isinstance(group, Mapping):
             continue
+        raw_members = group.get("members", ())
         members = tuple(dict.fromkeys(
-            item for item in group.get("members", ()) if isinstance(item, str)
+            item for item in (raw_members if isinstance(raw_members, (list, tuple)) else ())
+            if isinstance(item, str) and item
         ))
         if not members:
             continue
@@ -94,6 +128,7 @@ def configured_control_loops(entry: Any) -> tuple[ControlLoop, ...]:
         topology = normalize_electrical_topology(options.get("electrical_topology"))
         connections = [c for c in topology["connections"] if c["kind"] == "grid"]
     except (TypeError, ValueError):
+        topology = {"circuits": {}}
         connections = []
     circuits_by_group = {}
     for loop in loops:
@@ -103,6 +138,13 @@ def configured_control_loops(entry: Any) -> tuple[ControlLoop, ...]:
         circuits_by_group[loop.group_id] = {
             c["circuit_id"] for c in connections if c["device_id"] in loop.members
         }
+        # Independent allocators cannot enforce a shared upstream circuit cap.
+        # Treat ancestors as shared resources too, until a joint allocator exists.
+        for circuit_id in tuple(circuits_by_group[loop.group_id]):
+            parent_id = topology["circuits"][circuit_id]["parent_circuit_id"]
+            while parent_id:
+                circuits_by_group[loop.group_id].add(parent_id)
+                parent_id = topology["circuits"][parent_id]["parent_circuit_id"]
     for i, first in enumerate(loops):
         first_meters = set(_meter_entities(first.scope))
         for second in loops[i + 1:]:
@@ -129,14 +171,36 @@ def _meter_entities(scope: Mapping) -> tuple[str, ...]:
 def scoped_entry(entry: Any, loop: ControlLoop, *, secondary: bool) -> Any:
     """Virtual coordinator input; never registered as another HA config entry."""
     options = deepcopy(dict(entry.options))
+    data = dict(entry.data)
     options[CONF_NATIVE_ZENDURE_SELECTED_DEVICE] = loop.selected_device
     if secondary:
         # Consumer ownership remains with the original coordinator.
         options["surplus_loads"] = []
         options["surplus_loads_enabled"] = False
+        options["external_cooling"] = {}
+        # Entry-wide legacy sources belong to the primary loop. Secondary
+        # inputs come from their EnergyScope or their own native device.
+        from .const import (
+            CONF_ADDITIONAL_BATTERY_CHARGE_ENTITY, CONF_ADDITIONAL_BATTERY_DISCHARGE_ENTITY,
+            CONF_OFFGRID_POWER_ENTITY, CONF_OFFGRID_MODE_ENTITY,
+            CONF_PV_ENTITY, CONF_NATIVE_PV_ENTITY, CONF_PV_FORECAST_TODAY_ENTITY,
+            CONF_PV_FORECAST_TOMORROW_ENTITY, CONF_PRICE_NOW_ENTITY,
+            CONF_PRICE_EXPORT_ENTITY, CONF_DYNAMIC_FEED_IN_PRICE_ENTITY,
+            CONF_BATTERY_AC_POWER_ENTITY, CONF_PV_FORECAST_CONFIG_ENTRIES,
+        )
+        for key in (
+            CONF_ADDITIONAL_BATTERY_CHARGE_ENTITY, CONF_ADDITIONAL_BATTERY_DISCHARGE_ENTITY,
+            CONF_OFFGRID_POWER_ENTITY, CONF_OFFGRID_MODE_ENTITY,
+            CONF_PV_ENTITY, CONF_NATIVE_PV_ENTITY, CONF_PV_FORECAST_TODAY_ENTITY,
+            CONF_PV_FORECAST_TOMORROW_ENTITY, CONF_PRICE_NOW_ENTITY,
+            CONF_PRICE_EXPORT_ENTITY, CONF_DYNAMIC_FEED_IN_PRICE_ENTITY,
+            CONF_BATTERY_AC_POWER_ENTITY, CONF_PV_FORECAST_CONFIG_ENTRIES,
+        ):
+            data.pop(key, None)
+            options.pop(key, None)
     return SimpleNamespace(
         entry_id=f"{entry.entry_id}_loop_{loop.group_id}" if secondary else entry.entry_id,
-        title=loop.name, data=dict(entry.data), options=options,
+        title=loop.name, data=data, options=options,
     )
 
 
@@ -180,6 +244,11 @@ class GroupNativeView:
 
     def regulation_training_context(self):
         return self.shared.regulation_training_context(device_id=self.selected_device_id)
+
+    async def async_refresh_selected_zensdk_state(self):
+        if not self.control_enabled:
+            return False
+        return await self.shared.async_refresh_selected_zensdk_state(device_id=self.selected_device_id)
 
     def cell_voltage_minimum_by_device(self):
         return {key: value for key, value in self.shared.cell_voltage_minimum_by_device().items()

@@ -113,6 +113,39 @@ def test_delivered_ac_charge_does_not_trigger_a_limit():
         ) == {}
 
 
+def test_sustained_partial_charge_is_limited_without_stopping_the_group():
+    monitor = GroupDeliveryMonitor()
+    previous = {"pro": {"direction": "charge", "power_w": 2400}}
+    for seconds in range(0, 211, 10):
+        device = state(seconds)
+        device.mode = value("charge", seconds)
+        device.setpoints.input_limit_w = value(2400, seconds)
+        device.ac_input_power_w = value(1800, seconds)
+        caps = monitor.evaluate(
+            "group", ("pro",), "charge", previous, {"pro": device},
+            now=START + timedelta(seconds=seconds), monotonic_now=seconds,
+        )
+    assert caps == {"pro": 1980}
+    previous = {"pro": {"direction": "charge", "power_w": 1980}}
+    for seconds in range(220, 510, 10):
+        device = state(seconds)
+        device.mode = value("charge", seconds)
+        device.setpoints.input_limit_w = value(1980, seconds)
+        device.ac_input_power_w = value(1800, seconds)
+        assert monitor.evaluate(
+            "group", ("pro",), "charge", previous, {"pro": device},
+            now=START + timedelta(seconds=seconds), monotonic_now=seconds,
+        ) == {"pro": 1980}
+    device = state(510)
+    device.mode = value("charge", 510)
+    device.setpoints.input_limit_w = value(1980, 510)
+    device.ac_input_power_w = value(1800, 510)
+    assert monitor.evaluate(
+        "group", ("pro",), "charge", previous, {"pro": device},
+        now=START + timedelta(seconds=510), monotonic_now=510,
+    ) == {"pro": 2178}
+
+
 def test_stop_requires_new_physical_ac_and_setpoint_evidence():
     requested = START + timedelta(seconds=5)
     now = START + timedelta(seconds=10)

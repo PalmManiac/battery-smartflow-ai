@@ -163,13 +163,19 @@ Mit **Gruppe bearbeiten** wählst du eine bestehende Gruppe aus. Der gleiche Ass
 
    Die Gruppenziele und ihre einstellungsabhängigen Felder sind im Abschnitt **Welches Gruppenziel passt zur Anlage?** erklärt. Die Balancing-Strategien und der Wechselabstand werden unter **Welches System übernimmt die Last?** beschrieben. Wenn ein Gruppenmitglied offline, nicht eingerichtet, geschützt oder durch HEMS blockiert ist, pausiert die Gruppe, statt die fehlende Leistung blind auf die übrigen Systeme umzulegen.
 
+   Unter **Gruppenregelung** bleibt für bestehende und neue Gruppen **Gesamtsaldo** die Voreinstellung. Dabei zählt die Summe am Netzanschluss. **Phasenbezogen** verteilt beim Ziel **Eigenverbrauch / nahe 0 W** nach den einzelnen Netzphasen. Beispiel: Auf L1 werden 700 W bezogen und auf L2 500 W eingespeist. Ein Speicher auf L1 kann den dortigen Bezug reduzieren, auch wenn der saldierte Zähler nur 200 W anzeigt. Die tatsächliche Abrechnung hängt vom Zähler ab.
+
+   Wähle als Messquelle eindeutige Home-Assistant-Sensoren für die jeweiligen Phasen. Bezug ist positiv, Einspeisung negativ, jeweils in Watt. Alternativ kann ein Shelly Pro 3EM oder KOSTAL Smart Energy Meter (KSEM) direkt verwendet werden. Ordne im Stromkreis jedes Systems seine tatsächliche Phase zu. Mehrere Systeme auf derselben Phase teilen sich deren Ziel unter Beachtung der Geräte- und Stromkreisgrenzen. Nicht belegte Phasen werden nicht auf andere Systeme umgelegt.
+
+   Fehlen benötigte Phasenwerte, frische AC-Leistungswerte oder eindeutige Phasenzuordnungen, pausiert die phasenbezogene Regelung. In der Verteilungsvorschau erscheinen die Messwerte und vorgeschlagenen Sollwerte je Phase und System. Geplante Netzladung, manuelle Befehle und andere Gruppenziele behalten ihre bisherige Strategie. Die phasenbezogene Regelung fordert keine gleichzeitige Ladung und Entladung unterschiedlicher Systeme an.
+
 3. **Elektrische Topologie.** Lege die Stromkreise an, auf denen die Geräteausgänge angeschlossen sind. Hinterlege, soweit bekannt, Phase und Leistungsgrenze. Lege bei Bedarf passende Lastbereiche an. Ordne danach jeden Geräteausgang einem Stromkreis und einem Lastbereich zu. Ein Netz-Ausgang gehört zum Hausnetz; ein Insel- beziehungsweise Off-Grid-Ausgang gehört zum versorgten Insel-Lastbereich.
    ![Gruppenassistent, Schritt 3: Stromkreise verwalten](images/v6-group-wizard-circuits.png)
 
    Im nächsten Teil der Topologie ordnest du die einzelnen Ausgänge zu:
    ![Geräteausgang einem Stromkreis und Lastbereich zuordnen](images/v6-group-output.png)
 
-4. **Sensoren zuordnen.** Der Assistent legt eine Sensorzuordnung für die Gruppe an. Wähle als Netzmessart **Keine Netzsensoren**, **Vorzeichenbehaftet** oder **Getrennt**. Die Messwerte müssen aktuelle Leistung in Watt liefern, nicht aufsummierte Energie in kWh.
+4. **Sensoren zuordnen.** Der Assistent legt eine Sensorzuordnung für die Gruppe an. Bei direkt konfiguriertem KSEM übernimmt BSFAI Gesamt- und Phasenleistung vom Zähler. Wähle bei Verwendung von Home-Assistant-Sensoren als Netzmessart **Keine Netzsensoren**, **Vorzeichenbehaftet** oder **Getrennt**. Die Messwerte müssen aktuelle Leistung in Watt liefern, nicht aufsummierte Energie in kWh.
 
    - **Keine Netzsensoren:** Es wird kein externer Netzleistungswert verwendet. Gruppenziele, die eine Netz- oder Lastmessung benötigen, können damit nicht vollständig berechnet werden.
    - **Vorzeichenbehaftet:** Wähle einen oder mehrere Gesamtleistungssensoren: Bezug ist positiv, Einspeisung negativ. Alternativ kannst du Sensoren je Phase auswählen; positive Phasenwerte werden als Bezug und negative als Einspeisung verrechnet. Sind Gesamt- und Phasensensoren ausgewählt, hat der Gesamtsensor Vorrang.
@@ -182,6 +188,16 @@ Mit **Gruppe bearbeiten** wählst du eine bestehende Gruppe aus. Der gleiche Ass
    Nach **Weiter** kannst du im Menü **PV-Anlagen und Prognosen** optionale PV-Quellen ergänzen. Lege für jede getrennte PV-Anlage einen Namen an und wähle **Ein Gesamtsensor** für einen Sensor der gesamten Anlage oder **Komponenten** für mehrere Leistungssensoren, deren Werte zusammengefasst werden. Die installierte Leistung in Wp ist optional. Wähle nur Prognoseanbieter, deren Prognose zu dieser PV-Anlage gehört. Wenn eine Prognose nur ein bestimmtes Batteriesystem steuern soll, ordne ihr dieses System zu; ohne Systemzuordnung gilt die Prognose für die Gruppe. Eine PV-Leistungsentität darf nicht zugleich als Netzsensor verwendet werden.
 
 5. **Prüfen und einrichten.** Prüfe Name und Mitglieder, Gruppenziel, Topologie, Netz- und Preissensoren sowie die hinzugefügten PV-Anlagen und Prognosen. Speichere die Gruppe erst, wenn die Zuordnungen stimmen.
+
+### KOSTAL Smart Energy Meter direkt einrichten
+
+Wähle bei der Netzmessung **KOSTAL KSEM (Modbus TCP)** oder im Gruppenassistenten unter **Zusammenarbeit festlegen** die entsprechende Messquelle. Der Zähler muss im lokalen Netzwerk erreichbar sein und als Modbus-TCP-Slave kommunizieren. Gib seine IP-Adresse oder seinen DNS-Namen ein. Die Unit-ID ist standardmäßig 1. Mit dem Verbindungstest kann BSFAI die lesbaren Leistungsregister prüfen, bevor du speicherst.
+
+Standardmäßig wird Port 502 verwendet. Für eine eingerichtete TLS-Verbindung aktiviere TLS. BSFAI nutzt dann Port 802 und prüft das Zertifikat einschließlich des Servernamens. Das Zertifikat muss vom System als vertrauenswürdig erkannt werden. Bei einem Fehler wird keine unverschlüsselte Verbindung versucht.
+
+BSFAI liest die Gesamtleistung und die Leistungen von L1 bis L3. Positive Werte bedeuten Netzbezug, negative Einspeisung. Bei phasenbezogener Regelung muss die Zuordnung der Geräteausgänge zu L1, L2 und L3 mit der tatsächlichen Verdrahtung übereinstimmen. Fehlen frische Messwerte, pausiert die phasenbezogene Regelung. Ein direkt zugeordneter Zähler gehört zu einem einzelnen Gruppen-Messbereich. Verwende dort keine zusätzlichen Netzsensoren für denselben Anschluss.
+
+Die Register sind in der [KOSTAL-Schnittstellenbeschreibung](https://www.kostal-solar-electric.com/download/schnittstellenprotokolle/ba_kostal_interface_ksem_de.pdf) dokumentiert.
 
 Zurück in **Systeme & Gruppen** siehst du Gruppenziel und vorgeschlagene Leistungsverteilung. **Nur Vorschau** bedeutet, dass die Verteilung berechnet, die Gruppenregelung aber nicht aktiviert ist.
 
@@ -302,6 +318,13 @@ bewertet. Feste AC- oder Preisfenster-Ladung wird separat gezählt und nicht als
 PV-Ladeverhalten gewertet. Für die Entladung braucht es tatsächliche
 Entladebeobachtungen; eine einzelne Richtung kann deshalb auswertbar sein,
 während für die andere noch Daten fehlen.
+
+Die Ladeauswertung zeigt an, wenn im ausgewerteten Zeitraum keine passenden
+PV-Netzregelungsdaten oder überhaupt keine Ladedaten erfasst wurden. Direkt an
+den Speicher angeschlossene PV-Module können den Akku über DC laden, ohne dass
+der AC-Regler auf den Netzsensor reagieren muss. Solche Vorgänge allein liefern
+keine Messung der AC-Reglerreaktion. Sobald passende Regelung aufgezeichnet wurde,
+zeigen die Auswertung und die Ausschlusszahlen, ob die Daten ausreichen.
 
 Lass während des Laufs Gerät, Kommunikationsweg und Regelungsprofil möglichst
 unverändert. Vermeide außerdem einen Home-Assistant-Neustart oder ein Neuladen

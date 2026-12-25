@@ -11,6 +11,12 @@
       "debug_recording_already_stopped": "Die Debug-Aufzeichnung wurde bereits beendet."
     },
     "error": {
+      "phase_export_limit_unit": "Der Phasen-Leistungssensor muss in W oder kW messen.",
+      "phase_export_limit_buffer": "Der Puffer muss kleiner als die Grenze sein.",
+      "phase_export_limit_is_grid_sensor": "Der Phasen-Leistungssensor darf nicht der Netzsensor des gesamten Anschlusses sein. Wähle den Sensor der einzelnen Phase.",
+      "invalid_ksem_settings": "Bitte KSEM-Adresse und Unit-ID prüfen.",
+      "ksem_connection_failed": "KSEM-Verbindung fehlgeschlagen. Adresse, TCP-Slave und Netzwerk prüfen.",
+      "ksem_tls_failed": "TLS-Prüfung fehlgeschlagen. Zertifikat und Hostname prüfen.",
       "invalid_shelly_host": "Bitte nur Hostname oder IP-Adresse eingeben, ohne Schema, Port oder Pfad.",
       "grid_split_missing": "Bei \"Zwei Sensoren\" müssen Netzbezug und Netzeinspeisung beide ausgewählt werden.",
       "unsupported_device": "Nicht unterstütztes Gerätemodell.",
@@ -41,6 +47,11 @@
           "native_pv_entity": "Native PV-Leistung des Batteriesystems (optional)",
 		  "feed_in_tariff": "Einspeisevergütung",
           "dynamic_feed_in_price_entity": "Aktueller dynamischer Einspeisepreis (optional)",
+          "phase_export_limit_entity": "Leistung der Akku-Phase für Einspeisegrenze (optional)",
+          "phase_export_limit_w": "Einspeisegrenze auf der Akku-Phase",
+          "phase_export_buffer_w": "Sicherheitspuffer für die Phasen-Einspeisegrenze",
+          "phase_export_fallback_output_w": "Fallback-Ausgangsleistung bei ausgefallenem Phasensensor",
+          "phase_export_pv_entities": "Weitere PV-Leistungssensoren auf der Batteriephase (optional)",
           "pv_forecast_today_entity": "PV-Prognose heute (optional)",
           "pv_forecast_tomorrow_entity": "PV-Prognose morgen (optional)",
           "pv_forecast_config_entries": "Solarprognose-Quellen (optional)",
@@ -70,6 +81,11 @@
           "native_pv_entity": "Optionaler Sensor für die direkt am Batteriesystem angeschlossene PV-Leistung. Bei AC-Ladung erhält diese Leistung innerhalb der maximalen Ladeleistung Vorrang. Hier nicht den Sensor der gesamten Haus-PV auswählen.",
 		  "feed_in_tariff": "Vergütung pro eingespeister kWh in ganzer Währung. Sie dient als Rückfallwert, wenn kein gültiger dynamischer Einspeisepreis verfügbar ist.",
           "dynamic_feed_in_price_entity": "Optionaler numerischer Home-Assistant-Sensor für den aktuellen dynamischen Einspeisepreis. Ein gültiger Sensorwert einschließlich null oder eines negativen Preises hat Vorrang vor der festen Einspeisevergütung.",
+          "phase_export_limit_entity": "Optionaler vorzeichenbehafteter Leistungssensor der Netzphase, an der der Akku einspeist (positiv = Bezug, negativ = Einspeisung). Wenn gesetzt, wird die Ausgangsleistung in jedem Zyklus und in jedem Betriebsmodus so begrenzt, dass die Einspeisung auf dieser Phase bei Grenze minus Puffer bleibt. Netz-, PV- und Hausverbrauchswerte bleiben echte Messwerte.",
+          "phase_export_limit_w": "Maximale Einspeisung auf der Akku-Phase in W (z. B. 800 W bei Balkonkraftwerken). 0 schaltet die Grenze ab.",
+          "phase_export_buffer_w": "Reserve in W, die von der Grenze abgezogen wird, um Laständerungen abzufangen. Die Phaseneinspeisung wird auf Grenze minus Puffer gehalten.",
+          "phase_export_fallback_output_w": "Obergrenze der Ausgangsleistung in W, solange der Phasensensor keinen gültigen oder aktuellen Wert liefert (älter als 2 Minuten). Die Leistung der weiteren PV-Sensoren auf dieser Phase (falls eingetragen) wird abgezogen, sonst wird nichts berechnet. Standard 800 W.",
+          "phase_export_pv_entities": "Leistungssensoren in W anderer PV-Quellen, die auf derselben Phase einspeisen. Nur relevant, solange der Phasensensor ausgefallen ist: Ihre Summe wird von der Fallback-Ausgangsleistung abgezogen, weil ein fester Wert allein die Einspeisegrenze nicht einhält, wenn weitere PV auf dieser Phase einspeist. Liefert dann auch einer dieser PV-Sensoren keinen gültigen Wert, zählt er nachts (Sonne unter dem Horizont) als 0 W; tagsüber wird die Ausgangsleistung auf 0 W begrenzt.",
           "pv_forecast_today_entity": "Optionaler Sensor mit der PV-Tagesprognose für heute, z. B. aus Solcast PV Forecast. Die Prognose ist nur ein zusätzlicher Planungs-Input und keine Voraussetzung für die Integration.",
           "pv_forecast_tomorrow_entity": "Optionaler Sensor mit der PV-Tagesprognose für morgen, z. B. aus Solcast PV Forecast. Die Prognose ist nur ein zusätzlicher Planungs-Input und keine Voraussetzung für die Integration.",
           "pv_forecast_config_entries": "Wähle eine oder mehrere Solarprognose-Integrationen aus, die auch im Home-Assistant-Energie-Dashboard verfügbar sind. Mehrere Quellen werden zusammengeführt.",
@@ -92,6 +108,10 @@
           "grid_import_entity": "Netzbezug (Split)",
           "grid_export_entity": "Netzeinspeisung (Split)",
           "shelly_pro_3em_host": "Hostname oder IP-Adresse des Shelly Pro 3EM Gen2",
+          "ksem_host": "KSEM-Hostname oder IP-Adresse",
+          "ksem_tls": "TLS verwenden (Port 802)",
+          "ksem_unit": "Modbus-Unit-ID",
+          "ksem_test": "Verbindung beim Absenden testen",
           "shelly_pro_3em_password": "Shelly-Pro-3EM-Passwort (optional)",
           "shelly_3em_host": "Hostname oder IP-Adresse des Shelly 3EM Gen1",
           "shelly_3em_password": "Shelly-3EM-Passwort (optional)"
@@ -101,6 +121,10 @@
           "grid_import_entity": "Sensor mit aktueller Netzbezugsleistung in Watt.",
           "grid_export_entity": "Sensor mit aktueller Netzeinspeisung in Watt.",
           "shelly_pro_3em_host": "Lokaler Hostname oder lokale IP-Adresse des Shelly Pro 3EM Gen2. Eine reservierte/statische Adresse verwenden. Für Modbus TCP Modbus in den Shelly-Einstellungen aktivieren (TCP-Port 502); Modbus verwendet das optionale HTTP-Passwort nicht.",
+          "ksem_host": "KSEM-Hostname oder IP-Adresse",
+          "ksem_tls": "TLS verwenden (Port 802)",
+          "ksem_unit": "Modbus-Unit-ID",
+          "ksem_test": "Verbindung beim Absenden testen",
           "shelly_pro_3em_password": "Optionales Gerätepasswort. Shelly verwendet lokal eine SHA-256-Digest-Anmeldung.",
           "shelly_3em_host": "Lokaler Hostname oder lokale IP-Adresse des klassischen Shelly 3EM. Eine reservierte/statische Adresse verwenden.",
           "shelly_3em_password": "Optionales Gerätepasswort. Gen1 verwendet unverschlüsselte HTTP-Basic-Authentifizierung; nur im vertrauenswürdigen lokalen Netzwerk verwenden."
@@ -114,6 +138,10 @@
           "grid_import_entity": "Netzbezug (Split)",
           "grid_export_entity": "Netzeinspeisung (Split)",
           "shelly_pro_3em_host": "Hostname oder IP-Adresse des Shelly Pro 3EM Gen2",
+          "ksem_host": "KSEM-Hostname oder IP-Adresse",
+          "ksem_tls": "TLS verwenden (Port 802)",
+          "ksem_unit": "Modbus-Unit-ID",
+          "ksem_test": "Verbindung beim Absenden testen",
           "shelly_pro_3em_password": "Shelly-Pro-3EM-Passwort (optional)",
           "shelly_3em_host": "Hostname oder IP-Adresse des Shelly 3EM Gen1",
           "shelly_3em_password": "Shelly-3EM-Passwort (optional)"
@@ -123,6 +151,10 @@
           "grid_import_entity": "Sensor mit aktueller Netzbezugsleistung in Watt.",
           "grid_export_entity": "Sensor mit aktueller Netzeinspeisung in Watt.",
           "shelly_pro_3em_host": "Lokaler Hostname oder lokale IP-Adresse des Shelly Pro 3EM Gen2. Eine reservierte/statische Adresse verwenden. Für Modbus TCP Modbus in den Shelly-Einstellungen aktivieren (TCP-Port 502); Modbus verwendet das optionale HTTP-Passwort nicht.",
+          "ksem_host": "KSEM-Hostname oder IP-Adresse",
+          "ksem_tls": "TLS verwenden (Port 802)",
+          "ksem_unit": "Modbus-Unit-ID",
+          "ksem_test": "Verbindung beim Absenden testen",
           "shelly_pro_3em_password": "Optionales Gerätepasswort. Shelly verwendet lokal eine SHA-256-Digest-Anmeldung.",
           "shelly_3em_host": "Lokaler Hostname oder lokale IP-Adresse des klassischen Shelly 3EM. Eine reservierte/statische Adresse verwenden.",
           "shelly_3em_password": "Optionales Gerätepasswort. Gen1 verwendet unverschlüsselte HTTP-Basic-Authentifizierung; nur im vertrauenswürdigen lokalen Netzwerk verwenden."
@@ -178,6 +210,11 @@
           "pv_entity": "PV-Leistung Sensor",
           "feed_in_tariff": "Einspeisevergütung",
           "dynamic_feed_in_price_entity": "Aktueller dynamischer Einspeisepreis (optional)",
+          "phase_export_limit_entity": "Leistung der Akku-Phase für Einspeisegrenze (optional)",
+          "phase_export_limit_w": "Einspeisegrenze auf der Akku-Phase",
+          "phase_export_buffer_w": "Sicherheitspuffer für die Phasen-Einspeisegrenze",
+          "phase_export_fallback_output_w": "Fallback-Ausgangsleistung bei ausgefallenem Phasensensor",
+          "phase_export_pv_entities": "Weitere PV-Leistungssensoren auf der Batteriephase (optional)",
           "pv_forecast_today_entity": "PV-Prognose heute (optional)",
           "pv_forecast_tomorrow_entity": "PV-Prognose morgen (optional)",
           "pv_forecast_config_entries": "Solarprognose-Quellen (optional)",
@@ -195,6 +232,11 @@
           "pv_entity": "Sensor mit der aktuellen PV-Leistung in Watt.",
           "feed_in_tariff": "Vergütung pro eingespeister kWh in ganzer Währung. Sie dient als Rückfallwert, wenn kein gültiger dynamischer Einspeisepreis verfügbar ist.",
           "dynamic_feed_in_price_entity": "Optionaler numerischer Home-Assistant-Sensor für den aktuellen dynamischen Einspeisepreis. Ein gültiger Sensorwert einschließlich null oder eines negativen Preises hat Vorrang vor der festen Einspeisevergütung.",
+          "phase_export_limit_entity": "Optionaler vorzeichenbehafteter Leistungssensor der Netzphase, an der der Akku einspeist (positiv = Bezug, negativ = Einspeisung). Wenn gesetzt, wird die Ausgangsleistung in jedem Zyklus und in jedem Betriebsmodus so begrenzt, dass die Einspeisung auf dieser Phase bei Grenze minus Puffer bleibt. Netz-, PV- und Hausverbrauchswerte bleiben echte Messwerte.",
+          "phase_export_limit_w": "Maximale Einspeisung auf der Akku-Phase in W (z. B. 800 W bei Balkonkraftwerken). 0 schaltet die Grenze ab.",
+          "phase_export_buffer_w": "Reserve in W, die von der Grenze abgezogen wird, um Laständerungen abzufangen. Die Phaseneinspeisung wird auf Grenze minus Puffer gehalten.",
+          "phase_export_fallback_output_w": "Obergrenze der Ausgangsleistung in W, solange der Phasensensor keinen gültigen oder aktuellen Wert liefert (älter als 2 Minuten). Die Leistung der weiteren PV-Sensoren auf dieser Phase (falls eingetragen) wird abgezogen, sonst wird nichts berechnet. Standard 800 W.",
+          "phase_export_pv_entities": "Leistungssensoren in W anderer PV-Quellen, die auf derselben Phase einspeisen. Nur relevant, solange der Phasensensor ausgefallen ist: Ihre Summe wird von der Fallback-Ausgangsleistung abgezogen, weil ein fester Wert allein die Einspeisegrenze nicht einhält, wenn weitere PV auf dieser Phase einspeist. Liefert dann auch einer dieser PV-Sensoren keinen gültigen Wert, zählt er nachts (Sonne unter dem Horizont) als 0 W; tagsüber wird die Ausgangsleistung auf 0 W begrenzt.",
           "pv_forecast_today_entity": "Optionaler Sensor mit der PV-Tagesprognose für heute, z. B. aus Solcast PV Forecast. Die Prognose ist nur ein zusätzlicher Planungs-Input und keine Voraussetzung für die Integration.",
           "pv_forecast_tomorrow_entity": "Optionaler Sensor mit der PV-Tagesprognose für morgen, z. B. aus Solcast PV Forecast. Die Prognose ist nur ein zusätzlicher Planungs-Input und keine Voraussetzung für die Integration.",
           "pv_forecast_config_entries": "Wähle eine oder mehrere Solarprognose-Integrationen aus, die auch im Home-Assistant-Energie-Dashboard verfügbar sind. Mehrere Quellen werden zusammengeführt.",
@@ -225,6 +267,11 @@
           "native_pv_entity": "Native PV-Leistung des Batteriesystems (optional)",
 		  "feed_in_tariff": "Einspeisevergütung",
           "dynamic_feed_in_price_entity": "Aktueller dynamischer Einspeisepreis (optional)",
+          "phase_export_limit_entity": "Leistung der Akku-Phase für Einspeisegrenze (optional)",
+          "phase_export_limit_w": "Einspeisegrenze auf der Akku-Phase",
+          "phase_export_buffer_w": "Sicherheitspuffer für die Phasen-Einspeisegrenze",
+          "phase_export_fallback_output_w": "Fallback-Ausgangsleistung bei ausgefallenem Phasensensor",
+          "phase_export_pv_entities": "Weitere PV-Leistungssensoren auf der Batteriephase (optional)",
           "pv_forecast_today_entity": "PV-Prognose heute (optional)",
           "pv_forecast_tomorrow_entity": "PV-Prognose morgen (optional)",
           "pv_forecast_config_entries": "Solarprognose-Quellen (optional)",
@@ -254,6 +301,11 @@
           "native_pv_entity": "Optionaler Sensor für die direkt am Batteriesystem angeschlossene PV-Leistung. Bei AC-Ladung erhält diese Leistung innerhalb der maximalen Ladeleistung Vorrang. Hier nicht den Sensor der gesamten Haus-PV auswählen.",
 		  "feed_in_tariff": "Vergütung pro eingespeister kWh in ganzer Währung. Sie dient als Rückfallwert, wenn kein gültiger dynamischer Einspeisepreis verfügbar ist.",
           "dynamic_feed_in_price_entity": "Optionaler numerischer Home-Assistant-Sensor für den aktuellen dynamischen Einspeisepreis. Ein gültiger Sensorwert einschließlich null oder eines negativen Preises hat Vorrang vor der festen Einspeisevergütung.",
+          "phase_export_limit_entity": "Optionaler vorzeichenbehafteter Leistungssensor der Netzphase, an der der Akku einspeist (positiv = Bezug, negativ = Einspeisung). Wenn gesetzt, wird die Ausgangsleistung in jedem Zyklus und in jedem Betriebsmodus so begrenzt, dass die Einspeisung auf dieser Phase bei Grenze minus Puffer bleibt. Netz-, PV- und Hausverbrauchswerte bleiben echte Messwerte.",
+          "phase_export_limit_w": "Maximale Einspeisung auf der Akku-Phase in W (z. B. 800 W bei Balkonkraftwerken). 0 schaltet die Grenze ab.",
+          "phase_export_buffer_w": "Reserve in W, die von der Grenze abgezogen wird, um Laständerungen abzufangen. Die Phaseneinspeisung wird auf Grenze minus Puffer gehalten.",
+          "phase_export_fallback_output_w": "Obergrenze der Ausgangsleistung in W, solange der Phasensensor keinen gültigen oder aktuellen Wert liefert (älter als 2 Minuten). Die Leistung der weiteren PV-Sensoren auf dieser Phase (falls eingetragen) wird abgezogen, sonst wird nichts berechnet. Standard 800 W.",
+          "phase_export_pv_entities": "Leistungssensoren in W anderer PV-Quellen, die auf derselben Phase einspeisen. Nur relevant, solange der Phasensensor ausgefallen ist: Ihre Summe wird von der Fallback-Ausgangsleistung abgezogen, weil ein fester Wert allein die Einspeisegrenze nicht einhält, wenn weitere PV auf dieser Phase einspeist. Liefert dann auch einer dieser PV-Sensoren keinen gültigen Wert, zählt er nachts (Sonne unter dem Horizont) als 0 W; tagsüber wird die Ausgangsleistung auf 0 W begrenzt.",
           "pv_forecast_today_entity": "Optionaler Sensor mit der PV-Tagesprognose für heute, z. B. aus Solcast PV Forecast. Die Prognose ist nur ein zusätzlicher Planungs-Input und keine Voraussetzung für die Integration.",
           "pv_forecast_tomorrow_entity": "Optionaler Sensor mit der PV-Tagesprognose für morgen, z. B. aus Solcast PV Forecast. Die Prognose ist nur ein zusätzlicher Planungs-Input und keine Voraussetzung für die Integration.",
           "pv_forecast_config_entries": "Wähle eine oder mehrere Solarprognose-Integrationen aus, die auch im Home-Assistant-Energie-Dashboard verfügbar sind. Mehrere Quellen werden zusammengeführt.",
@@ -277,21 +329,35 @@
       "group_not_found": "Die ausgewählte Batteriegruppe ist nicht mehr vorhanden.",
       "topology_record_in_use": "Der Eintrag wird noch von einem Geräteausgang oder Stromkreis verwendet.",
       "topology_record_missing": "Der ausgewählte Topologie-Eintrag ist nicht mehr vorhanden.",
+      "external_cooling_no_devices": "Es ist kein eingerichtetes Zendure-System für die Lüfterzuordnung verfügbar.",
+      "external_cooling_system_missing": "Das ausgewählte Zendure-System ist nicht mehr eingerichtet.",
+      "external_cooling_fan_required": "Wähle einen Home-Assistant-Lüfter oder -Schalter aus.",
       "surplus_load_missing": "Der ausgewählte Verbraucher ist nicht mehr vorhanden.",
       "surplus_device_missing": "Kein geeignetes Gerät gefunden"
     },
     "error": {
+      "phase_shelly_not_configured": "Bitte zuerst die Shelly-Pro-3EM-Verbindung einrichten.",
+      "phase_scope_shared": "Für die direkte Shelly-Phasenregelung eine separate Sensorzuordnung verwenden.",
+      "invalid_phase_grid_entities": "Mindestens einen eindeutigen vorzeichenbehafteten Netzsensor einer Phase zuordnen.",
+      "invalid_cell_idle_thresholds": "Die kritische Leerlaufschwelle muss unter der Warnschwelle liegen.",
       "invalid_cell_protection_dependencies": "Bitte zuerst Expertenmodus und Zellspannungsschutz aktivieren. Der Zellspannungsschutz benötigt den Expertenmodus.",
       "invalid_zensdk_ip": "Gib eine private IPv4-Adresse des Zendure-Geräts ein.",
       "invalid_surplus_load": "Wähle einen eindeutigen Schalter und gib gültige Werte für Leistung und Priorität ein.",
       "zensdk_ip_unsupported": "Dieses Zendure-Modell unterstützt keine direkten ZenSDK-Messwerte.",
       "zensdk_ip_clear_conflict": "Gib eine Adresse ein oder wähle automatische Erkennung, nicht beides.",
       "invalid_energy_scope": "Die Sensorzuordnung konnte nicht gespeichert werden. Prüfe die Netz-Messart und ob PV- oder Prognosequellen mehrfach zugeordnet sind.",
+      "phase_export_limit_unit": "Der Phasen-Leistungssensor muss in W oder kW messen.",
+      "phase_export_limit_buffer": "Der Puffer muss kleiner als die Grenze sein.",
+      "phase_export_limit_is_grid_sensor": "Der Phasen-Leistungssensor darf nicht der Netzsensor des gesamten Anschlusses sein. Wähle den Sensor der einzelnen Phase.",
+      "phase_export_limit_sensor_required": "Wähle den Leistungssensor der Phase.",
+      "phase_export_limit_sensor_conflict": "Der Phasen-Leistungssensor darf nicht zugleich als PV-Sensor eingetragen sein.",
+      "invalid_phase_export_limit_value": "Grenze, Puffer und Fallback-Ausgangsleistung müssen Zahlen ab 0 sein.",
       "duplicate_pv_source_name": "Dieser PV-Name wird für das Gerät bereits verwendet. Wähle ein anderes Gerät oder einen eindeutigen Namen.",
       "duplicate_pv_forecast": "Diese Prognosequelle ist bereits einer anderen PV-Anlage zugeordnet. Wähle eine eigene Prognosequelle.",
       "invalid_pv_source": "Gib einen gültigen Namen für die PV-Anlage ein.",
       "invalid_electrical_topology": "Die Topologie ist widersprüchlich. Prüfe Phase, Stromkreis und Lastbereich.",
-      "invalid_ace1500_mode": "Wähle eine gültige ACE-1500-Betriebsart aus."
+      "invalid_ace1500_mode": "Wähle eine gültige ACE-1500-Betriebsart aus.",
+      "invalid_external_cooling_limits": "Die obere Temperaturgrenze muss über der unteren liegen. Gib gültige Temperaturen ein."
     },
     "step": {
       "init": {
@@ -303,6 +369,7 @@
           "expert": "Expertenmodus",
           "dashboard": "HEMS-Dashboard",
           "smart_mode": "Zendure-SmartMode",
+          "external_cooling": "Externe Lüfterzuordnung",
           "surplus_loads": "Überschussverbraucher",
           "native_zendure": "Natives Zendure",
           "training": "Regelungstraining",
@@ -313,6 +380,16 @@
         "title": "HEMS-Dashboard",
         "description": "Aktiviere ein eigenes Battery-SmartFlow-AI-Seitenpanel mit Anlagenübersicht und Live-Status. Bei Neuinstallationen ist es standardmäßig eingeschaltet.",
         "data": {"hems_dashboard_enabled": "HEMS-Dashboard in der Seitenleiste anzeigen"}
+      },
+      "external_cooling": {
+        "title": "Zendure-System auswählen",
+        "description": "Wähle das System aus, dessen externen Lüfter-Schalter du zuordnen möchtest.",
+        "data": {"system_id": "Zendure-System"}
+      },
+      "external_cooling_fan": {
+        "title": "Externen Lüfter zuordnen",
+        "description": "Wähle für {system_name} eine Home-Assistant-Lüfter- oder Schalter-Entität. Die Temperatur wird direkt vom Zendure-System gelesen. Aktiviere ‚Zuordnung entfernen‘, um den Schalter wieder zu lösen.",
+        "data": {"fan_entity_id": "Lüfter oder Schalter", "clear_mapping": "Zuordnung entfernen"}
       },
       "smart_mode": {
         "title": "Zendure-SmartMode",
@@ -342,6 +419,7 @@
       "surplus_load_edit": {"title": "Überschussverbraucher bearbeiten", "data": {"entity_id": "Schalter", "rated_power_w": "Leistungsaufnahme (W)", "priority": "Priorität"}},
       "surplus_load_remove": {"title": "Überschussverbraucher entfernen", "data": {"entity_id": "Verbraucher"}},
       "systems_groups": {"title": "Systeme & Gruppen", "description": "Lege dauerhafte Gruppen für eingerichtete Systeme an. Neu erkannte Geräte bleiben ungruppiert, bis du sie zuordnest. Eine Gruppenmitgliedschaft aktiviert keine gleichzeitige Leistungsregelung.", "menu_options": {"group_create": "Gruppe anlegen", "group_edit_select": "Gruppe bearbeiten oder Systeme verschieben", "group_remove": "Gruppe entfernen"}},
+      "group_wizard_strategy": {"title": "Gruppenregelung", "data": {"ksem_host": "KSEM-Hostname oder IP-Adresse", "ksem_tls": "TLS verwenden (Port 802)", "ksem_unit": "Modbus-Unit-ID", "ksem_test": "Verbindung beim Absenden testen", "control_mode": "Gruppenregelung", "phase_source": "Quelle der Phasenmessung", "phase_l1_entity": "Netzleistung L1 mit Vorzeichen", "phase_l2_entity": "Netzleistung L2 mit Vorzeichen", "phase_l3_entity": "Netzleistung L3 mit Vorzeichen"}, "data_description": {"control_mode": "Gesamtsaldo nutzt die bisherige Summenregelung. Phasenbezogen verwendet vorzeichenbehaftete Messwerte der zugeordneten Phasen für die Nullbezugsregelung.", "phase_source": "Quelle der Phasenmessung"}},
       "group_create": {"title": "Batteriegruppe anlegen", "description": "Vergib einen Namen und füge optional eingerichtete Systeme hinzu. Die Gruppenregelung bleibt aus, bis du sie ausdrücklich aktivierst. Bereits einer anderen Gruppe zugeordnete Systeme werden beim Speichern verschoben.", "data": {"name": "Gruppenname", "members": "Systeme in der Gruppe", "control_enabled": "Gestufte Gruppenregelung aktivieren", "balancing_policy": "Balancing-Strategie", "soc_delta_pct": "SoC-Abstand zum Wechsel (%)", "objective": "Gruppenziel", "peak_import_limit_w": "Maximaler Netzbezug (W)", "ups_charge_target_soc_pct": "USV-Ladeziel (SoC %)", "ups_reserve_soc_pct": "USV-Reserve (SoC %)"}, "data_description": {"control_enabled": "Steuert diese Gruppe produktiv, aber nur bei aktivierter Integrationssteuerung sowie gültiger Sensorzuordnung, elektrischer Topologie, eingerichteten Geräten und bestandenen Schutzprüfungen."}},
       "group_edit_select": {"title": "Batteriegruppe auswählen", "data": {"group_id": "Gruppe"}},
       "group_edit": {"title": "Batteriegruppe bearbeiten", "description": "Bereits einer anderen Gruppe zugeordnete Systeme werden beim Speichern verschoben. Entfernte Systeme bleiben eingerichtet und ungruppiert.", "data": {"name": "Gruppenname", "members": "Systeme in der Gruppe", "control_enabled": "Gestufte Gruppenregelung aktivieren", "balancing_policy": "Balancing-Strategie", "soc_delta_pct": "SoC-Abstand zum Wechsel (%)", "objective": "Gruppenziel", "peak_import_limit_w": "Maximaler Netzbezug (W)", "ups_charge_target_soc_pct": "USV-Ladeziel (SoC %)", "ups_reserve_soc_pct": "USV-Reserve (SoC %)"}, "data_description": {"control_enabled": "Steuert diese Gruppe produktiv, aber nur bei aktivierter Integrationssteuerung sowie gültiger Sensorzuordnung, elektrischer Topologie, eingerichteten Geräten und bestandenen Schutzprüfungen."}},
@@ -357,9 +435,11 @@
       "energy_scope_create": {"title": "Sensorzuordnung anlegen", "description": "Wähle Gruppen und Netz-/Preiskontext. Im nächsten Schritt kannst du PV-Anlagen hinzufügen und die jeweilige Prognosequelle zuordnen.", "data": {"name": "Bezeichnung", "group_ids": "Zugeordnete Batteriegruppen", "grid_mode": "Netz-Messart", "grid_power_entities": "Vorzeichenbehaftete Netzsensoren", "grid_phase_power_entities": "Vorzeichenbehaftete Netzsensoren je Phase", "grid_import_entities": "Netzbezugssensoren", "grid_export_entities": "Netzeinspeisungssensoren", "price_entity": "Aktueller Bezugspreis-Sensor", "export_price_entity": "Dynamischer Einspeisepreis-Sensor"}, "data_description": {"grid_power_entities": "Gesamtleistung am Netzanschluss in Watt: Bezug positiv, Einspeisung negativ. Im vorzeichenbehafteten Modus verwenden.", "grid_phase_power_entities": "Einzelne Phasenleistungen in Watt mit demselben Vorzeichen. Alternative zum Gesamtsensor; falls beides gewählt ist, hat der Gesamtsensor Vorrang.", "grid_import_entities": "Aktuelle Netzbezugsleistung in Watt. Nur bei getrennter Messung verwenden; zusammen mit einem Einspeisesensor auswählen.", "grid_export_entities": "Aktuelle Netzeinspeiseleistung in Watt. Nur bei getrennter Messung verwenden; zusammen mit einem Bezugssensor auswählen."}},
       "energy_scope_edit_select": {"title": "Sensorzuordnung auswählen", "data": {"scope_id": "Sensorzuordnung"}},
       "energy_scope_edit": {"title": "Sensorzuordnung bearbeiten", "description": "Im vorzeichenbehafteten Modus werden Netzsensoren summiert. Im getrennten Modus werden Bezug und Einspeisung separat summiert. Jede Batteriegruppe kann nur einer Sensorzuordnung zugeordnet sein.", "data": {"name": "Bezeichnung", "group_ids": "Zugeordnete Batteriegruppen", "grid_mode": "Netz-Messart", "grid_power_entities": "Vorzeichenbehaftete Netzsensoren", "grid_phase_power_entities": "Vorzeichenbehaftete Netzsensoren je Phase", "grid_import_entities": "Netzbezugssensoren", "grid_export_entities": "Netzeinspeisungssensoren", "price_entity": "Aktueller Bezugspreis-Sensor", "export_price_entity": "Dynamischer Einspeisepreis-Sensor"}, "data_description": {"grid_power_entities": "Gesamtleistung am Netzanschluss in Watt: Bezug positiv, Einspeisung negativ. Im vorzeichenbehafteten Modus verwenden.", "grid_phase_power_entities": "Einzelne Phasenleistungen in Watt mit demselben Vorzeichen. Alternative zum Gesamtsensor; falls beides gewählt ist, hat der Gesamtsensor Vorrang.", "grid_import_entities": "Aktuelle Netzbezugsleistung in Watt. Nur bei getrennter Messung verwenden; zusammen mit einem Einspeisesensor auswählen.", "grid_export_entities": "Aktuelle Netzeinspeiseleistung in Watt. Nur bei getrennter Messung verwenden; zusammen mit einem Bezugssensor auswählen."}},
-      "energy_scope_pv_sources": {"title": "PV- und Prognosequellen", "description": "PV-Anlagen und Prognosen werden gemeinsam zugeordnet, damit unterschiedliche Dachausrichtungen getrennt bleiben. Die Messart unterscheidet einen Gesamtsensor von einzelnen Komponentensensoren.", "menu_options": {"energy_scope_edit": "Sensorzuordnung bearbeiten", "energy_scope_pv_add": "PV-Anlage und Prognose zuordnen", "energy_scope_pv_remove_select": "PV-Anlage entfernen", "energy_scope_save": "Sensorzuordnung speichern"}},
+      "energy_scope_pv_sources": {"title": "PV- und Prognosequellen", "description": "PV-Anlagen und Prognosen werden gemeinsam zugeordnet, damit unterschiedliche Dachausrichtungen getrennt bleiben. Die Messart unterscheidet einen Gesamtsensor von einzelnen Komponentensensoren.", "menu_options": {"energy_scope_edit": "Sensorzuordnung bearbeiten", "energy_scope_pv_add": "PV-Anlage und Prognose zuordnen", "energy_scope_pv_remove_select": "PV-Anlage entfernen", "energy_scope_phase_limit": "Phasen-Einspeisegrenze anlegen oder ändern", "energy_scope_phase_limit_remove_select": "Phasen-Einspeisegrenze entfernen", "energy_scope_save": "Sensorzuordnung speichern"}},
       "energy_scope_pv_add": {"title": "PV-Anlage hinzufügen", "description": "Wähle einen Gesamtsensor oder mehrere Komponentensensoren. Ordne nur Prognosen zu, die diese PV-Anlage abbilden.", "data": {"source_name": "Name der PV-Anlage", "source_mode": "Messart", "power_entities": "PV-Leistungssensoren", "installed_power_wp": "Installierte PV-Leistung (Wp)", "forecast_entry_ids": "Prognosequellen für diese PV-Anlage", "device_id": "Batteriesystem für diese PV-Prognose (optional)"}},
       "group_wizard_pv_add": {"title": "PV-Anlage hinzufügen", "description": "Wähle einen Gesamtsensor oder mehrere Komponentensensoren. Ordne nur Prognosen zu, die diese PV-Anlage abbilden.", "data": {"source_name": "Name der PV-Anlage", "source_mode": "Messart", "power_entities": "PV-Leistungssensoren", "installed_power_wp": "Installierte PV-Leistung (Wp)", "forecast_entry_ids": "Prognosequellen für diese PV-Anlage", "device_id": "Batteriesystem für diese PV-Prognose (optional)"}},
+      "energy_scope_phase_limit": {"title": "Phasen-Einspeisegrenze", "description": "Optionale Grenze für die Netto-Einspeisung auf einer physischen Phase, gemessen am Netzmesspunkt dieser Phase. Alle Batterien dieser Zuordnung auf der Phase teilen sich den verfügbaren Spielraum. Gemessene Netz-, PV- und Hauslastwerte bleiben unverändert; begrenzt wird nur die angeforderte Entladeleistung. Ordne jeden Batterieausgang in der elektrischen Topologie einem Stromkreis mit seiner Phase zu.", "data": {"phase": "Phase", "phase_power_entity": "Vorzeichenbehafteter Leistungssensor dieser Phase (positiv = Bezug, negativ = Einspeisung)", "phase_export_limit_w": "Einspeisegrenze auf dieser Phase (W)", "phase_export_buffer_w": "Sicherheitspuffer (W)", "phase_export_fallback_output_w": "Fallback-Ausgangsleistung bei ausgefallenem Phasensensor (W)", "phase_export_pv_entities": "Weitere PV-Leistungssensoren auf dieser Phase (optional)"}},
+      "energy_scope_phase_limit_remove_select": {"title": "Phasen-Einspeisegrenze entfernen", "data": {"phase": "Phase"}},
       "energy_scope_pv_remove_select": {"title": "PV-Anlage entfernen", "data": {"source_id": "PV-Anlage"}},
       "energy_scope_remove_select": {"title": "Sensorzuordnung entfernen", "description": "Beim Entfernen bleiben Batteriegruppen und Geräte unverändert.", "data": {"scope_id": "Sensorzuordnung"}},
       "training_start": {
@@ -402,6 +482,7 @@
         "title": "Battery SmartFlow AI einstellen – Expertenmodus",
         "description": "Erweiterte Schutz-, Diagnose- und Planungsfunktionen. Die lernbasierte Ladefenster-Planung wird automatisch verwendet, sobald genügend Lerndaten vorhanden sind. Bei Bedarf kann sie hier deaktiviert werden. Für den Zellspannungs-Schutz muss zuerst der Expertenmodus aktiviert werden.",
         "data": {
+          "discharge_grid_target_w": "Ziel-Netzbezug beim Entladen",
           "expert_mode_enabled": "Expertenmodus aktivieren",
           "full_charge_maintenance_enabled": "Volladungswartung verwenden",
           "cold_protection_wakeup_enabled": "Batterieheizung bei Kälteschutz anstoßen (SF2400Pro-Test)",
@@ -411,6 +492,7 @@
           "native_capacity_override_kwh": "Gesamtkapazität bei unbekanntem Pack-Profil (kWh)"
         },
         "data_description": {
+          "discharge_grid_target_w": "Angestrebter Netzbezug während der Entladung. 0 W zielt auf einen ausgeglichenen Netzanschluss. Ein kleiner positiver Wert kann unbeabsichtigte Einspeisung reduzieren.",
           "expert_mode_enabled": "Aktiviert den erweiterten Expertenbereich für zusätzliche Schutz- und Diagnosefunktionen.",
           "full_charge_maintenance_enabled": "Erlaubt BSFAI, zu günstigen Zeitpunkten eine schonende Volladung zu planen. Dies ist kein BMS-Kalibrierungsbefehl.",
           "cold_protection_wakeup_enabled": "Experimentell: Bei bestätigtem Kälteschutz und PV-Tagesprognose den AC-Eingangsmodus anfordern. Die Grenze bleibt bei 0 W, solange die separate 50-W-Option nicht aktiviert ist. Andere Schutzsperren bleiben bestehen.",
@@ -427,7 +509,12 @@
           "expert_mode_enabled": "Expertenmodus aktivieren",
           "cell_voltage_protection_enabled": "Zellspannungs-Schutz aktivieren",
           "adaptive_cell_protection": "Adaptiven Zellschutz aktivieren",
-          "full_charge_maintenance_enabled": "Regelmäßige Vollladungswartung aktivieren"
+          "full_charge_maintenance_enabled": "Regelmäßige Vollladungswartung aktivieren",
+          "cell_notice_interval_min": "Mindestabstand zwischen Hinweisen (Minuten)",
+          "cell_idle_monitoring": "Zellspannung im stabilen Leerlauf zusätzlich beobachten",
+          "cell_idle_warning_v": "Leerlauf-Warnschwelle (V)",
+          "cell_idle_critical_v": "Kritische Leerlauf-Beobachtungsschwelle (V)",
+          "cell_notice_ha_notifications": "Ernsthafte Schutzereignisse in Home Assistant melden"
         }
       },
       "expert_cell_voltage": {
@@ -496,7 +583,8 @@
         "split": "Zwei Sensoren (Bezug und Einspeisung)",
         "shelly_pro_3em": "Shelly Pro 3EM Gen2 (lokales HTTP)",
         "shelly_pro_3em_modbus": "Shelly Pro 3EM Gen2 (Modbus TCP)",
-        "shelly_3em": "Shelly 3EM Gen1 (lokal)"
+        "shelly_3em": "Shelly 3EM Gen1 (lokal)",
+        "kostal_ksem": "KOSTAL KSEM (Modbus TCP)"
       }
     },
     "energy_scope_grid_mode": {
@@ -513,6 +601,8 @@
       }
     },
     "balancing_policy": {"options": {"energy_weighted": "Energiegewichtet", "soc_delta": "Nach SoC-Abstand"}},
+    "group_control_mode": {"options": {"aggregate": "Gesamtsaldo", "phase_aware": "Phasenbezogen"}},
+    "group_phase_source": {"options": {"ha": "Home-Assistant-Sensoren", "kostal_ksem": "KOSTAL KSEM (Modbus TCP)", "shelly_pro_3em": "Shelly Pro 3EM (direkt)"}},
     "group_objective": {"options": {"near_zero": "Eigenverbrauch / nahe 0 W", "peak_shaving": "Lastspitzen kappen", "pv_storage": "PV-Überschuss speichern", "ups_price_arbitrage": "USV-Preis-Arbitrage"}},
     "ace1500_mode": {"options": {"hub_paired": "Mit Hub gekoppelt", "standalone": "Standalone (nur Laden)"}}
   },
@@ -592,7 +682,11 @@
     },
     "sensor": {
       "surplus_load_preview_status": {"name": "Überschussverbraucher-Steuerung", "state": {"not_configured": "Keine Verbraucher eingerichtet", "configuration_invalid": "Konfiguration ungültig", "ready": "Einschalten empfohlen", "telemetry_unavailable": "Messwerte fehlen", "grid_import": "Netzbezug aktiv", "battery_discharge": "Batterie entlädt", "batteries_not_full": "Batterie noch nicht voll", "switch_unavailable": "Schalter nicht erreichbar", "all_on": "Alle Verbraucher bereits an", "waiting_for_surplus": "Warte auf stabilen Überschuss", "consumer_activated": "Verbraucher eingeschaltet", "consumer_deactivated": "Verbraucher ausgeschaltet", "switch_error": "Schaltvorgang nicht bestätigt", "control_disabled": "Automatische Schaltung deaktiviert"}},
+      "external_cooling_status": {"name": "Externe Lüfterkühlung", "state": {"not_configured": "Nicht eingerichtet", "idle": "Bereit", "cooling": "Kühlung aktiv", "warning": "Prüfen erforderlich"}},
       "grid_power": {"name": "Netzleistung"},
+      "ksem_phase_a_power": {"name": "Netzleistung L1"},
+      "ksem_phase_b_power": {"name": "Netzleistung L2"},
+      "ksem_phase_c_power": {"name": "Netzleistung L3"},
       "grid_phase_a_power": {"name": "Shelly-Netzleistung Phase A"},
       "grid_phase_b_power": {"name": "Shelly-Netzleistung Phase B"},
       "grid_phase_c_power": {"name": "Shelly-Netzleistung Phase C"},
@@ -625,7 +719,7 @@
       "native_hardware_reverse_flow": {"name": "Rückfluss", "state": {"inactive": "Inaktiv", "active": "Aktiv", "unknown": "Unbekannt"}},
       "native_hardware_offgrid_mode": {"name": "Off-Grid-Modus", "state": {"standard": "Standard", "economic": "Wirtschaftlich", "disabled": "Deaktiviert", "unknown": "Unbekannt"}},
       "native_hardware_error_status": {"name": "Fehlerstatus", "state": {"no_error": "Kein Fehler", "error": "Fehler", "unknown": "Unbekannt"}},
-      "native_hardware_online": {"name": "Online-Status", "state": {"online": "Online", "offline": "Offline"}}, "native_hardware_soc_pct": {"name": "Ladezustand"}, "native_hardware_charge_power_w": {"name": "Ladeleistung"}, "native_hardware_discharge_power_w": {"name": "Entladeleistung"}, "native_hardware_ac_input_power_w": {"name": "AC-Eingangsleistung"}, "native_hardware_ac_output_power_w": {"name": "AC-Ausgangsleistung"}, "native_hardware_pv_power_w": {"name": "PV-Leistung"}, "native_hardware_mode": {"name": "Betriebsmodus", "state": {"idle": "Bereitschaft", "charge": "Laden", "discharge": "Entladen", "unknown": "Unbekannt"}}, "native_hardware_temperature_c": {"name": "Temperatur"}, "native_hardware_cell_temperature_c": {"name": "Maximale Zelltemperatur"}, "native_hardware_battery_voltage_v": {"name": "Batteriespannung"}, "native_hardware_voltage_v": {"name": "Spannung"}, "native_hardware_current_a": {"name": "Strom"}, "native_hardware_cell_min_v": {"name": "Niedrigste Zellspannung"}, "native_hardware_cell_max_v": {"name": "Höchste Zellspannung"}, "native_hardware_state_code": {"name": "Statuscode"}, "native_hardware_pack_type": {"name": "Pack-Typ"}, "native_hardware_fault_code": {"name": "Fehlercode"}, "native_hardware_protection_active": {"name": "Schutz aktiv"}, "native_hardware_firmware": {"name": "Firmware"}, "native_hardware_product_id": {"name": "Produkt-ID"}, "native_hardware_profile": {"name": "Geräteprofil"}, "native_hardware_zensdk_success_source": {"name": "Zuletzt erfolgreiche ZenSDK-Verbindung", "state": {"not_used": "Nicht verwendet", "fixed_ip": "Feste IP-Adresse", "device_list_ip": "Geräte-IP aus Zendure-Geräteliste", "mdns": "mDNS-Hostname", "unknown": "Noch keine erfolgreiche Verbindung"}}, "native_hardware_zensdk_ip_address": {"name": "Feste ZenSDK-IP-Adresse"}, "native_hardware_transport": {"name": "Kommunikationsweg", "state": {"home_assistant": "Home Assistant / Z-HA", "cloud_mqtt": "Cloud", "local_mqtt": "Lokal", "zensdk": "ZenSDK"}}, "native_hardware_control_state": {"name": "Steuerungsstatus", "state": {"observation": "Beobachtung", "eligible": "Steuerbar", "enabled": "Freigegeben", "active": "Aktiv gesteuert", "hems_blocked": "Durch HEMS blockiert", "unsupported": "Nicht unterstützt", "offline": "Offline"}}, "native_hardware_hems": {"name": "Zendure HEMS", "state": {"active": "Aktiv", "inactive": "Inaktiv", "unknown": "Unbekannt", "stale": "Veraltet", "invalid": "Ungültig", "unsupported": "Nicht unterstützt"}}, "native_hardware_last_message": {"name": "Letzter Datenempfang"},
+      "native_hardware_online": {"name": "Online-Status", "state": {"online": "Online", "offline": "Offline"}}, "native_hardware_soc_pct": {"name": "Ladezustand"}, "native_hardware_charge_power_w": {"name": "Ladeleistung"}, "native_hardware_discharge_power_w": {"name": "Entladeleistung"}, "native_hardware_ac_input_power_w": {"name": "AC-Eingangsleistung"}, "native_hardware_ac_output_power_w": {"name": "AC-Ausgangsleistung"}, "native_hardware_pv_power_w": {"name": "PV-Leistung"}, "native_hardware_mode": {"name": "Betriebsmodus", "state": {"idle": "Bereitschaft", "charge": "Laden", "discharge": "Entladen", "unknown": "Unbekannt"}}, "group_system_max_temperature_c": {"name": "Höchste Systemtemperatur"}, "native_hardware_temperature_c": {"name": "Temperatur"}, "native_hardware_cell_temperature_c": {"name": "Maximale Zelltemperatur"}, "native_hardware_battery_voltage_v": {"name": "Batteriespannung"}, "native_hardware_voltage_v": {"name": "Spannung"}, "native_hardware_current_a": {"name": "Strom"}, "native_hardware_cell_min_v": {"name": "Niedrigste Zellspannung"}, "native_hardware_cell_max_v": {"name": "Höchste Zellspannung"}, "native_hardware_state_code": {"name": "Statuscode"}, "native_hardware_pack_type": {"name": "Pack-Typ"}, "native_hardware_fault_code": {"name": "Fehlercode"}, "native_hardware_protection_active": {"name": "Schutz aktiv"}, "native_hardware_firmware": {"name": "Firmware"}, "native_hardware_product_id": {"name": "Produkt-ID"}, "native_hardware_profile": {"name": "Geräteprofil"}, "native_hardware_zensdk_success_source": {"name": "Zuletzt erfolgreiche ZenSDK-Verbindung", "state": {"not_used": "Nicht verwendet", "fixed_ip": "Feste IP-Adresse", "device_list_ip": "Geräte-IP aus Zendure-Geräteliste", "mdns": "mDNS-Hostname", "unknown": "Noch keine erfolgreiche Verbindung"}}, "native_hardware_zensdk_ip_address": {"name": "Feste ZenSDK-IP-Adresse"}, "native_hardware_transport": {"name": "Kommunikationsweg", "state": {"home_assistant": "Home Assistant / Z-HA", "cloud_mqtt": "Cloud", "local_mqtt": "Lokal", "zensdk": "ZenSDK"}}, "native_hardware_control_state": {"name": "Steuerungsstatus", "state": {"observation": "Beobachtung", "eligible": "Steuerbar", "enabled": "Freigegeben", "active": "Aktiv gesteuert", "hems_blocked": "Durch HEMS blockiert", "unsupported": "Nicht unterstützt", "offline": "Offline"}}, "native_hardware_hems": {"name": "Zendure HEMS", "state": {"active": "Aktiv", "inactive": "Inaktiv", "unknown": "Unbekannt", "stale": "Veraltet", "invalid": "Ungültig", "unsupported": "Nicht unterstützt"}}, "native_hardware_last_message": {"name": "Letzter Datenempfang"},
       "device_profile": {
         "name": "Aktives Geräteprofil"
       },
@@ -998,6 +1092,7 @@
           "emergency_charge": "Notladung"
         }
       },
+      "phase_export_limit_status": {"name": "Phasen-Einspeisegrenze", "state": {"disabled": "Nicht eingerichtet", "ok": "Innerhalb der Grenze", "limiting": "Begrenzt die Entladung", "fallback": "Phasensensor ausgefallen, Fallback-Leistung"}},
       "shadow_allocation_status": {
         "name": "Schattenverteilung",
         "state": {
@@ -1308,6 +1403,7 @@
           "output_inside_deadband": "Ausgang innerhalb der Totzone",
           "output_increase_to_reduce_import": "Ausgang erhöhen, um Netzbezug zu senken",
           "output_fast_increase_to_reduce_import": "Ausgang schnell erhöhen, um Netzbezug zu senken",
+          "phase_export_hold_repeated_reading": "Ausgang während der Beruhigung des Phasenmesswerts gehalten",
           "output_decrease_to_avoid_export": "Ausgang senken, um Einspeisung zu vermeiden",
           "output_fast_decrease_to_avoid_export": "Ausgang schnell senken, um Einspeisung zu vermeiden",
           "output_inside_deadband_near_zero_persistent_import_trim": "Ausgang in Totzone mit Nullpunkt-Nachregelung",

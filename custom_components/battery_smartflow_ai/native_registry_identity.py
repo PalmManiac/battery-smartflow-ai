@@ -30,3 +30,21 @@ def native_pack_device_identifier(public_id: str) -> tuple[str, str]:
     if not public_id:
         raise ValueError("public_id must not be empty")
     return DOMAIN, f"native_zendure_pack_{public_id}"
+
+
+def is_managed_group_power_sensor(
+    unique_id: str, entry_id: str, group_id: str, members: tuple[str, ...]
+) -> bool:
+    """Identify a BSFAI power sensor belonging to the actively controlled group."""
+    power_keys = (
+        "charge_power_w", "discharge_power_w", "ac_input_power_w",
+        "ac_output_power_w", "power_w",
+    )
+    return any(
+        unique_id == f"{DOMAIN}_{entry_id}_group_{group_id}_{key}"
+        or any(
+            unique_id == native_hardware_unique_id(entry_id, "main", member, key)
+            for member in members
+        )
+        for key in power_keys
+    )

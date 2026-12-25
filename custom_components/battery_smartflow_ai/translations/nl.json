@@ -11,6 +11,12 @@
       "debug_recording_already_stopped": "De debugopname is al gestopt."
     },
     "error": {
+      "phase_export_limit_unit": "De vermogenssensor van de fase moet in W of kW meten.",
+      "phase_export_limit_buffer": "De buffer moet kleiner zijn dan de limiet.",
+      "phase_export_limit_is_grid_sensor": "De vermogenssensor van de fase mag niet de netsensor van de hele aansluiting zijn. Kies de sensor van de afzonderlijke fase.",
+      "invalid_ksem_settings": "Controleer het KSEM-adres en de unit-ID.",
+      "ksem_connection_failed": "KSEM-verbinding mislukt. Controleer adres, TCP-slave en netwerk.",
+      "ksem_tls_failed": "TLS-verificatie mislukt. Controleer certificaat en hostnaam.",
       "invalid_shelly_host": "Vul alleen een hostnaam of IP-adres in, zonder schema, poort of pad.",
       "grid_split_missing": "Bij gebruik van twee sensoren moeten zowel netafname als netteruglevering zijn geselecteerd.",
       "unsupported_device": "Niet-ondersteund apparaatmodel.",
@@ -52,7 +58,12 @@
 		  "offgrid_power_entity": "Off-grid vermogen / eilandstopcontact (optioneel)",
           "offgrid_mode_entity": "Off-grid modus (optioneel)",
 		  "feed_in_tariff": "Terugleververgoeding",
-          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)"
+          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
+          "phase_export_limit_entity": "Vermogen van de batterijfase voor teruglevergrens (optioneel)",
+          "phase_export_limit_w": "Teruglevergrens op de batterijfase",
+          "phase_export_buffer_w": "Veiligheidsmarge voor de fase-teruglevergrens",
+          "phase_export_fallback_output_w": "Terugvalvermogen bij uitval van de fasesensor",
+          "phase_export_pv_entities": "Andere PV-vermogenssensoren op de batterijfase (optioneel)"
         },
         "data_description": {
           "device_profile": "Kies het passende apparaatprofiel voor je Zendure-systeem. Het profiel bevat afgestemde regelparameters.",
@@ -81,7 +92,12 @@
 		  "offgrid_power_entity": "Optionele sensor voor het vermogen van het Zendure off-grid / eilandstopcontact. Positieve waarden worden geïnterpreteerd als een actieve belasting op het eilandstopcontact.",
           "offgrid_mode_entity": "Optionele Home Assistant-select voor de Zendure off-gridmodus. Als deze is ingesteld, voegt BSFAI een aparte bediening toe en stuurt handmatige keuzes door naar deze select. De modus wordt nooit automatisch gewijzigd.",
 		  "feed_in_tariff": "Vergoeding per teruggeleverde kWh in dezelfde valuta-eenheid als de stroomprijzen. Deze dient als terugvalwaarde wanneer geen geldige dynamische terugleverprijs beschikbaar is.",
-          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding."
+          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
+          "phase_export_limit_entity": "Optionele vermogenssensor met teken van de netfase waarop de batterij teruglevert (positief = afname, negatief = teruglevering). Indien ingesteld, wordt het uitgangscommando elke cyclus begrensd zodat de teruglevering op deze fase op de grens min de marge blijft, in elke bedrijfsmodus. Alle net-, PV- en huisverbruikswaarden blijven de werkelijke meetwaarden.",
+          "phase_export_limit_w": "Maximale teruglevering op de batterijfase in W (bijv. 800 W voor stekkersystemen). 0 schakelt de grens uit.",
+          "phase_export_buffer_w": "Reserve in W die van de grens wordt afgetrokken om lastwisselingen op te vangen. De teruglevering op de fase wordt op de grens min de marge gehouden.",
+          "phase_export_fallback_output_w": "Maximaal uitgangsvermogen in W zolang de fasesensor geen geldige of actuele waarde levert (ouder dan 2 minuten). Het vermogen van de andere PV-sensoren op deze fase (indien ingesteld) wordt afgetrokken; verder wordt niets berekend. Standaard 800 W.",
+          "phase_export_pv_entities": "Vermogenssensoren in W van andere PV-bronnen die op dezelfde fase terugleveren. Alleen gebruikt zolang de fasesensor uitvalt: hun som wordt van het terugvalvermogen afgetrokken, omdat een vast vermogen alleen de teruglevergrens niet kan garanderen wanneer andere PV op deze fase teruglevert. Levert een van deze PV-sensoren dan ook geen geldige waarde, dan telt hij ’s nachts (zon onder de horizon) als 0 W; overdag wordt het uitgangsvermogen tot 0 W begrensd."
         }
       },
       "reconfigure_grid": {
@@ -92,6 +108,10 @@
           "grid_import_entity": "Netafname (split)",
           "grid_export_entity": "Netteruglevering (split)",
           "shelly_pro_3em_host": "Hostnaam of IP-adres van de Shelly Pro 3EM Gen2",
+          "ksem_host": "KSEM-hostnaam of IP-adres",
+          "ksem_tls": "TLS gebruiken (poort 802)",
+          "ksem_unit": "Modbus-unit-ID",
+          "ksem_test": "Verbinding testen bij verzenden",
           "shelly_pro_3em_password": "Shelly Pro 3EM-wachtwoord (optioneel)",
           "shelly_3em_host": "Hostnaam of IP-adres van de Shelly 3EM Gen1",
           "shelly_3em_password": "Shelly 3EM-wachtwoord (optioneel)"
@@ -101,6 +121,10 @@
           "grid_import_entity": "Sensor met actuele netafname in watt.",
           "grid_export_entity": "Sensor met actuele netteruglevering in watt.",
           "shelly_pro_3em_host": "Lokale hostnaam of IP-adres van de Shelly Pro 3EM Gen2. Gebruik een gereserveerd of statisch adres. Schakel voor Modbus TCP Modbus in via de Shelly-instellingen (TCP-poort 502); Modbus gebruikt het optionele HTTP-wachtwoord niet.",
+          "ksem_host": "KSEM-hostnaam of IP-adres",
+          "ksem_tls": "TLS gebruiken (poort 802)",
+          "ksem_unit": "Modbus-unit-ID",
+          "ksem_test": "Verbinding testen bij verzenden",
           "shelly_pro_3em_password": "Optioneel apparaatwachtwoord. Shelly gebruikt lokale SHA-256-digest-authenticatie.",
           "shelly_3em_host": "Lokale hostnaam of IP-adres van de klassieke Shelly 3EM. Gebruik een gereserveerd of statisch adres.",
           "shelly_3em_password": "Optioneel wachtwoord. Gen1 gebruikt HTTP Basic-authenticatie zonder versleuteling; gebruik dit alleen op een vertrouwd lokaal netwerk."
@@ -114,6 +138,10 @@
           "grid_import_entity": "Netafname (split)",
           "grid_export_entity": "Netteruglevering (split)",
           "shelly_pro_3em_host": "Hostnaam of IP-adres van de Shelly Pro 3EM Gen2",
+          "ksem_host": "KSEM-hostnaam of IP-adres",
+          "ksem_tls": "TLS gebruiken (poort 802)",
+          "ksem_unit": "Modbus-unit-ID",
+          "ksem_test": "Verbinding testen bij verzenden",
           "shelly_pro_3em_password": "Shelly Pro 3EM-wachtwoord (optioneel)",
           "shelly_3em_host": "Hostnaam of IP-adres van de Shelly 3EM Gen1",
           "shelly_3em_password": "Shelly 3EM-wachtwoord (optioneel)"
@@ -123,6 +151,10 @@
           "grid_import_entity": "Sensor met actuele netafname in watt.",
           "grid_export_entity": "Sensor met actuele netteruglevering in watt.",
           "shelly_pro_3em_host": "Lokale hostnaam of IP-adres van de Shelly Pro 3EM Gen2. Gebruik een gereserveerd of statisch adres. Schakel voor Modbus TCP Modbus in via de Shelly-instellingen (TCP-poort 502); Modbus gebruikt het optionele HTTP-wachtwoord niet.",
+          "ksem_host": "KSEM-hostnaam of IP-adres",
+          "ksem_tls": "TLS gebruiken (poort 802)",
+          "ksem_unit": "Modbus-unit-ID",
+          "ksem_test": "Verbinding testen bij verzenden",
           "shelly_pro_3em_password": "Optioneel apparaatwachtwoord. Shelly gebruikt lokale SHA-256-digest-authenticatie.",
           "shelly_3em_host": "Lokale hostnaam of IP-adres van de klassieke Shelly 3EM. Gebruik een gereserveerd of statisch adres.",
           "shelly_3em_password": "Optioneel wachtwoord. Gen1 gebruikt HTTP Basic-authenticatie zonder versleuteling; gebruik dit alleen op een vertrouwd lokaal netwerk."
@@ -186,7 +218,12 @@
           "grid_import_entity": "Netafname (split)",
           "grid_export_entity": "Netteruglevering (split)",
           "feed_in_tariff": "Terugleververgoeding",
-          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)"
+          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
+          "phase_export_limit_entity": "Vermogen van de batterijfase voor teruglevergrens (optioneel)",
+          "phase_export_limit_w": "Teruglevergrens op de batterijfase",
+          "phase_export_buffer_w": "Veiligheidsmarge voor de fase-teruglevergrens",
+          "phase_export_fallback_output_w": "Terugvalvermogen bij uitval van de fasesensor",
+          "phase_export_pv_entities": "Andere PV-vermogenssensoren op de batterijfase (optioneel)"
         },
         "data_description": {
           "additional_battery_charge_entity": "Optionele vermogenssensor in W. Een positieve waarde blokkeert het ontladen door Battery SmartFlow AI. Voorbeelden: een ladende tweede batterij of een EV-lader die niet door de thuisbatterij gevoed mag worden.",
@@ -203,7 +240,12 @@
           "grid_import_entity": "Sensor met actuele netafname in watt.",
           "grid_export_entity": "Sensor met actuele netteruglevering in watt.",
           "feed_in_tariff": "Vergoeding per teruggeleverde kWh in dezelfde valuta-eenheid als de stroomprijzen. Deze dient als terugvalwaarde wanneer geen geldige dynamische terugleverprijs beschikbaar is.",
-          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding."
+          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
+          "phase_export_limit_entity": "Optionele vermogenssensor met teken van de netfase waarop de batterij teruglevert (positief = afname, negatief = teruglevering). Indien ingesteld, wordt het uitgangscommando elke cyclus begrensd zodat de teruglevering op deze fase op de grens min de marge blijft, in elke bedrijfsmodus. Alle net-, PV- en huisverbruikswaarden blijven de werkelijke meetwaarden.",
+          "phase_export_limit_w": "Maximale teruglevering op de batterijfase in W (bijv. 800 W voor stekkersystemen). 0 schakelt de grens uit.",
+          "phase_export_buffer_w": "Reserve in W die van de grens wordt afgetrokken om lastwisselingen op te vangen. De teruglevering op de fase wordt op de grens min de marge gehouden.",
+          "phase_export_fallback_output_w": "Maximaal uitgangsvermogen in W zolang de fasesensor geen geldige of actuele waarde levert (ouder dan 2 minuten). Het vermogen van de andere PV-sensoren op deze fase (indien ingesteld) wordt afgetrokken; verder wordt niets berekend. Standaard 800 W.",
+          "phase_export_pv_entities": "Vermogenssensoren in W van andere PV-bronnen die op dezelfde fase terugleveren. Alleen gebruikt zolang de fasesensor uitvalt: hun som wordt van het terugvalvermogen afgetrokken, omdat een vast vermogen alleen de teruglevergrens niet kan garanderen wanneer andere PV op deze fase teruglevert. Levert een van deze PV-sensoren dan ook geen geldige waarde, dan telt hij ’s nachts (zon onder de horizon) als 0 W; overdag wordt het uitgangsvermogen tot 0 W begrensd."
         }
       },
       "legacy": {
@@ -236,7 +278,12 @@
 		  "offgrid_power_entity": "Off-grid vermogen / eilandstopcontact (optioneel)",
           "offgrid_mode_entity": "Off-grid modus (optioneel)",
 		  "feed_in_tariff": "Terugleververgoeding",
-          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)"
+          "dynamic_feed_in_price_entity": "Actuele dynamische terugleverprijs (optioneel)",
+          "phase_export_limit_entity": "Vermogen van de batterijfase voor teruglevergrens (optioneel)",
+          "phase_export_limit_w": "Teruglevergrens op de batterijfase",
+          "phase_export_buffer_w": "Veiligheidsmarge voor de fase-teruglevergrens",
+          "phase_export_fallback_output_w": "Terugvalvermogen bij uitval van de fasesensor",
+          "phase_export_pv_entities": "Andere PV-vermogenssensoren op de batterijfase (optioneel)"
         },
         "data_description": {
           "device_profile": "Kies het passende apparaatprofiel voor je Zendure-systeem. De regelparameters worden automatisch aangepast.",
@@ -265,7 +312,12 @@
 		  "offgrid_power_entity": "Optionele sensor voor het vermogen van het Zendure off-grid / eilandstopcontact. Positieve waarden worden geïnterpreteerd als een actieve belasting op het eilandstopcontact.",
           "offgrid_mode_entity": "Optionele Home Assistant-select voor de Zendure off-gridmodus. Als deze is ingesteld, voegt BSFAI een aparte bediening toe en stuurt handmatige keuzes door naar deze select. De modus wordt nooit automatisch gewijzigd.",
 		  "feed_in_tariff": "Vergoeding per teruggeleverde kWh in dezelfde valuta-eenheid als de stroomprijzen. Deze dient als terugvalwaarde wanneer geen geldige dynamische terugleverprijs beschikbaar is.",
-          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding."
+          "dynamic_feed_in_price_entity": "Optionele numerieke Home Assistant-sensor voor de actuele dynamische terugleverprijs. Een geldige sensorwaarde, inclusief nul of een negatieve prijs, krijgt voorrang op de vaste vergoeding.",
+          "phase_export_limit_entity": "Optionele vermogenssensor met teken van de netfase waarop de batterij teruglevert (positief = afname, negatief = teruglevering). Indien ingesteld, wordt het uitgangscommando elke cyclus begrensd zodat de teruglevering op deze fase op de grens min de marge blijft, in elke bedrijfsmodus. Alle net-, PV- en huisverbruikswaarden blijven de werkelijke meetwaarden.",
+          "phase_export_limit_w": "Maximale teruglevering op de batterijfase in W (bijv. 800 W voor stekkersystemen). 0 schakelt de grens uit.",
+          "phase_export_buffer_w": "Reserve in W die van de grens wordt afgetrokken om lastwisselingen op te vangen. De teruglevering op de fase wordt op de grens min de marge gehouden.",
+          "phase_export_fallback_output_w": "Maximaal uitgangsvermogen in W zolang de fasesensor geen geldige of actuele waarde levert (ouder dan 2 minuten). Het vermogen van de andere PV-sensoren op deze fase (indien ingesteld) wordt afgetrokken; verder wordt niets berekend. Standaard 800 W.",
+          "phase_export_pv_entities": "Vermogenssensoren in W van andere PV-bronnen die op dezelfde fase terugleveren. Alleen gebruikt zolang de fasesensor uitvalt: hun som wordt van het terugvalvermogen afgetrokken, omdat een vast vermogen alleen de teruglevergrens niet kan garanderen wanneer andere PV op deze fase teruglevert. Levert een van deze PV-sensoren dan ook geen geldige waarde, dan telt hij ’s nachts (zon onder de horizon) als 0 W; overdag wordt het uitgangsvermogen tot 0 W begrensd."
         }
       }
     }
@@ -281,8 +333,18 @@
       "surplus_device_missing": "Geen geschikt apparaat gevonden"
     },
     "error": {
+      "phase_shelly_not_configured": "Configureer eerst de Shelly Pro 3EM-verbinding.",
+      "phase_scope_shared": "Gebruik een aparte sensortoewijzing voor directe Shelly-faseregeling.",
+      "invalid_phase_grid_entities": "Wijs minstens één unieke netvermogenssensor toe aan de juiste fase.",
+      "invalid_cell_idle_thresholds": "De kritieke rustgrens moet onder de waarschuwingsgrens liggen.",
       "invalid_cell_protection_dependencies": "Schakel eerst de expertmodus en celspanningsbeveiliging in. Celspanningsbeveiliging vereist de expertmodus.",
       "invalid_energy_scope": "De sensortoewijzing kon niet worden opgeslagen. Controleer de meetmethode van het net en of PV- of prognosebronnen dubbel zijn toegewezen.",
+      "phase_export_limit_unit": "De vermogenssensor van de fase moet in W of kW meten.",
+      "phase_export_limit_buffer": "De buffer moet kleiner zijn dan de limiet.",
+      "phase_export_limit_is_grid_sensor": "De vermogenssensor van de fase mag niet de netsensor van de hele aansluiting zijn. Kies de sensor van de afzonderlijke fase.",
+      "phase_export_limit_sensor_required": "Selecteer de vermogenssensor van de fase.",
+      "phase_export_limit_sensor_conflict": "De vermogenssensor van de fase mag niet ook als PV-sensor zijn opgegeven.",
+      "invalid_phase_export_limit_value": "Grens, marge en terugvalvermogen moeten getallen van 0 of hoger zijn.",
       "invalid_surplus_load": "Kies een unieke schakelaar en geldige waarden voor vermogen en prioriteit.",
       "duplicate_pv_source_name": "Deze PV-naam wordt al voor dit apparaat gebruikt. Kies een ander apparaat of een unieke naam.",
       "duplicate_pv_forecast": "Deze prognosebron is al aan een andere PV-installatie toegewezen. Kies een andere bron.",
@@ -342,6 +404,7 @@
         }
       },
       "systems_groups": {"title": "Systemen en groepen", "description": "Maak blijvende groepen voor geconfigureerde systemen. Nieuw ontdekte apparaten blijven zonder groep totdat je ze toewijst. Groepslidmaatschap activeert geen regeling van meerdere apparaten.", "menu_options": {"group_create": "Groep maken", "group_edit_select": "Groep bewerken of systemen verplaatsen", "group_remove": "Groep verwijderen"}},
+      "group_wizard_strategy": {"title": "Groepsregeling", "data": {"ksem_host": "KSEM-hostnaam of IP-adres", "ksem_tls": "TLS gebruiken (poort 802)", "ksem_unit": "Modbus-unit-ID", "ksem_test": "Verbinding testen bij verzenden", "control_mode": "Groepsregeling", "phase_source": "Bron van fasemetingen", "phase_l1_entity": "Netvermogen L1 met teken", "phase_l2_entity": "Netvermogen L2 met teken", "phase_l3_entity": "Netvermogen L3 met teken"}, "data_description": {"control_mode": "Regeling per fase gebruikt de getekende metingen van de toegewezen fasen voor nulregeling.", "phase_source": "Bron van fasemetingen"}},
       "group_create": {"title": "Batterijgroep maken", "description": "Kies een naam en voeg eventueel geconfigureerde systemen toe. Groepsregeling blijft uit totdat je die expliciet inschakelt. Een systeem uit een andere groep wordt bij opslaan verplaatst.", "data": {"name": "Groepsnaam", "members": "Systemen in groep", "control_enabled": "Gefaseerde groepsregeling inschakelen", "balancing_policy": "Balansstrategie", "soc_delta_pct": "SoC-verschil voor omschakeling (%)", "objective": "Groepsdoel", "peak_import_limit_w": "Maximale netafname (W)", "ups_charge_target_soc_pct": "UPS-laaddoel-SoC (%)", "ups_reserve_soc_pct": "UPS-reserve-SoC (%)"}, "data_description": {"control_enabled": "Regelt deze groep alleen als de integratieregeling is ingeschakeld en de sensortoewijzing, elektrische topologie, apparaten en veiligheidscontroles geldig zijn."}},
       "group_edit_select": {"title": "Batterijgroep kiezen", "data": {"group_id": "Groep"}},
       "group_edit": {"title": "Batterijgroep bewerken", "description": "Systemen uit een andere groep worden bij opslaan verplaatst. Verwijderde systemen blijven geconfigureerd en zonder groep.", "data": {"name": "Groepsnaam", "members": "Systemen in groep", "control_enabled": "Gefaseerde groepsregeling inschakelen", "balancing_policy": "Balansstrategie", "soc_delta_pct": "SoC-verschil voor omschakeling (%)", "objective": "Groepsdoel", "peak_import_limit_w": "Maximale netafname (W)", "ups_charge_target_soc_pct": "UPS-laaddoel-SoC (%)", "ups_reserve_soc_pct": "UPS-reserve-SoC (%)"}, "data_description": {"control_enabled": "Regelt deze groep alleen als de integratieregeling is ingeschakeld en de sensortoewijzing, elektrische topologie, apparaten en veiligheidscontroles geldig zijn."}},
@@ -357,9 +420,11 @@
       "energy_scope_create": {"title": "Sensortoewijzing maken", "description": "Kies groepen en de net- en prijscontext en koppel daarna PV-installaties aan hun prognoses.", "data": {"name": "Naam van de toewijzing", "group_ids": "Toegewezen batterijgroepen", "grid_mode": "Meetmethode van het net", "grid_power_entities": "Gesigneerde netvermogenssensoren", "grid_phase_power_entities": "Gesigneerde netsensoren per fase", "grid_import_entities": "Sensoren voor netafname", "grid_export_entities": "Sensoren voor teruglevering", "price_entity": "Sensor voor actuele inkoopprijs", "export_price_entity": "Sensor voor dynamische terugleverprijs"}, "data_description": {"grid_power_entities": "Totaal vermogen van de netaansluiting in watt: afname positief, teruglevering negatief. Gebruik de meetmethode met teken.", "grid_phase_power_entities": "Afzonderlijke fasevermogens in watt met hetzelfde teken. Alternatief voor een totaalsensor; als beide zijn gekozen krijgt de totaalsensor voorrang.", "grid_import_entities": "Actueel netafnamevermogen in watt. Alleen voor gescheiden meting; kies ook een sensor voor teruglevering.", "grid_export_entities": "Actueel terugleververmogen in watt. Alleen voor gescheiden meting; kies ook een sensor voor netafname."}},
       "energy_scope_edit_select": {"title": "Sensortoewijzing kiezen", "data": {"scope_id": "Sensortoewijzing"}},
       "energy_scope_edit": {"title": "Sensortoewijzing bewerken", "description": "Elke batterijgroep kan aan één sensortoewijzing worden gekoppeld.", "data": {"name": "Naam van de toewijzing", "group_ids": "Toegewezen batterijgroepen", "grid_mode": "Meetmethode van het net", "grid_power_entities": "Gesigneerde netvermogenssensoren", "grid_phase_power_entities": "Gesigneerde netsensoren per fase", "grid_import_entities": "Sensoren voor netafname", "grid_export_entities": "Sensoren voor teruglevering", "price_entity": "Sensor voor actuele inkoopprijs", "export_price_entity": "Sensor voor dynamische terugleverprijs"}, "data_description": {"grid_power_entities": "Totaal vermogen van de netaansluiting in watt: afname positief, teruglevering negatief. Gebruik de meetmethode met teken.", "grid_phase_power_entities": "Afzonderlijke fasevermogens in watt met hetzelfde teken. Alternatief voor een totaalsensor; als beide zijn gekozen krijgt de totaalsensor voorrang.", "grid_import_entities": "Actueel netafnamevermogen in watt. Alleen voor gescheiden meting; kies ook een sensor voor teruglevering.", "grid_export_entities": "Actueel terugleververmogen in watt. Alleen voor gescheiden meting; kies ook een sensor voor netafname."}},
-      "energy_scope_pv_sources": {"title": "PV- en prognosebronnen", "menu_options": {"energy_scope_edit": "Toewijzing bewerken", "energy_scope_pv_add": "PV-installatie met prognose koppelen", "energy_scope_pv_remove_select": "PV-installatie verwijderen", "energy_scope_save": "Sensortoewijzing opslaan"}},
+      "energy_scope_pv_sources": {"title": "PV- en prognosebronnen", "menu_options": {"energy_scope_edit": "Toewijzing bewerken", "energy_scope_pv_add": "PV-installatie met prognose koppelen", "energy_scope_pv_remove_select": "PV-installatie verwijderen", "energy_scope_phase_limit": "Fase-teruglevergrens toevoegen of wijzigen", "energy_scope_phase_limit_remove_select": "Fase-teruglevergrens verwijderen", "energy_scope_save": "Sensortoewijzing opslaan"}},
       "energy_scope_pv_add": {"title": "PV-installatie toevoegen", "data": {"source_name": "Naam van de PV-installatie", "source_mode": "Meettype", "power_entities": "PV-vermogenssensoren", "installed_power_wp": "Geïnstalleerd PV-vermogen (Wp)", "forecast_entry_ids": "Prognoses voor deze PV-installatie", "device_id": "Batterijsysteem voor deze PV-prognose (optioneel)"}},
       "group_wizard_pv_add": {"title": "PV-installatie toevoegen", "data": {"source_name": "Naam van de PV-installatie", "source_mode": "Meettype", "power_entities": "PV-vermogenssensoren", "installed_power_wp": "Geïnstalleerd PV-vermogen (Wp)", "forecast_entry_ids": "Prognoses voor deze PV-installatie", "device_id": "Batterijsysteem voor deze PV-prognose (optioneel)"}},
+      "energy_scope_phase_limit": {"title": "Fase-teruglevergrens", "description": "Optionele grens voor de netto teruglevering op één fysieke fase, gemeten op het netmeetpunt van die fase. Alle batterijen van deze toewijzing op die fase delen de beschikbare ruimte. Gemeten net-, PV- en huisverbruikswaarden blijven ongewijzigd; alleen het gevraagde ontlaadvermogen wordt begrensd. Wijs elke batterij-uitgang in de elektrische topologie toe aan een stroomkring met de bijbehorende fase.", "data": {"phase": "Fase", "phase_power_entity": "Vermogenssensor met teken van deze fase (positief = afname, negatief = teruglevering)", "phase_export_limit_w": "Teruglevergrens op deze fase (W)", "phase_export_buffer_w": "Veiligheidsmarge (W)", "phase_export_fallback_output_w": "Terugvalvermogen bij uitval van de fasesensor (W)", "phase_export_pv_entities": "Andere PV-vermogenssensoren op deze fase (optioneel)"}},
+      "energy_scope_phase_limit_remove_select": {"title": "Fase-teruglevergrens verwijderen", "data": {"phase": "Fase"}},
       "energy_scope_pv_remove_select": {"title": "PV-installatie verwijderen", "data": {"source_id": "PV-installatie"}},
       "energy_scope_remove_select": {"title": "Sensortoewijzing verwijderen", "description": "Batterijgroepen en apparaten blijven ongewijzigd.", "data": {"scope_id": "Sensortoewijzing"}},
       "training_start": {
@@ -402,6 +467,7 @@
         "title": "Battery SmartFlow AI instellen – Expertmodus",
         "description": "Geavanceerde beschermings-, diagnose- en planningsfuncties. De lerende laadvensterplanning wordt automatisch gebruikt zodra voldoende leerdata beschikbaar is. Indien nodig kan deze hier worden uitgeschakeld. Voor celspanningsbescherming moet eerst de expertmodus worden geactiveerd.",
         "data": {
+          "discharge_grid_target_w": "Gewenste netafname bij ontladen",
           "expert_mode_enabled": "Expertmodus inschakelen",
           "full_charge_maintenance_enabled": "Onderhoud met volledige lading gebruiken",
           "cold_protection_wakeup_enabled": "Accuverwarming bij koudebeveiliging activeren (SF2400Pro-test)",
@@ -411,6 +477,7 @@
           "native_capacity_override_kwh": "Total capacity for an unknown pack profile (kWh)"
         },
         "data_description": {
+          "discharge_grid_target_w": "Gewenste netafname tijdens ontladen. 0 W streeft naar een evenwichtige netaansluiting. Een kleine positieve waarde kan onbedoelde teruglevering verminderen.",
           "expert_mode_enabled": "Activeert het uitgebreide expertgedeelte voor aanvullende beschermings- en diagnosefuncties.",
           "full_charge_maintenance_enabled": "Laat BSFAI op gunstige momenten een beschermende volledige lading plannen. Dit is geen BMS-kalibratieopdracht.",
           "cold_protection_wakeup_enabled": "Experimenteel: bij bevestigde koudebeveiliging en een PV-dagprognose de AC-ingangsmodus aanvragen om de verwarming te starten. De limiet blijft 0 W tenzij de aparte 50 W-optie is ingeschakeld. Andere beveiligingen blijven actief.",
@@ -427,7 +494,12 @@
           "expert_mode_enabled": "Expertmodus inschakelen",
           "cell_voltage_protection_enabled": "Celspanningsbeveiliging inschakelen",
           "adaptive_cell_protection": "Adaptieve celbeveiliging inschakelen",
-          "full_charge_maintenance_enabled": "Periodiek volledig opladen inschakelen"
+          "full_charge_maintenance_enabled": "Periodiek volledig opladen inschakelen",
+          "cell_notice_interval_min": "Minimale tijd tussen meldingen (minuten)",
+          "cell_idle_monitoring": "Celspanning ook bewaken tijdens stabiele rust",
+          "cell_idle_warning_v": "Waarschuwingsgrens in rust (V)",
+          "cell_idle_critical_v": "Kritieke bewakingsgrens in rust (V)",
+          "cell_notice_ha_notifications": "Ernstige beschermingsgebeurtenissen melden in Home Assistant"
         }
       },
       "expert_cell_voltage": {
@@ -489,6 +561,8 @@
   },
   "selector": {
     "balancing_policy": {"options": {"energy_weighted": "Energiegewogen", "soc_delta": "Op basis van SoC-verschil"}},
+    "group_control_mode": {"options": {"aggregate": "Totaal", "phase_aware": "Per fase"}},
+    "group_phase_source": {"options": {"ha": "Home Assistant-sensoren", "kostal_ksem": "KOSTAL KSEM (Modbus TCP)", "shelly_pro_3em": "Shelly Pro 3EM (direct)"}},
     "group_objective": {"options": {"near_zero": "Eigen verbruik / bijna 0 W", "peak_shaving": "Piekbelasting beperken", "pv_storage": "PV-overschot opslaan", "ups_price_arbitrage": "UPS-prijsarbitrage"}},
     "zendure_transport": {"options": {"cloud_mqtt": "Cloud (aanbevolen voor Legacy)", "local_mqtt": "Lokale MQTT (geavanceerd)", "zensdk": "ZenSDK (aanbevolen)"}},
     "grid_mode": {
@@ -498,7 +572,8 @@
         "split": "Twee sensoren (afname en teruglevering)",
         "shelly_pro_3em": "Shelly Pro 3EM Gen2 (lokale HTTP)",
         "shelly_pro_3em_modbus": "Shelly Pro 3EM Gen2 (Modbus TCP)",
-        "shelly_3em": "Shelly 3EM Gen1 (lokaal)"
+        "shelly_3em": "Shelly 3EM Gen1 (lokaal)",
+        "kostal_ksem": "KOSTAL KSEM (Modbus TCP)"
       }
     },
     "ace1500_mode": {"options": {"hub_paired": "Gekoppeld aan een Hub", "standalone": "Standalone (alleen laden)"}}
@@ -580,6 +655,9 @@
     "sensor": {
       "surplus_load_preview_status": {"name": "Overschotverbruiker aansturing", "state": {"not_configured": "Geen verbruikers ingesteld", "configuration_invalid": "Ongeldige configuratie", "ready": "Inschakelen aanbevolen", "telemetry_unavailable": "Metingen niet beschikbaar", "grid_import": "Netafname actief", "battery_discharge": "Batterij ontlaadt", "batteries_not_full": "Batterij nog niet vol", "switch_unavailable": "Schakelaar niet beschikbaar", "all_on": "Alle verbruikers al aan", "waiting_for_surplus": "Wacht op stabiel overschot", "consumer_activated": "Verbruiker ingeschakeld", "consumer_deactivated": "Verbruiker uitgeschakeld", "switch_error": "Schakelopdracht niet bevestigd", "control_disabled": "Automatisch schakelen uitgeschakeld"}},
       "grid_power": {"name": "Netvermogen"},
+      "ksem_phase_a_power": {"name": "Netvermogen L1"},
+      "ksem_phase_b_power": {"name": "Netvermogen L2"},
+      "ksem_phase_c_power": {"name": "Netvermogen L3"},
       "grid_phase_a_power": {"name": "Shelly-netvermogen fase A"},
       "grid_phase_b_power": {"name": "Shelly-netvermogen fase B"},
       "grid_phase_c_power": {"name": "Shelly-netvermogen fase C"},
@@ -611,7 +689,7 @@
       "native_hardware_reverse_flow": {"name": "Terugstroom", "state": {"inactive": "Inactief", "active": "Actief", "unknown": "Onbekend"}},
       "native_hardware_offgrid_mode": {"name": "Off-gridmodus", "state": {"standard": "Standaard", "economic": "Economisch", "disabled": "Uitgeschakeld", "unknown": "Onbekend"}},
       "native_hardware_error_status": {"name": "Foutstatus", "state": {"no_error": "Geen fout", "error": "Fout", "unknown": "Onbekend"}},
-      "native_hardware_online": {"name": "Onlinestatus", "state": {"online": "Online", "offline": "Offline"}}, "native_hardware_soc_pct": {"name": "Laadstatus"}, "native_hardware_charge_power_w": {"name": "Laadvermogen"}, "native_hardware_discharge_power_w": {"name": "Ontlaadvermogen"}, "native_hardware_ac_input_power_w": {"name": "AC-ingangsvermogen"}, "native_hardware_ac_output_power_w": {"name": "AC-uitgangsvermogen"}, "native_hardware_pv_power_w": {"name": "PV-vermogen"}, "native_hardware_mode": {"name": "Bedrijfsmodus", "state": {"idle": "Stand-by", "charge": "Laden", "discharge": "Ontladen", "unknown": "Onbekend"}}, "native_hardware_temperature_c": {"name": "Temperatuur"}, "native_hardware_cell_temperature_c": {"name": "Maximale celtemperatuur"}, "native_hardware_battery_voltage_v": {"name": "Accuspanning"}, "native_hardware_voltage_v": {"name": "Spanning"}, "native_hardware_current_a": {"name": "Stroom"}, "native_hardware_cell_min_v": {"name": "Laagste celspanning"}, "native_hardware_cell_max_v": {"name": "Hoogste celspanning"}, "native_hardware_state_code": {"name": "Statuscode"}, "native_hardware_pack_type": {"name": "Accutype"}, "native_hardware_fault_code": {"name": "Foutcode"}, "native_hardware_protection_active": {"name": "Beveiliging actief"}, "native_hardware_firmware": {"name": "Firmware"}, "native_hardware_product_id": {"name": "Product-ID"}, "native_hardware_profile": {"name": "Apparaatprofiel"}, "native_hardware_zensdk_success_source": {"name": "Laatst geslaagde ZenSDK-route", "state": {"not_used": "Niet gebruikt", "fixed_ip": "Vast IP-adres", "device_list_ip": "IP uit Zendure-apparatenlijst", "mdns": "mDNS-hostnaam", "unknown": "Nog geen geslaagde verbinding"}}, "native_hardware_zensdk_ip_address": {"name": "Vast ZenSDK-IP-adres"}, "native_hardware_transport": {"name": "Communicatieroute", "state": {"home_assistant": "Home Assistant / Z-HA", "cloud_mqtt": "Cloud", "local_mqtt": "Lokaal", "zensdk": "ZenSDK"}}, "native_hardware_control_state": {"name": "Besturingsstatus", "state": {"observation": "Observatie", "eligible": "Geschikt", "enabled": "Ingeschakeld", "active": "Actief bestuurd", "hems_blocked": "Geblokkeerd door HEMS", "unsupported": "Niet ondersteund", "offline": "Offline"}}, "native_hardware_hems": {"name": "Zendure HEMS", "state": {"active": "Actief", "inactive": "Inactief", "unknown": "Onbekend", "stale": "Verouderd", "invalid": "Ongeldig", "unsupported": "Niet ondersteund"}}, "native_hardware_last_message": {"name": "Laatste gegevens ontvangen"},
+      "native_hardware_online": {"name": "Onlinestatus", "state": {"online": "Online", "offline": "Offline"}}, "native_hardware_soc_pct": {"name": "Laadstatus"}, "native_hardware_charge_power_w": {"name": "Laadvermogen"}, "native_hardware_discharge_power_w": {"name": "Ontlaadvermogen"}, "native_hardware_ac_input_power_w": {"name": "AC-ingangsvermogen"}, "native_hardware_ac_output_power_w": {"name": "AC-uitgangsvermogen"}, "native_hardware_pv_power_w": {"name": "PV-vermogen"}, "native_hardware_mode": {"name": "Bedrijfsmodus", "state": {"idle": "Stand-by", "charge": "Laden", "discharge": "Ontladen", "unknown": "Onbekend"}}, "group_system_max_temperature_c": {"name": "Hoogste systeemtemperatuur"}, "native_hardware_temperature_c": {"name": "Temperatuur"}, "native_hardware_cell_temperature_c": {"name": "Maximale celtemperatuur"}, "native_hardware_battery_voltage_v": {"name": "Accuspanning"}, "native_hardware_voltage_v": {"name": "Spanning"}, "native_hardware_current_a": {"name": "Stroom"}, "native_hardware_cell_min_v": {"name": "Laagste celspanning"}, "native_hardware_cell_max_v": {"name": "Hoogste celspanning"}, "native_hardware_state_code": {"name": "Statuscode"}, "native_hardware_pack_type": {"name": "Accutype"}, "native_hardware_fault_code": {"name": "Foutcode"}, "native_hardware_protection_active": {"name": "Beveiliging actief"}, "native_hardware_firmware": {"name": "Firmware"}, "native_hardware_product_id": {"name": "Product-ID"}, "native_hardware_profile": {"name": "Apparaatprofiel"}, "native_hardware_zensdk_success_source": {"name": "Laatst geslaagde ZenSDK-route", "state": {"not_used": "Niet gebruikt", "fixed_ip": "Vast IP-adres", "device_list_ip": "IP uit Zendure-apparatenlijst", "mdns": "mDNS-hostnaam", "unknown": "Nog geen geslaagde verbinding"}}, "native_hardware_zensdk_ip_address": {"name": "Vast ZenSDK-IP-adres"}, "native_hardware_transport": {"name": "Communicatieroute", "state": {"home_assistant": "Home Assistant / Z-HA", "cloud_mqtt": "Cloud", "local_mqtt": "Lokaal", "zensdk": "ZenSDK"}}, "native_hardware_control_state": {"name": "Besturingsstatus", "state": {"observation": "Observatie", "eligible": "Geschikt", "enabled": "Ingeschakeld", "active": "Actief bestuurd", "hems_blocked": "Geblokkeerd door HEMS", "unsupported": "Niet ondersteund", "offline": "Offline"}}, "native_hardware_hems": {"name": "Zendure HEMS", "state": {"active": "Actief", "inactive": "Inactief", "unknown": "Onbekend", "stale": "Verouderd", "invalid": "Ongeldig", "unsupported": "Niet ondersteund"}}, "native_hardware_last_message": {"name": "Laatste gegevens ontvangen"},
       "device_profile": {
         "name": "Actief apparaatprofiel"
       },
@@ -984,6 +1062,7 @@
           "emergency_charge": "Noodladen"
         }
       },
+      "phase_export_limit_status": {"name": "Fase-teruglevergrens", "state": {"disabled": "Niet ingesteld", "ok": "Binnen de grens", "limiting": "Begrenst het ontladen", "fallback": "Fasesensor uitgevallen, terugvalvermogen"}},
       "shadow_allocation_status": {
         "name": "Schaduwverdeling",
         "state": {
@@ -1294,6 +1373,7 @@
           "output_inside_deadband": "Output inside deadband",
           "output_increase_to_reduce_import": "Output increase to reduce import",
           "output_fast_increase_to_reduce_import": "Output fast increase to reduce import",
+          "phase_export_hold_repeated_reading": "Uitgang vastgehouden tijdens stabilisatie van de fasemeting",
           "output_decrease_to_avoid_export": "Output decrease to avoid export",
           "output_fast_decrease_to_avoid_export": "Output fast decrease to avoid export",
           "output_inside_deadband_near_zero_persistent_import_trim": "Output inside deadband near zero persistent import trim",

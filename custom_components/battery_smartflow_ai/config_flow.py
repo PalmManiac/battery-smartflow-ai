@@ -13,6 +13,11 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
 from .battery_groups import (
+    GROUP_CONTROL_AGGREGATE,
+    GROUP_CONTROL_PHASE,
+    PHASE_SOURCE_HA,
+    PHASE_SOURCE_KSEM,
+    PHASE_SOURCE_SHELLY,
     DEFAULT_GROUP_OBJECTIVE,
     DEFAULT_PEAK_IMPORT_LIMIT_W,
     DEFAULT_UPS_CHARGE_TARGET_SOC_PCT,
@@ -23,6 +28,7 @@ from .battery_groups import (
     save_group,
 )
 from .const import (
+    SETTING_DISCHARGE_GRID_TARGET_W,
     CONF_AC_MODE_ENTITY,
     CONF_ADDITIONAL_BATTERY_CHARGE_ENTITY,
     CONF_ADDITIONAL_BATTERY_DISCHARGE_ENTITY,
@@ -30,13 +36,25 @@ from .const import (
     CONF_BATTERY_GROUPS,
     CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
     CONF_ADAPTIVE_CELL_PROTECTION,
+    CONF_CELL_NOTICE_INTERVAL_MIN,
+    CONF_CELL_NOTICE_HA_NOTIFICATIONS,
+    CONF_CELL_IDLE_MONITORING,
+    CONF_CELL_IDLE_WARNING_V,
+    CONF_CELL_IDLE_CRITICAL_V,
     CONF_DEVICE_PROFILE,
     CONF_DYNAMIC_FEED_IN_PRICE_ENTITY,
     CONF_ELECTRICAL_TOPOLOGY,
     CONF_ENERGY_SCOPES,
+    CONF_EXTERNAL_COOLING,
+    CONF_EXTERNAL_COOLING_FAN_ENTITY,
     # V3.5.0
     CONF_EXPERT_MODE_ENABLED,
     CONF_FEED_IN_TARIFF,
+    CONF_PHASE_EXPORT_BUFFER_W,
+    CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+    CONF_PHASE_EXPORT_LIMIT_ENTITY,
+    CONF_PHASE_EXPORT_LIMIT_W,
+    CONF_PHASE_EXPORT_PV_ENTITIES,
     CONF_GRID_EXPORT_ENTITY,
     CONF_GRID_IMPORT_ENTITY,
     CONF_GRID_MODE,
@@ -74,6 +92,9 @@ from .const import (
     CONF_SHELLY_3EM_HOST,
     CONF_SHELLY_3EM_PASSWORD,
     CONF_SHELLY_PRO_3EM_HOST,
+    CONF_KSEM_HOST,
+    CONF_KSEM_TLS,
+    CONF_KSEM_UNIT,
     CONF_SHELLY_PRO_3EM_PASSWORD,
     CONF_SOC_ENTITY,
     CONF_SOC_LIMIT_ENTITY,
@@ -87,6 +108,9 @@ from .const import (
     DEFAULT_DEVICE_PROFILE,
     DEFAULT_EXPERT_MODE_ENABLED,
     DEFAULT_FEED_IN_TARIFF,
+    DEFAULT_PHASE_EXPORT_BUFFER_W,
+    DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+    DEFAULT_PHASE_EXPORT_LIMIT_W,
     DEFAULT_FULL_CHARGE_MAINTENANCE_ENABLED,
     DEFAULT_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS,
     DEFAULT_INSTALLED_PV_WP,
@@ -94,6 +118,7 @@ from .const import (
     DEFAULT_PACK_CAPACITY_KWH,
     DOMAIN,
     GRID_MODE_DIRECT_SHELLY,
+    GRID_MODE_KSEM,
     GRID_MODE_NONE,
     GRID_MODE_SHELLY_3EM,
     GRID_MODE_SHELLY_PRO_3EM,
@@ -112,12 +137,22 @@ from .const import (
     SETTING_FULL_CHARGE_MAINTENANCE_INTERVAL_DAYS,
     SETTING_LEARNED_PLANNING_ENABLED,
 )
+from .cell_notice_policy import (
+    DEFAULT_IDLE_CRITICAL_V,
+    DEFAULT_IDLE_WARNING_V,
+    DEFAULT_NOTICE_INTERVAL_MIN,
+)
 from .core.models import ZendureTransport
 from .device_profiles import (
     DEVICE_PROFILE_MODELS,
     remove_deprecated_profile_overrides,
 )
 from .electrical_topology import normalize_electrical_topology, save_electrical_topology
+from .phase_export_limit import (
+    LIMITED_PHASES,
+    normalize_phase_export_limits,
+    phase_export_limit_input_error,
+)
 from .energy_scopes import (
     GRID_MODE_NONE as ENERGY_GRID_MODE_NONE,
 )
@@ -135,6 +170,7 @@ from .energy_scopes import (
     save_energy_scope,
 )
 from .forecast import async_energy_forecast_sources
+from .hardware.kostal_ksem import KsemError, async_read_ksem, validate_ksem_host, validate_ksem_unit
 from .hardware.shelly_pro_3em import validate_shelly_host
 from .hardware.zendure.ace1500 import (
     ACE1500_DEFAULT_MODE,
@@ -189,6 +225,39 @@ def _shelly_grid_keys(grid_mode: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+def _ksem_schema(current: dict[str, Any], *, required_host: bool = True) -> dict:
+    """Connection fields shared by the entry and group setup."""
+    return {
+        (vol.Required if required_host else vol.Optional)(
+            CONF_KSEM_HOST, default=current.get(CONF_KSEM_HOST, "")
+        ): selector.TextSelector(),
+        vol.Optional(CONF_KSEM_TLS, default=current.get(CONF_KSEM_TLS, False)): selector.BooleanSelector(),
+        vol.Optional(CONF_KSEM_UNIT, default=current.get(CONF_KSEM_UNIT, 1)): selector.NumberSelector(
+            selector.NumberSelectorConfig(min=1, max=247, step=1, mode=selector.NumberSelectorMode.BOX)
+        ),
+        vol.Optional("ksem_test", default=False): selector.BooleanSelector(),
+    }
+
+
+async def _validate_ksem_input(data: dict[str, Any]) -> str | None:
+    """Normalize settings and optionally perform a read-only connection test."""
+    try:
+        data[CONF_KSEM_HOST] = validate_ksem_host(data.get(CONF_KSEM_HOST, ""))
+        raw_unit = data.get(CONF_KSEM_UNIT, 1)
+        if isinstance(raw_unit, bool) or float(raw_unit) != int(raw_unit):
+            raise ValueError
+        data[CONF_KSEM_UNIT] = validate_ksem_unit(int(raw_unit))
+        data[CONF_KSEM_TLS] = data.get(CONF_KSEM_TLS) is True
+    except (TypeError, ValueError, OverflowError):
+        return "invalid_ksem_settings"
+    if data.pop("ksem_test", False):
+        try:
+            await async_read_ksem(host=data[CONF_KSEM_HOST], tls=data[CONF_KSEM_TLS], unit=data[CONF_KSEM_UNIT])
+        except KsemError as err:
+            return "ksem_tls_failed" if str(err) == "tls_verification_failed" else "ksem_connection_failed"
+    return None
+
+
 def _native_transport_options(identity) -> tuple[ZendureTransport, ...]:
     """Expose Cloud plus only the verified local path for one model."""
 
@@ -213,11 +282,77 @@ def _requested_native_transport(user_input, identity) -> ZendureTransport:
         return ZendureTransport.CLOUD_MQTT
 
 
+def _normalize_phase_export_limit(data: dict[str, Any]) -> None:
+    """Normalize the optional per-phase export limit fields in place."""
+
+    data[CONF_PHASE_EXPORT_LIMIT_W] = max(
+        0.0,
+        _normalize_optional_float(
+            data.get(CONF_PHASE_EXPORT_LIMIT_W), DEFAULT_PHASE_EXPORT_LIMIT_W
+        ),
+    )
+    data[CONF_PHASE_EXPORT_BUFFER_W] = max(
+        0.0,
+        _normalize_optional_float(
+            data.get(CONF_PHASE_EXPORT_BUFFER_W), DEFAULT_PHASE_EXPORT_BUFFER_W
+        ),
+    )
+    data[CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W] = max(
+        0.0,
+        _normalize_optional_float(
+            data.get(CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W),
+            DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+        ),
+    )
+    raw_pv_entities = data.get(CONF_PHASE_EXPORT_PV_ENTITIES)
+    if isinstance(raw_pv_entities, str):
+        raw_pv_entities = [raw_pv_entities]
+    if not isinstance(raw_pv_entities, (list, tuple, set)):
+        raw_pv_entities = []
+    data[CONF_PHASE_EXPORT_PV_ENTITIES] = list(
+        dict.fromkeys(
+            str(entity_id).strip()
+            for entity_id in raw_pv_entities
+            if entity_id and str(entity_id).strip()
+        )
+    )
+
+
+def _phase_export_limit_error(
+    hass, *, power_entity, limit_w, buffer_w, grid_entities=()
+) -> str | None:
+    """Check a phase export limit against the selected sensors."""
+
+    state = hass.states.get(str(power_entity)) if power_entity else None
+    return phase_export_limit_input_error(
+        power_entity=power_entity,
+        limit_w=limit_w,
+        buffer_w=buffer_w,
+        grid_entities=grid_entities,
+        unit=state.attributes.get("unit_of_measurement") if state else None,
+    )
+
+
+def _entry_phase_export_limit_error(hass, data: dict[str, Any]) -> str | None:
+    return _phase_export_limit_error(
+        hass,
+        power_entity=data.get(CONF_PHASE_EXPORT_LIMIT_ENTITY),
+        limit_w=data.get(CONF_PHASE_EXPORT_LIMIT_W),
+        buffer_w=data.get(CONF_PHASE_EXPORT_BUFFER_W),
+        grid_entities=(
+            data.get(CONF_GRID_POWER_ENTITY),
+            data.get(CONF_GRID_IMPORT_ENTITY),
+            data.get(CONF_GRID_EXPORT_ENTITY),
+        ),
+    )
+
+
 OPTIONAL_ENTITY_KEYS = (
     CONF_NATIVE_PV_ENTITY,
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_NOW_ENTITY,
     CONF_DYNAMIC_FEED_IN_PRICE_ENTITY,
+    CONF_PHASE_EXPORT_LIMIT_ENTITY,
     CONF_SOC_LIMIT_ENTITY,
     CONF_ADDITIONAL_BATTERY_CHARGE_ENTITY,
     CONF_ADDITIONAL_BATTERY_DISCHARGE_ENTITY,
@@ -817,6 +952,9 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._user_input.update(user_input)
 
+            if grid_mode == GRID_MODE_KSEM:
+                if error := await _validate_ksem_input(self._user_input):
+                    errors["base"] = error
             shelly_host_key, shelly_password_key = _shelly_grid_keys(grid_mode)
             if shelly_host_key:
                 try:
@@ -840,6 +978,12 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._user_input.get(CONF_FEED_IN_TARIFF),
                 DEFAULT_FEED_IN_TARIFF,
             )
+            _normalize_phase_export_limit(self._user_input)
+            phase_limit_error = _entry_phase_export_limit_error(
+                self.hass, self._user_input
+            )
+            if phase_limit_error and not errors:
+                errors["base"] = phase_limit_error
 
             if grid_mode != GRID_MODE_SINGLE:
                 self._user_input.pop(CONF_GRID_POWER_ENTITY, None)
@@ -942,6 +1086,12 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             cleaned = dict(self._user_input)
             cleaned.update(user_input)
 
+            if grid_mode == GRID_MODE_KSEM:
+                if error := await _validate_ksem_input(cleaned):
+                    errors["base"] = error
+            else:
+                for key in (CONF_KSEM_HOST, CONF_KSEM_TLS, CONF_KSEM_UNIT, "ksem_test"):
+                    cleaned.pop(key, None)
             shelly_host_key, shelly_password_key = _shelly_grid_keys(grid_mode)
             if shelly_host_key:
                 try:
@@ -986,6 +1136,10 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 cleaned.get(CONF_FEED_IN_TARIFF),
                 DEFAULT_FEED_IN_TARIFF,
             )
+            _normalize_phase_export_limit(cleaned)
+            phase_limit_error = _entry_phase_export_limit_error(self.hass, cleaned)
+            if phase_limit_error and not errors:
+                errors["base"] = phase_limit_error
 
             if not errors:
                 if getattr(self, "_native_reconfigure", False):
@@ -1167,6 +1321,48 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 selector.EntitySelectorConfig(domain="sensor")
             )
 
+        phase_limit_val = _val(CONF_PHASE_EXPORT_LIMIT_ENTITY)
+        schema[
+            vol.Optional(CONF_PHASE_EXPORT_LIMIT_ENTITY, default=phase_limit_val)
+            if phase_limit_val
+            else vol.Optional(CONF_PHASE_EXPORT_LIMIT_ENTITY)
+        ] = selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="sensor")
+        )
+        for key, default in (
+            (CONF_PHASE_EXPORT_LIMIT_W, DEFAULT_PHASE_EXPORT_LIMIT_W),
+            (CONF_PHASE_EXPORT_BUFFER_W, DEFAULT_PHASE_EXPORT_BUFFER_W),
+            (
+                CONF_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+                DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+            ),
+        ):
+            schema[
+                vol.Optional(
+                    key, default=_normalize_optional_float(_val(key), default)
+                )
+            ] = selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=10000,
+                    step=10,
+                    mode=selector.NumberSelectorMode.BOX,
+                    unit_of_measurement="W",
+                )
+            )
+
+        phase_pv_val = _val(CONF_PHASE_EXPORT_PV_ENTITIES)
+        schema[
+            vol.Optional(
+                CONF_PHASE_EXPORT_PV_ENTITIES,
+                default=list(phase_pv_val)
+                if isinstance(phase_pv_val, (list, tuple))
+                else [],
+            )
+        ] = selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="sensor", multiple=True)
+        )
+
         selected_forecasts = _normalize_forecast_entries(
             _val(CONF_PV_FORECAST_CONFIG_ENTRIES)
         )
@@ -1336,6 +1532,7 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     GRID_MODE_SHELLY_PRO_3EM,
                     GRID_MODE_SHELLY_PRO_3EM_MODBUS,
                     GRID_MODE_SHELLY_3EM,
+                    GRID_MODE_KSEM,
                 ],
                 translation_key="grid_mode",
             )
@@ -1394,6 +1591,12 @@ class ZendureSmartFlowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ] = selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
             )
+
+        if grid_mode == GRID_MODE_KSEM:
+            schema.update(_ksem_schema({
+                key: _val(key) for key in (CONF_KSEM_HOST, CONF_KSEM_TLS, CONF_KSEM_UNIT)
+                if _val(key) is not None
+            }))
 
         if grid_mode in GRID_MODE_DIRECT_SHELLY:
             host_key, password_key = _shelly_grid_keys(grid_mode)
@@ -1566,6 +1769,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 "dashboard",
                 "smart_mode",
                 "native_zendure",
+                "external_cooling",
                 "surplus_loads",
                 "training",
                 "debug",
@@ -1913,7 +2117,11 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             }
             return self.async_show_menu(
                 step_id="energy_scope_pv_sources",
-                menu_options=["energy_scope_pv_add", "energy_scope_save"],
+                menu_options=[
+                    "energy_scope_pv_add",
+                    "energy_scope_phase_limit",
+                    "energy_scope_save",
+                ],
             )
         return self.async_show_form(
             step_id="energy_scope_create",
@@ -1923,9 +2131,15 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
     async def async_step_energy_scope_pv_sources(self, user_input=None):
         """Collect and map each PV source and its forecast provider."""
 
-        menu_options = ["energy_scope_pv_add", "energy_scope_save"]
+        menu_options = [
+            "energy_scope_pv_add",
+            "energy_scope_phase_limit",
+            "energy_scope_save",
+        ]
         if self._draft_energy_scope.get("pv_sources"):
             menu_options.append("energy_scope_pv_remove_select")
+        if self._draft_energy_scope.get("phase_export_limits"):
+            menu_options.append("energy_scope_phase_limit_remove_select")
         if self._active_energy_scope_id in self._energy_scope_config()["scopes"]:
             menu_options.insert(0, "energy_scope_edit")
         return self.async_show_menu(
@@ -1958,6 +2172,13 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_energy_scope_edit(self, user_input=None):
         if user_input is not None:
+            if self._draft_energy_scope.get("grid_ksem") and (
+                user_input.get("grid_mode") != ENERGY_GRID_MODE_SIGNED or any(
+                    user_input.get(key) for key in ("grid_power_entities", "grid_phase_power_entities",
+                                                    "grid_import_entities", "grid_export_entities")
+                )
+            ):
+                self._draft_energy_scope.pop("grid_ksem", None)
             self._draft_energy_scope.update({
                 **user_input,
                 "price_entity": user_input.get("price_entity") or "",
@@ -2076,6 +2297,165 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     vol.Required("source_id"): selector.SelectSelector(
                         selector.SelectSelectorConfig(
                             options=choices,
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_energy_scope_phase_limit(self, user_input=None):
+        """Add or replace the optional export limit of one physical phase."""
+
+        errors = {}
+        limits = list(self._draft_energy_scope.get("phase_export_limits", []))
+        # Show the values of the limit being changed instead of the defaults.
+        shown = dict(limits[0]) if limits else {}
+        if user_input is not None:
+            phase_entity = (
+                f"ksem:{user_input['phase']}" if self._draft_energy_scope.get("grid_ksem")
+                else user_input.get("phase_power_entity")
+            )
+            shown = {
+                "phase": user_input.get("phase"),
+                "power_entity": phase_entity,
+                "limit_w": user_input.get("phase_export_limit_w"),
+                "buffer_w": user_input.get("phase_export_buffer_w"),
+                "fallback_output_w": user_input.get(
+                    "phase_export_fallback_output_w"
+                ),
+                "pv_entities": user_input.get("phase_export_pv_entities", []),
+            }
+            record = {
+                "phase": user_input["phase"],
+                "power_entity": phase_entity or "",
+                "limit_w": user_input.get("phase_export_limit_w"),
+                "buffer_w": user_input.get("phase_export_buffer_w"),
+                "fallback_output_w": user_input.get(
+                    "phase_export_fallback_output_w"
+                ),
+                "pv_entities": user_input.get("phase_export_pv_entities", []),
+            }
+            candidates = [
+                limit for limit in limits if limit.get("phase") != record["phase"]
+            ] + [record]
+            try:
+                candidates = normalize_phase_export_limits(candidates)
+            except (TypeError, ValueError) as err:
+                code = str(err)
+                errors["base"] = code if code in {
+                    "phase_export_limit_sensor_required",
+                    "phase_export_limit_sensor_conflict",
+                    "invalid_phase_export_limit_value",
+                } else "invalid_energy_scope"
+            else:
+                draft = self._draft_energy_scope
+                input_error = _phase_export_limit_error(
+                    self.hass,
+                    power_entity=record["power_entity"],
+                    limit_w=record["limit_w"],
+                    buffer_w=record["buffer_w"],
+                    grid_entities=(
+                        *(draft.get("grid_power_entities") or ()),
+                        *(draft.get("grid_import_entities") or ()),
+                        *(draft.get("grid_export_entities") or ()),
+                    ),
+                )
+                if input_error:
+                    errors["base"] = input_error
+                else:
+                    draft["phase_export_limits"] = candidates
+                    return await self.async_step_energy_scope_pv_sources()
+
+        def _watts(key: str, default: float):
+            current = _normalize_optional_float(
+                shown.get(key.removeprefix("phase_export_")), default
+            )
+            return {
+                vol.Optional(key, default=current): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0,
+                        max=10000,
+                        step=10,
+                        mode=selector.NumberSelectorMode.BOX,
+                        unit_of_measurement="W",
+                    )
+                )
+            }
+
+        return self.async_show_form(
+            step_id="energy_scope_phase_limit",
+            errors=errors,
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        "phase",
+                        default=shown.get("phase")
+                        if shown.get("phase") in LIMITED_PHASES
+                        else "l1",
+                    ): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                {"value": phase, "label": phase.upper()}
+                                for phase in LIMITED_PHASES
+                            ],
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
+                    **({} if self._draft_energy_scope.get("grid_ksem") else {(
+                        vol.Required(
+                            "phase_power_entity", default=shown["power_entity"]
+                        )
+                        if shown.get("power_entity")
+                        else vol.Required("phase_power_entity")
+                    ): selector.EntitySelector(
+                        selector.EntitySelectorConfig(domain="sensor")
+                    )}),
+                    **_watts("phase_export_limit_w", DEFAULT_PHASE_EXPORT_LIMIT_W),
+                    **_watts("phase_export_buffer_w", DEFAULT_PHASE_EXPORT_BUFFER_W),
+                    **_watts(
+                        "phase_export_fallback_output_w",
+                        DEFAULT_PHASE_EXPORT_FALLBACK_OUTPUT_W,
+                    ),
+                    vol.Optional(
+                        "phase_export_pv_entities",
+                        default=list(shown.get("pv_entities") or []),
+                    ): selector.EntitySelector(
+                        selector.EntitySelectorConfig(domain="sensor", multiple=True)
+                    ),
+                }
+            ),
+        )
+
+    async def async_step_energy_scope_phase_limit_remove_select(
+        self, user_input=None
+    ):
+        limits = self._draft_energy_scope.get("phase_export_limits", [])
+        if user_input is not None:
+            phase = str(user_input["phase"])
+            self._draft_energy_scope["phase_export_limits"] = [
+                limit for limit in limits if limit.get("phase") != phase
+            ]
+            return await self.async_step_energy_scope_pv_sources()
+        if not limits:
+            return await self.async_step_energy_scope_pv_sources()
+        return self.async_show_form(
+            step_id="energy_scope_phase_limit_remove_select",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("phase"): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                {
+                                    "value": limit["phase"],
+                                    "label": (
+                                        f"{limit['phase'].upper()} · "
+                                        f"{limit['limit_w']:g} W · "
+                                        f"{limit['power_entity']}"
+                                    ),
+                                }
+                                for limit in limits
+                            ],
                             mode=selector.SelectSelectorMode.DROPDOWN,
                         )
                     )
@@ -2271,6 +2651,8 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 "price_entity": user_input.get("price_entity") or "",
                 "export_price_entity": user_input.get("export_price_entity") or "",
                 "pv_sources": current_scope.get("pv_sources", []),
+                **({"phase_export_limits": current_scope["phase_export_limits"]}
+                   if current_scope.get("phase_export_limits") else {}),
             }
             return await self.async_step_group_wizard_pv_sources()
         return self.async_show_form(
@@ -2430,6 +2812,13 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 name=draft["name"],
                 members=draft.get("members", []),
                 control_enabled=draft.get("control_enabled", False),
+                control_mode=draft.get("control_mode"),
+                phase_source=draft.get("phase_source"),
+                phase_entities={
+                    phase: draft.get(f"phase_{phase}_entity")
+                    or (draft.get("phase_entities") or {}).get(phase, "")
+                    for phase in ("l1", "l2", "l3")
+                },
                 balancing_policy=draft.get("balancing_policy"),
                 soc_delta_pct=draft.get("soc_delta_pct"),
                 objective=draft.get("objective"),
@@ -2438,6 +2827,41 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 ups_reserve_soc_pct=draft.get("ups_reserve_soc_pct"),
                 move_members=True,
             )
+            if draft.get("control_mode") == GROUP_CONTROL_PHASE or draft.get("phase_source") == PHASE_SOURCE_KSEM:
+                scope_draft = self._group_wizard_scope_draft
+                direct = draft.get("phase_source") == PHASE_SOURCE_SHELLY
+                ksem = draft.get("phase_source") == PHASE_SOURCE_KSEM
+                if (direct or ksem) and len(scope_draft.get("group_ids", ())) > 1:
+                    raise ValueError("phase_scope_shared")
+                scope_draft["grid_direct_shelly"] = direct
+                scope_draft.pop("grid_ksem", None)
+                if ksem:
+                    scope_draft["grid_ksem"] = {
+                        "host": draft[CONF_KSEM_HOST], "tls": draft[CONF_KSEM_TLS],
+                        "unit": draft[CONF_KSEM_UNIT],
+                    }
+                    for limit in scope_draft.get("phase_export_limits", []):
+                        limit["power_entity"] = f"ksem:{limit['phase']}"
+                if direct or ksem:
+                    scope_draft["grid_mode"] = ENERGY_GRID_MODE_SIGNED
+                    for key in ("grid_power_entities", "grid_phase_power_entities",
+                                "grid_import_entities", "grid_export_entities"):
+                        scope_draft[key] = []
+                elif not any(scope_draft.get(key) for key in (
+                    "grid_power_entities", "grid_phase_power_entities",
+                    "grid_import_entities", "grid_export_entities",
+                )):
+                    scope_draft["grid_mode"] = ENERGY_GRID_MODE_SIGNED
+                    scope_draft["grid_phase_power_entities"] = [
+                        draft.get(f"phase_{phase}_entity")
+                        or (draft.get("phase_entities") or {}).get(phase)
+                        for phase in ("l1", "l2", "l3")
+                        if draft.get(f"phase_{phase}_entity")
+                        or (draft.get("phase_entities") or {}).get(phase)
+                    ]
+            else:
+                self._group_wizard_scope_draft.pop("grid_direct_shelly", None)
+                self._group_wizard_scope_draft.pop("grid_ksem", None)
             scopes = save_energy_scope(
                 self._energy_scope_config(),
                 scope_id=self._group_wizard_scope_id,
@@ -2451,7 +2875,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 data_schema=self._group_wizard_sensor_schema(self._group_wizard_scope_draft),
                 errors={"base": code if code in {
                     "duplicate_pv_source_name", "duplicate_pv_forecast",
-                    "invalid_pv_source",
+                    "invalid_pv_source", "phase_scope_shared",
                 } else "invalid_energy_scope"},
             )
         options = dict(self.config_entry.options)
@@ -2867,8 +3291,40 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_group_wizard_strategy(self, user_input=None):
         """Collect how the selected systems should cooperate."""
+        errors = {}
+        existing_scope = next((scope for scope in self._energy_scope_config()["scopes"].values()
+                               if self._group_wizard_id in scope.get("group_ids", ())), {})
+        ksem = existing_scope.get("grid_ksem") or {}
+        for key, value in ((CONF_KSEM_HOST, ksem.get("host", self.config_entry.data.get(CONF_KSEM_HOST, ""))),
+                           (CONF_KSEM_TLS, ksem.get("tls", self.config_entry.data.get(CONF_KSEM_TLS, False))),
+                           (CONF_KSEM_UNIT, ksem.get("unit", self.config_entry.data.get(CONF_KSEM_UNIT, 1)))):
+            self._group_wizard_draft.setdefault(key, value)
         if user_input is not None:
+            for phase in ("l1", "l2", "l3"):
+                self._group_wizard_draft.pop(f"phase_{phase}_entity", None)
             self._group_wizard_draft.update(user_input)
+            if self._group_wizard_draft.get("phase_source") == PHASE_SOURCE_KSEM:
+                if error := await _validate_ksem_input(self._group_wizard_draft):
+                    errors["base"] = error
+            self._group_wizard_draft["phase_entities"] = {
+                phase: user_input.get(f"phase_{phase}_entity") or ""
+                for phase in ("l1", "l2", "l3")
+            }
+            if self._group_wizard_draft.get("control_mode") == GROUP_CONTROL_PHASE:
+                if self._group_wizard_draft.get("phase_source") == PHASE_SOURCE_KSEM:
+                    pass  # The connection settings were validated above.
+                elif self._group_wizard_draft.get("phase_source") == PHASE_SOURCE_SHELLY:
+                    if not self.config_entry.data.get(CONF_SHELLY_PRO_3EM_HOST):
+                        errors["base"] = "phase_shelly_not_configured"
+                else:
+                    entities = [
+                        self._group_wizard_draft.get(f"phase_{phase}_entity")
+                        or (self._group_wizard_draft.get("phase_entities") or {}).get(phase)
+                        for phase in ("l1", "l2", "l3")
+                    ]
+                    assigned = [entity for entity in entities if entity]
+                    if not assigned or len(assigned) != len(set(assigned)):
+                        errors["base"] = "invalid_phase_grid_entities"
             # Optional selector fields can be omitted by some Home Assistant
             # form clients. Keep the existing value (or the normal default for
             # a new group) in the wizard draft so later topology/sensor steps
@@ -2880,13 +3336,32 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             ):
                 if self._group_wizard_draft.get(key) is None:
                     self._group_wizard_draft[key] = default
-            self._draft_electrical_topology = self._electrical_topology_config()
-            return await self.async_step_topology_circuits()
+            if not errors:
+                self._draft_electrical_topology = self._electrical_topology_config()
+                return await self.async_step_topology_circuits()
         return self.async_show_form(
             step_id="group_wizard_strategy",
+            errors=errors,
             data_schema=vol.Schema(
                 {
                     vol.Optional("control_enabled", default=self._group_wizard_draft.get("control_enabled", False)): selector.BooleanSelector(),
+                    vol.Optional("control_mode", default=self._group_wizard_draft.get("control_mode", GROUP_CONTROL_AGGREGATE)): selector.SelectSelector(
+                        selector.SelectSelectorConfig(options=[GROUP_CONTROL_AGGREGATE, GROUP_CONTROL_PHASE], translation_key="group_control_mode", mode=selector.SelectSelectorMode.DROPDOWN)
+                    ),
+                    vol.Optional("phase_source", default=self._group_wizard_draft.get("phase_source", PHASE_SOURCE_HA)): selector.SelectSelector(
+                        selector.SelectSelectorConfig(options=[PHASE_SOURCE_HA, PHASE_SOURCE_SHELLY, PHASE_SOURCE_KSEM], translation_key="group_phase_source", mode=selector.SelectSelectorMode.DROPDOWN)
+                    ),
+                    **_ksem_schema(self._group_wizard_draft, required_host=False),
+                    **{
+                        vol.Optional(
+                            f"phase_{phase}_entity",
+                            description={"suggested_value": self._group_wizard_draft.get(f"phase_{phase}_entity")
+                            or (self._group_wizard_draft.get("phase_entities") or {}).get(phase)}
+                            if self._group_wizard_draft.get(f"phase_{phase}_entity")
+                            or (self._group_wizard_draft.get("phase_entities") or {}).get(phase) else None,
+                        ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"))
+                        for phase in ("l1", "l2", "l3")
+                    },
                     vol.Optional("balancing_policy", default=self._group_wizard_draft.get("balancing_policy", "energy_weighted")): selector.SelectSelector(
                         selector.SelectSelectorConfig(options=["energy_weighted", "soc_delta"], translation_key="balancing_policy", mode=selector.SelectSelectorMode.DROPDOWN)
                     ),
@@ -3034,6 +3509,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     "energy_scopes": self.async_step_energy_scopes,
                     "electrical_topology": self.async_step_electrical_topology,
                     "cell_protection_settings": self.async_step_cell_protection_settings,
+                    "external_cooling": self.async_step_external_cooling,
                 }
                 portal_step = user_input.get("_portal_action")
                 if portal_step not in portal_steps:
@@ -3061,6 +3537,119 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 # The portal passes a private dispatch key through this gateway.
                 extra=vol.ALLOW_EXTRA,
             ),
+        )
+
+    async def async_step_external_cooling(
+        self, user_input: dict[str, Any] | None = None
+    ):
+        """Choose which configured Zendure system will use an external fan."""
+
+        setup_map = self.config_entry.options.get(
+            CONF_NATIVE_ZENDURE_DEVICE_SETUPS, {}
+        )
+        devices = setup_map.get("devices", {}) if isinstance(setup_map, Mapping) else {}
+        choices = []
+        if isinstance(devices, Mapping):
+            for system_id, record in devices.items():
+                if not isinstance(system_id, str) or not isinstance(record, Mapping):
+                    continue
+                if record.get("setup_status") not in {"configured", "setup_required"}:
+                    continue
+                label = str(record.get("display_name") or record.get("model") or "Zendure")
+                model = str(record.get("model") or "").strip()
+                if model and model.casefold() not in label.casefold():
+                    label = f"{label} – {model}"
+                if record.get("serial_suffix"):
+                    label = f"{label} · SN {record['serial_suffix']}"
+                choices.append({"value": system_id, "label": label})
+        choices.sort(key=lambda item: item["label"].casefold())
+        if not choices:
+            return self.async_abort(reason="external_cooling_no_devices")
+
+        if user_input is not None:
+            system_id = user_input.get("system_id")
+            if system_id not in {item["value"] for item in choices}:
+                return self.async_abort(reason="external_cooling_system_missing")
+            self._external_cooling_system_id = str(system_id)
+            return await self.async_step_external_cooling_fan()
+
+        return self.async_show_form(
+            step_id="external_cooling",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("system_id"): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=choices,
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_external_cooling_fan(
+        self, user_input: dict[str, Any] | None = None
+    ):
+        """Assign or remove only the external fan entity for one system."""
+
+        system_id = getattr(self, "_external_cooling_system_id", None)
+        setup_map = self.config_entry.options.get(
+            CONF_NATIVE_ZENDURE_DEVICE_SETUPS, {}
+        )
+        devices = setup_map.get("devices", {}) if isinstance(setup_map, Mapping) else {}
+        record = devices.get(system_id) if isinstance(devices, Mapping) else None
+        if not isinstance(record, Mapping):
+            return self.async_abort(reason="external_cooling_system_missing")
+
+        current = self.config_entry.options.get(CONF_EXTERNAL_COOLING, {})
+        current = current if isinstance(current, Mapping) else {}
+        current_record = current.get(system_id, {})
+        current_record = current_record if isinstance(current_record, Mapping) else {}
+        current_entity = current_record.get(CONF_EXTERNAL_COOLING_FAN_ENTITY)
+        if user_input is not None:
+            updated = dict(current)
+            if user_input.get("clear_mapping") is True:
+                updated.pop(system_id, None)
+            else:
+                entity_id = user_input.get(CONF_EXTERNAL_COOLING_FAN_ENTITY)
+                if not isinstance(entity_id, str) or "." not in entity_id:
+                    return self.async_abort(reason="external_cooling_fan_required")
+                if entity_id.split(".", 1)[0] not in {"fan", "switch"}:
+                    return self.async_abort(reason="external_cooling_fan_required")
+                updated_record = dict(current_record)
+                updated_record[CONF_EXTERNAL_COOLING_FAN_ENTITY] = entity_id
+                updated[system_id] = updated_record
+            options = dict(self.config_entry.options)
+            if updated:
+                options[CONF_EXTERNAL_COOLING] = updated
+            else:
+                options.pop(CONF_EXTERNAL_COOLING, None)
+            return self.async_create_entry(title="", data=options)
+
+        schema = {
+            vol.Optional("clear_mapping", default=False): selector.BooleanSelector()
+        }
+        if current_entity:
+            schema[
+                vol.Optional(
+                    CONF_EXTERNAL_COOLING_FAN_ENTITY,
+                    default=current_entity,
+                )
+            ] = selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["fan", "switch"])
+            )
+        else:
+            schema[vol.Optional(CONF_EXTERNAL_COOLING_FAN_ENTITY)] = selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["fan", "switch"])
+            )
+        return self.async_show_form(
+            step_id="external_cooling_fan",
+            data_schema=vol.Schema(schema),
+            description_placeholders={
+                "system_name": str(
+                    record.get("display_name") or record.get("model") or "Zendure"
+                )
+            },
         )
 
     async def async_step_native_zendure(
@@ -4075,13 +4664,27 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             expert = bool(user_input.get(CONF_EXPERT_MODE_ENABLED, False))
             voltage = bool(user_input.get(CONF_CELL_VOLTAGE_PROTECTION_ENABLED, False))
             adaptive = bool(user_input.get(CONF_ADAPTIVE_CELL_PROTECTION, False))
-            if (voltage and not expert) or (adaptive and not (expert and voltage)):
+            idle_warning = float(user_input.get(CONF_CELL_IDLE_WARNING_V, DEFAULT_IDLE_WARNING_V))
+            idle_critical = float(user_input.get(CONF_CELL_IDLE_CRITICAL_V, DEFAULT_IDLE_CRITICAL_V))
+            if idle_critical >= idle_warning:
+                errors["base"] = "invalid_cell_idle_thresholds"
+                options.update(user_input)
+            elif (voltage and not expert) or (adaptive and not (expert and voltage)):
                 errors["base"] = "invalid_cell_protection_dependencies"
                 options.update(user_input)
             else:
                 for key in (CONF_EXPERT_MODE_ENABLED, CONF_CELL_VOLTAGE_PROTECTION_ENABLED,
                             CONF_ADAPTIVE_CELL_PROTECTION, SETTING_FULL_CHARGE_MAINTENANCE_ENABLED):
                     options[key] = bool(user_input.get(key, False))
+                options[CONF_CELL_NOTICE_HA_NOTIFICATIONS] = bool(
+                    user_input.get(CONF_CELL_NOTICE_HA_NOTIFICATIONS, True)
+                )
+                options[CONF_CELL_NOTICE_INTERVAL_MIN] = int(
+                    user_input.get(CONF_CELL_NOTICE_INTERVAL_MIN, DEFAULT_NOTICE_INTERVAL_MIN)
+                )
+                options[CONF_CELL_IDLE_MONITORING] = bool(user_input.get(CONF_CELL_IDLE_MONITORING, False))
+                options[CONF_CELL_IDLE_WARNING_V] = idle_warning
+                options[CONF_CELL_IDLE_CRITICAL_V] = idle_critical
                 return self.async_create_entry(title="", data=options)
         return self.async_show_form(
             step_id="cell_protection_settings",
@@ -4099,6 +4702,30 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(SETTING_FULL_CHARGE_MAINTENANCE_ENABLED, default=bool(
                     options.get(SETTING_FULL_CHARGE_MAINTENANCE_ENABLED, False)
                 )): selector.BooleanSelector(),
+                vol.Required(CONF_CELL_NOTICE_INTERVAL_MIN, default=options.get(
+                    CONF_CELL_NOTICE_INTERVAL_MIN, DEFAULT_NOTICE_INTERVAL_MIN
+                )): selector.NumberSelector(selector.NumberSelectorConfig(
+                    min=0, max=1440, step=1, mode=selector.NumberSelectorMode.BOX,
+                    unit_of_measurement="min",
+                )),
+                vol.Required(CONF_CELL_NOTICE_HA_NOTIFICATIONS, default=bool(
+                    options.get(CONF_CELL_NOTICE_HA_NOTIFICATIONS, True)
+                )): selector.BooleanSelector(),
+                vol.Required(CONF_CELL_IDLE_MONITORING, default=bool(
+                    options.get(CONF_CELL_IDLE_MONITORING, False)
+                )): selector.BooleanSelector(),
+                vol.Required(CONF_CELL_IDLE_WARNING_V, default=options.get(
+                    CONF_CELL_IDLE_WARNING_V, DEFAULT_IDLE_WARNING_V
+                )): selector.NumberSelector(selector.NumberSelectorConfig(
+                    min=2.5, max=3.5, step=0.01, mode=selector.NumberSelectorMode.BOX,
+                    unit_of_measurement="V",
+                )),
+                vol.Required(CONF_CELL_IDLE_CRITICAL_V, default=options.get(
+                    CONF_CELL_IDLE_CRITICAL_V, DEFAULT_IDLE_CRITICAL_V
+                )): selector.NumberSelector(selector.NumberSelectorConfig(
+                    min=2.5, max=3.5, step=0.01, mode=selector.NumberSelectorMode.BOX,
+                    unit_of_measurement="V",
+                )),
             }),
         )
 
@@ -4117,6 +4744,10 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
 
         options_schema = vol.Schema(
             {
+                vol.Optional(SETTING_DISCHARGE_GRID_TARGET_W): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=0, max=50, step=1,
+                        mode=selector.NumberSelectorMode.BOX, unit_of_measurement="W")
+                ),
                 vol.Optional(CONF_EXPERT_MODE_ENABLED): selector.BooleanSelector(),
                 vol.Optional(SETTING_LEARNED_PLANNING_ENABLED): selector.BooleanSelector(),
                 vol.Optional(SETTING_FULL_CHARGE_MAINTENANCE_ENABLED): selector.BooleanSelector(),
@@ -4146,6 +4777,8 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
             })
 
         suggested_values = {
+            **({SETTING_DISCHARGE_GRID_TARGET_W: preview[SETTING_DISCHARGE_GRID_TARGET_W]}
+               if SETTING_DISCHARGE_GRID_TARGET_W in preview else {}),
             CONF_EXPERT_MODE_ENABLED: preview.get(
                 CONF_EXPERT_MODE_ENABLED,
                 DEFAULT_EXPERT_MODE_ENABLED,

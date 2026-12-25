@@ -12,7 +12,13 @@
       "debug_recording_already_stopped": "The debug recording has already stopped."
     },
     "error": {
+      "phase_export_limit_unit": "The phase power sensor must report in W or kW.",
+      "phase_export_limit_buffer": "The buffer must be smaller than the limit.",
+      "phase_export_limit_is_grid_sensor": "The phase power sensor must not be the grid sensor of the whole connection. Select the sensor of the single phase.",
       "grid_split_missing": "When using two sensors, both grid import and grid export must be selected.",
+      "invalid_ksem_settings": "Enter a valid KSEM host and unit ID.",
+      "ksem_connection_failed": "KSEM connection failed. Check the address, TCP slave setting and network.",
+      "ksem_tls_failed": "TLS verification failed. Check the certificate and hostname.",
       "invalid_shelly_host": "Enter a hostname or IP address only, without a scheme, port, or path.",
       "unsupported_device": "Unsupported device model.",
       "invalid_token": "The App Token format is invalid.",
@@ -71,7 +77,12 @@
 		  "offgrid_power_entity": "Off-grid power / island socket (optional)",
           "offgrid_mode_entity": "Off-grid mode (optional)",
 		  "feed_in_tariff": "Feed-in tariff",
-          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)"
+          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit",
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails",
+          "phase_export_pv_entities": "Other PV power sensors on the battery phase (optional)"
         },
         "data_description": {
           "device_profile": "Select the matching device profile for your Zendure system. The profile contains tuned control parameters.",
@@ -100,7 +111,12 @@
 		  "offgrid_power_entity": "Optional sensor for the power of the Zendure off-grid / island socket. Positive values are interpreted as an active load at the island socket.",
           "offgrid_mode_entity": "Optional fallback Home Assistant select for the Zendure off-grid / island socket mode. BSFAI uses its guarded native ZenSDK control when available; otherwise, manual choices can be forwarded to this entity. Automation never changes the mode automatically.",
 		  "feed_in_tariff": "Compensation per exported kWh in the same currency unit as the electricity prices. Used as a fallback when no valid dynamic feed-in price is available.",
-          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff."
+          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
+          "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid or current value (older than 2 minutes). The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. If one of these PV sensors has no valid value either, it counts as 0 W at night (sun below horizon); during the day the output is limited to 0 W."
         }
       },
       "reconfigure_grid": {
@@ -111,6 +127,10 @@
           "grid_import_entity": "Grid import (split)",
           "grid_export_entity": "Grid export (split)",
           "shelly_pro_3em_host": "Shelly Pro 3EM Gen2 hostname or IP address",
+          "ksem_host": "KSEM host or IP address",
+          "ksem_tls": "Use TLS (port 802)",
+          "ksem_unit": "Modbus unit ID",
+          "ksem_test": "Test connection on submission",
           "shelly_pro_3em_password": "Shelly Pro 3EM password (optional)",
           "shelly_3em_host": "Shelly 3EM Gen1 hostname or IP address",
           "shelly_3em_password": "Shelly 3EM password (optional)"
@@ -120,6 +140,10 @@
           "grid_import_entity": "Sensor with current grid import power in watts.",
           "grid_export_entity": "Sensor with current grid export power in watts.",
           "shelly_pro_3em_host": "Local hostname or IP address of the Shelly Pro 3EM Gen2. Use a reserved/static address. For Modbus TCP, enable Modbus in the Shelly settings (TCP port 502); Modbus does not use the optional HTTP password.",
+          "ksem_host": "KSEM host or IP address",
+          "ksem_tls": "Use TLS (port 802)",
+          "ksem_unit": "Modbus unit ID",
+          "ksem_test": "Test connection on submission",
           "shelly_pro_3em_password": "Optional device password. Shelly authentication uses the local SHA-256 digest challenge.",
           "shelly_3em_host": "Local hostname or IP address of the classic Shelly 3EM. Use a reserved/static address.",
           "shelly_3em_password": "Optional device password. Gen1 uses HTTP Basic authentication without encryption; use only on a trusted local network."
@@ -133,6 +157,10 @@
           "grid_import_entity": "Grid import (split)",
           "grid_export_entity": "Grid export (split)",
           "shelly_pro_3em_host": "Shelly Pro 3EM Gen2 hostname or IP address",
+          "ksem_host": "KSEM host or IP address",
+          "ksem_tls": "Use TLS (port 802)",
+          "ksem_unit": "Modbus unit ID",
+          "ksem_test": "Test connection on submission",
           "shelly_pro_3em_password": "Shelly Pro 3EM password (optional)",
           "shelly_3em_host": "Shelly 3EM Gen1 hostname or IP address",
           "shelly_3em_password": "Shelly 3EM password (optional)"
@@ -142,6 +170,10 @@
           "grid_import_entity": "Sensor with current grid import power in watts.",
           "grid_export_entity": "Sensor with current grid export power in watts.",
           "shelly_pro_3em_host": "Local hostname or IP address of the Shelly Pro 3EM Gen2. Use a reserved/static address. For Modbus TCP, enable Modbus in the Shelly settings (TCP port 502); Modbus does not use the optional HTTP password.",
+          "ksem_host": "KSEM host or IP address",
+          "ksem_tls": "Use TLS (port 802)",
+          "ksem_unit": "Modbus unit ID",
+          "ksem_test": "Test connection on submission",
           "shelly_pro_3em_password": "Optional device password. Shelly authentication uses the local SHA-256 digest challenge.",
           "shelly_3em_host": "Local hostname or IP address of the classic Shelly 3EM. Use a reserved/static address.",
           "shelly_3em_password": "Optional device password. Gen1 uses HTTP Basic authentication without encryption; use only on a trusted local network."
@@ -203,7 +235,12 @@
           "grid_import_entity": "Grid import (split)",
           "grid_export_entity": "Grid export (split)",
           "feed_in_tariff": "Feed-in tariff",
-          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)"
+          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit",
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails",
+          "phase_export_pv_entities": "Other PV power sensors on the battery phase (optional)"
         },
         "data_description": {
           "additional_battery_charge_entity": "Optional power sensor in W. When it reports positive power, Battery SmartFlow AI blocks discharging. Examples: a charging second battery or an EV charger that should not be supplied by the home battery.",
@@ -220,7 +257,12 @@
           "grid_import_entity": "Sensor with current grid import power in watts.",
           "grid_export_entity": "Sensor with current grid export power in watts.",
           "feed_in_tariff": "Compensation per exported kWh in the same currency unit as the electricity prices. Used as a fallback when no valid dynamic feed-in price is available.",
-          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff."
+          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
+          "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid or current value (older than 2 minutes). The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. If one of these PV sensors has no valid value either, it counts as 0 W at night (sun below horizon); during the day the output is limited to 0 W."
         }
       },
       "legacy": {
@@ -253,7 +295,12 @@
 		  "offgrid_power_entity": "Off-grid power / island socket (optional)",
           "offgrid_mode_entity": "Off-grid mode (optional)",
 		  "feed_in_tariff": "Feed-in tariff",
-          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)"
+          "dynamic_feed_in_price_entity": "Current dynamic feed-in price (optional)",
+          "phase_export_limit_entity": "Battery phase power for export limit (optional)",
+          "phase_export_limit_w": "Export limit on battery phase",
+          "phase_export_buffer_w": "Safety buffer for phase export limit",
+          "phase_export_fallback_output_w": "Fallback output when phase sensor fails",
+          "phase_export_pv_entities": "Other PV power sensors on the battery phase (optional)"
         },
         "data_description": {
           "device_profile": "Select the matching device profile for your Zendure system. The control parameters are adjusted automatically.",
@@ -282,7 +329,12 @@
 		  "offgrid_power_entity": "Optional sensor for the power of the Zendure off-grid / island socket. Positive values are interpreted as an active load at the island socket.",
           "offgrid_mode_entity": "Optional fallback Home Assistant select for the Zendure off-grid / island socket mode. BSFAI uses its guarded native ZenSDK control when available; otherwise, manual choices can be forwarded to this entity. Automation never changes the mode automatically.",
 		  "feed_in_tariff": "Compensation per exported kWh in the same currency unit as the electricity prices. Used as a fallback when no valid dynamic feed-in price is available.",
-          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff."
+          "dynamic_feed_in_price_entity": "Optional numeric Home Assistant sensor for the current dynamic feed-in price. A valid sensor value, including zero or a negative price, takes priority over the fixed feed-in tariff.",
+          "phase_export_limit_entity": "Optional signed power sensor of the grid phase the battery feeds into (positive = import, negative = export). If set, the output command is capped every cycle so that the export on this phase stays at limit minus buffer, in every operating mode. All grid, PV and house-load values remain the real measurements.",
+          "phase_export_limit_w": "Maximum export on the battery phase in W (e.g. 800 W for plug-in systems). 0 disables the limit.",
+          "phase_export_buffer_w": "Reserve in W subtracted from the limit to absorb load changes. The phase export is held at limit minus buffer.",
+          "phase_export_fallback_output_w": "Maximum output in W while the phase sensor has no valid or current value (older than 2 minutes). The power of the other PV sensors on this phase (if configured) is subtracted; nothing else is calculated. Default 800 W.",
+          "phase_export_pv_entities": "Power sensors in W of other PV sources feeding into the same phase. Only used while the phase sensor fails: their sum is subtracted from the fallback output, because a fixed output alone cannot keep the export limit when other PV exports on this phase. If one of these PV sensors has no valid value either, it counts as 0 W at night (sun below horizon); during the day the output is limited to 0 W."
         }
       }
     }
@@ -294,19 +346,33 @@
       "group_not_found": "The selected battery group no longer exists.",
       "surplus_load_missing": "The selected consumer no longer exists.",
       "surplus_device_missing": "No suitable device found",
+      "external_cooling_no_devices": "No configured Zendure system is available for fan mapping.",
+      "external_cooling_system_missing": "The selected Zendure system is no longer configured.",
+      "external_cooling_fan_required": "Select a Home Assistant fan or switch.",
       "topology_record_in_use": "This item is still used by a device output or circuit.",
       "topology_record_missing": "The selected topology item no longer exists."
     },
     "error": {
+      "phase_shelly_not_configured": "Configure the Shelly Pro 3EM connection first.",
+      "phase_scope_shared": "Use a separate sensor assignment for phase control with a direct Shelly.",
+      "invalid_phase_grid_entities": "Assign at least one distinct signed grid sensor to its physical phase.",
+      "invalid_cell_idle_thresholds": "The critical idle threshold must be below the warning threshold.",
       "invalid_cell_protection_dependencies": "Enable expert mode and cell-voltage protection before enabling adaptive protection. Cell-voltage protection also requires expert mode.",
       "invalid_zensdk_ip": "Enter a private IPv4 address for the Zendure device.",
       "zensdk_ip_unsupported": "This Zendure model does not support direct ZenSDK readings.",
       "zensdk_ip_clear_conflict": "Enter an address or select automatic discovery, not both.",
       "invalid_energy_scope": "The sensor assignment could not be saved. Check its grid mode and make sure PV and forecast sources are not assigned more than once.",
+      "phase_export_limit_unit": "The phase power sensor must report in W or kW.",
+      "phase_export_limit_buffer": "The buffer must be smaller than the limit.",
+      "phase_export_limit_is_grid_sensor": "The phase power sensor must not be the grid sensor of the whole connection. Select the sensor of the single phase.",
+      "phase_export_limit_sensor_required": "Select the power sensor of the phase.",
+      "phase_export_limit_sensor_conflict": "The phase power sensor must not also be listed as a PV sensor.",
+      "invalid_phase_export_limit_value": "Limit, buffer and fallback output must be numbers of 0 or more.",
       "duplicate_pv_source_name": "This PV name is already used for this device. Select another device or give the source a distinct name.",
       "duplicate_pv_forecast": "This forecast source is already assigned to another PV system. Choose a separate forecast source.",
       "invalid_pv_source": "Enter a valid PV source name and try again.",
-      "invalid_electrical_topology": "The topology is inconsistent. Check the phase, circuit and load domain."
+      "invalid_electrical_topology": "The topology is inconsistent. Check the phase, circuit and load domain.",
+      "invalid_external_cooling_limits": "The upper temperature limit must be above the lower limit. Enter valid temperatures."
     },
     "step": {
       "init": {
@@ -318,6 +384,7 @@
           "expert": "Expert mode",
           "dashboard": "HEMS dashboard",
           "smart_mode": "Zendure Smart Mode",
+          "external_cooling": "External fan mapping",
           "surplus_loads": "Surplus consumers",
           "training": "Regulation training",
           "debug": "Debug mode"
@@ -419,7 +486,7 @@
         "menu_options": {
           "energy_scope_edit": "Edit mapping settings",
           "energy_scope_pv_add": "Add PV source and map forecast",
-          "energy_scope_pv_remove_select": "Remove PV source",
+          "energy_scope_pv_remove_select": "Remove PV source", "energy_scope_phase_limit": "Add or change phase export limit", "energy_scope_phase_limit_remove_select": "Remove phase export limit",
           "energy_scope_save": "Save sensor assignment"
         }
       },
@@ -447,6 +514,8 @@
           "device_id": "Battery system using this PV forecast (optional)"
         }
       },
+      "energy_scope_phase_limit": {"title": "Phase export limit", "description": "Optional limit for the net export on one physical phase, measured at that phase's grid measurement point. All batteries of this assignment on that phase share the available headroom. Measured grid, PV and house-load values stay unchanged; only the requested discharge power is capped. Assign each battery output to a circuit with its phase in the electrical topology.", "data": {"phase": "Phase", "phase_power_entity": "Signed power sensor of this phase (positive = import, negative = export)", "phase_export_limit_w": "Export limit on this phase (W)", "phase_export_buffer_w": "Safety buffer (W)", "phase_export_fallback_output_w": "Fallback output while the phase sensor fails (W)", "phase_export_pv_entities": "Other PV power sensors on this phase (optional)"}},
+      "energy_scope_phase_limit_remove_select": {"title": "Remove phase export limit", "data": {"phase": "Phase"}},
       "energy_scope_pv_remove_select": {
         "title": "Remove PV source",
         "data": {"source_id": "PV source"}
@@ -456,6 +525,7 @@
         "description": "Removing a mapping leaves its groups and devices unchanged.",
         "data": {"scope_id": "Sensor assignment"}
       },
+      "group_wizard_strategy": {"title": "Group control", "data": {"ksem_host": "KSEM host or IP address", "ksem_tls": "Use TLS (port 802)", "ksem_unit": "Modbus unit ID", "ksem_test": "Test connection on submission", "control_mode": "Group control", "phase_source": "Phase measurement source", "phase_l1_entity": "L1 signed grid power", "phase_l2_entity": "L2 signed grid power", "phase_l3_entity": "L3 signed grid power"}, "data_description": {"control_mode": "Aggregate uses the existing net total. Phase-aware control uses signed measurements on the assigned phases for near-zero grid regulation.", "phase_source": "Phase measurement source"}},
       "group_create": {
         "title": "Create battery group",
         "description": "Choose a name and optionally add configured systems. Group regulation stays off unless you explicitly enable it. Selecting a system already in another group moves it when you save.",
@@ -499,6 +569,16 @@
         "title": "HEMS dashboard",
         "description": "Enable a dedicated Battery SmartFlow AI sidebar panel with a system overview and live status. The panel is off by default.",
         "data": {"hems_dashboard_enabled": "Show the HEMS dashboard in the sidebar"}
+      },
+      "external_cooling": {
+        "title": "Choose Zendure system",
+        "description": "Choose the system whose external fan switch you want to assign.",
+        "data": {"system_id": "Zendure system"}
+      },
+      "external_cooling_fan": {
+        "title": "Assign external fan",
+        "description": "Choose a Home Assistant fan or switch entity for {system_name}. Temperature is read directly from the Zendure system. Enable “Remove mapping” to unassign the switch.",
+        "data": {"fan_entity_id": "Fan or switch", "clear_mapping": "Remove mapping"}
       },
       "smart_mode": {
         "title": "Zendure Smart Mode",
@@ -560,6 +640,7 @@
         "title": "Battery SmartFlow AI settings – Expert mode",
         "description": "Advanced protection, diagnostic and planning functions. Learned charge-window planning is used automatically once enough learning data is available. It can be disabled here if needed. Cell-voltage protection requires expert mode to be enabled first.",
         "data": {
+          "discharge_grid_target_w": "Target grid import during discharge",
           "expert_mode_enabled": "Enable expert mode",
           "full_charge_maintenance_enabled": "Use full-charge maintenance",
           "cold_protection_wakeup_enabled": "Wake battery heating in cold protection (SF2400Pro test)",
@@ -569,6 +650,7 @@
           "native_capacity_override_kwh": "Total capacity for an unknown pack profile (kWh)"
         },
         "data_description": {
+          "discharge_grid_target_w": "Desired grid import during discharge. 0 W targets a balanced grid connection. A small positive value can reduce unintended export.",
           "expert_mode_enabled": "Enables the advanced expert area for additional protection and diagnostic functions.",
           "full_charge_maintenance_enabled": "Allows BSFAI to plan a protective full charge at favorable times. This is not a BMS calibration command.",
           "cold_protection_wakeup_enabled": "Experimental: with confirmed cold protection and a daytime PV forecast, request AC input mode to wake the battery heater. The limit remains 0 W unless the separate 50 W option is enabled. No other protection command is unlocked.",
@@ -585,7 +667,12 @@
           "expert_mode_enabled": "Enable expert mode",
           "cell_voltage_protection_enabled": "Enable cell-voltage protection",
           "adaptive_cell_protection": "Enable adaptive protection",
-          "full_charge_maintenance_enabled": "Enable periodic full-charge maintenance"
+          "full_charge_maintenance_enabled": "Enable periodic full-charge maintenance",
+          "cell_notice_interval_min": "Minimum time between notices (minutes)",
+          "cell_idle_monitoring": "Also monitor cell voltage during stable idle",
+          "cell_idle_warning_v": "Idle warning threshold (V)",
+          "cell_idle_critical_v": "Critical idle monitoring threshold (V)",
+          "cell_notice_ha_notifications": "Report serious protection events in Home Assistant"
         }
       },
       "expert_cell_voltage": {
@@ -660,7 +747,8 @@
         "split": "Two sensors (import and export)",
         "shelly_pro_3em": "Shelly Pro 3EM Gen2 (local HTTP)",
         "shelly_pro_3em_modbus": "Shelly Pro 3EM Gen2 (Modbus TCP)",
-        "shelly_3em": "Shelly 3EM Gen1 (local)"
+        "shelly_3em": "Shelly 3EM Gen1 (local)",
+        "kostal_ksem": "KOSTAL KSEM (Modbus TCP)"
       }
     },
     "energy_scope_grid_mode": {
@@ -677,6 +765,8 @@
       }
     },
     "balancing_policy": {"options": {"energy_weighted": "Energy weighted", "soc_delta": "By SoC difference"}},
+    "group_control_mode": {"options": {"aggregate": "Aggregate", "phase_aware": "Phase-aware"}},
+    "group_phase_source": {"options": {"ha": "Home Assistant sensors", "kostal_ksem": "KOSTAL KSEM (Modbus TCP)", "shelly_pro_3em": "Shelly Pro 3EM (direct)"}},
     "group_objective": {"options": {"near_zero": "Self-consumption / near zero", "peak_shaving": "Peak shaving", "pv_storage": "Store PV surplus", "ups_price_arbitrage": "UPS price arbitrage"}}
   },
   "entity": {
@@ -754,8 +844,12 @@
       }
     },
     "sensor": {
+      "phase_export_limit_status": {"name": "Phase export limit", "state": {"disabled": "Not configured", "ok": "Within limit", "limiting": "Limiting discharge", "fallback": "Phase sensor failed, fallback output"}},
       "surplus_load_preview_status": {"name": "Surplus consumer control", "state": {"not_configured": "No consumers configured", "configuration_invalid": "Invalid configuration", "ready": "Switch-on recommended", "telemetry_unavailable": "Measurements unavailable", "grid_import": "Importing from grid", "battery_discharge": "Battery discharging", "batteries_not_full": "Battery not full yet", "switch_unavailable": "Switch unavailable", "all_on": "All consumers already on", "waiting_for_surplus": "Waiting for stable surplus", "consumer_activated": "Consumer switched on", "consumer_deactivated": "Consumer switched off", "switch_error": "Switch command not confirmed", "control_disabled": "Automatic switching disabled"}},
       "grid_power": {"name": "Grid power"},
+      "ksem_phase_a_power": {"name": "Grid power L1"},
+      "ksem_phase_b_power": {"name": "Grid power L2"},
+      "ksem_phase_c_power": {"name": "Grid power L3"},
       "grid_phase_a_power": {"name": "Shelly grid phase A power"},
       "grid_phase_b_power": {"name": "Shelly grid phase B power"},
       "grid_phase_c_power": {"name": "Shelly grid phase C power"},
@@ -793,7 +887,8 @@
       "native_hardware_ac_output_power_w": {"name": "AC output power"},
       "native_hardware_pv_power_w": {"name": "PV power"},
       "native_hardware_mode": {"name": "Operating mode", "state": {"idle": "Idle", "charge": "Charging", "discharge": "Discharging", "unknown": "Unknown"}},
-      "native_hardware_temperature_c": {"name": "Temperature"},
+      "external_cooling_status": {"name": "External fan cooling", "state": {"not_configured": "Not configured", "idle": "Ready", "cooling": "Cooling active", "warning": "Attention required"}},
+      "group_system_max_temperature_c": {"name": "Highest system temperature"}, "native_hardware_temperature_c": {"name": "Temperature"},
       "native_hardware_cell_temperature_c": {"name": "Maximum cell temperature"},
       "native_hardware_battery_voltage_v": {"name": "Battery voltage"},
       "native_hardware_voltage_v": {"name": "Voltage"},
@@ -1489,6 +1584,7 @@
           "output_inside_deadband": "Output inside deadband",
           "output_increase_to_reduce_import": "Output increase to reduce import",
           "output_fast_increase_to_reduce_import": "Output fast increase to reduce import",
+          "phase_export_hold_repeated_reading": "Output held while the phase reading settles",
           "output_decrease_to_avoid_export": "Output decrease to avoid export",
           "output_fast_decrease_to_avoid_export": "Output fast decrease to avoid export",
           "output_inside_deadband_near_zero_persistent_import_trim": "Output inside deadband near zero persistent import trim",

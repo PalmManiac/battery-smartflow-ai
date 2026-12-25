@@ -72,14 +72,19 @@ def confirmed_group_target_state_updates(
 def confirmed_command_state_updates(
     command: DeviceCommand,
     result: CommandExecutionResult,
+    *,
+    current_last_set_input_w: object | None = None,
+    current_last_set_output_w: object | None = None,
 ) -> dict[str, object]:
     """Return cache updates for a written or freshly confirmed active side.
 
     Home Assistant entity writers update this cache themselves. Native
     backends bypass those writers, so their successful feedback must advance
     the same regulator state explicitly.  After a restart, the requested
-    setpoint can already match fresh native device state; that exact no-write
-    result is equally safe to adopt as the next regulation baseline.
+    setpoint can already match fresh native device state; that no-write result
+    can seed a missing regulation baseline. Once a baseline exists, however,
+    a skipped command must not replace the last value actually sent to the
+    device with a new request that was only within the write tolerance.
     """
 
     applied = result.status is CommandExecutionStatus.APPLIED
@@ -91,7 +96,8 @@ def confirmed_command_state_updates(
         return {}
 
     if command.ac_mode == "input" and (
-        result.input_written or confirmed_unchanged
+        result.input_written
+        or (confirmed_unchanged and current_last_set_input_w is None)
     ):
         value = int(round(max(0.0, float(command.input_limit_w or 0.0))))
         updates: dict[str, object] = {
@@ -104,7 +110,8 @@ def confirmed_command_state_updates(
         return updates
 
     if command.ac_mode == "output" and (
-        result.output_written or confirmed_unchanged
+        result.output_written
+        or (confirmed_unchanged and current_last_set_output_w is None)
     ):
         value = int(round(max(0.0, float(command.output_limit_w or 0.0))))
         updates = {

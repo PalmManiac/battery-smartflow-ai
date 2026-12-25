@@ -16,6 +16,7 @@ from .const import (
     CONF_BATTERY_GROUPS,
     CONF_ELECTRICAL_TOPOLOGY,
     CONF_ENERGY_SCOPES,
+    CONF_EXTERNAL_COOLING,
     CONF_GRID_EXPORT_ENTITY,
     CONF_GRID_IMPORT_ENTITY,
     CONF_GRID_POWER_ENTITY,
@@ -32,6 +33,7 @@ from .const import (
     CONF_SOC_ENTITY,
     DOMAIN,
     GRID_MODE_SHELLY_3EM,
+    GRID_MODE_KSEM,
     GRID_MODE_SHELLY_PRO_3EM,
     GRID_MODE_SHELLY_PRO_3EM_MODBUS,
     INTEGRATION_VERSION,
@@ -39,9 +41,12 @@ from .const import (
 from .electrical_topology import normalize_electrical_topology
 from .energy_scopes import normalize_energy_scope_config, selected_energy_scope
 from .control_loops import configured_control_loops, loop_house_load_unique_id
+from .control_loops import AUTARKY_KEYS, loop_autarky_unique_id
+from .native_registry_identity import native_hardware_unique_id
 
 _PANEL_PATH = "battery-smartflow-ai"
 _PANEL_URL = "/battery_smartflow_ai/hems-dashboard.js"
+_BRAND_ICON_URL = "/battery_smartflow_ai/brand/dark_icon.png"
 _SF2400AC_IMAGE_URL = "/battery_smartflow_ai/images/sf2400ac.png"
 _SF2400AC_PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf2400ac-plus.png"
 _SF2400ACPRO_IMAGE_URL = "/battery_smartflow_ai/images/sf2400acpro.png"
@@ -56,7 +61,7 @@ _SF800PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf800plus.png"
 _PANEL_NAME = "battery-smartflow-ai-hems-dashboard"
 _STATIC_PATH_KEY = f"{DOMAIN}_dashboard_static_registered"
 _STATIC_PATH_LOCK_KEY = f"{DOMAIN}_dashboard_static_registration_lock"
-DASHBOARD_VERSION = "1.0.87"
+DASHBOARD_VERSION = "1.0.101"
 
 _SYSTEM_SIGNAL_SENSOR_KEYS = (
     "cell_voltage_soc_plausibility",
@@ -206,6 +211,9 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                         "name": str(group.get("name") or "Gruppe"),
                         "members": [device_label(member) for member in members if isinstance(member, str)],
                         "balancing_policy": group.get("balancing_policy", "energy_weighted"),
+                        "control_mode": group.get("control_mode", "aggregate"),
+                        "phase_source": group.get("phase_source", "ha"),
+                        "phase_entities": group.get("phase_entities", {}),
                         "soc_delta_pct": group.get("soc_delta_pct", 10),
                         "objective": group.get("objective", "near_zero"),
                         "peak_import_limit_w": group.get("peak_import_limit_w", 3000),
@@ -252,6 +260,7 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     "grid_mode": scope["grid_mode"],
                     "grid_entities": grid_entities,
                     "grid_phase_entities": scope["grid_phase_power_entities"],
+                    "phase_export_limits": scope.get("phase_export_limits", []),
                     "pv_sources": [
                         {
                             "name": source["name"],
@@ -303,6 +312,11 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     DOMAIN,
                     f"{DOMAIN}_{entry.entry_id}_shadow_allocation_status",
                 ),
+                "phase_export_limit_entity": entity_registry.async_get_entity_id(
+                    "sensor",
+                    DOMAIN,
+                    f"{DOMAIN}_{entry.entry_id}_phase_export_limit_status",
+                ),
                 "groups": group_summaries,
                 "ungrouped": ungrouped,
                 "energy_scopes": scope_summaries,
@@ -349,6 +363,64 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     DOMAIN,
                     f"{DOMAIN}_{entry.entry_id}_debug_recording_ends_at",
                 ),
+                "external_cooling_status_entity": entity_registry.async_get_entity_id(
+                    "sensor",
+                    DOMAIN,
+                    f"{DOMAIN}_{entry.entry_id}_external_cooling_status",
+                ),
+                "external_cooling_systems": [
+                    {
+                        **device_label(system_id),
+                        "temperature_entity": entity_registry.async_get_entity_id(
+                            "sensor",
+                            DOMAIN,
+                            native_hardware_unique_id(
+                                entry.entry_id,
+                                "main",
+                                device_label(system_id)["id"],
+                                "temperature_c",
+                            ),
+                        ),
+                        "fan_entity_id": (
+                            cooling_record.get("fan_entity_id")
+                            if isinstance(cooling_record, dict)
+                            else None
+                        ),
+                        "mode": (
+                            cooling_record.get("mode", "manual")
+                            if isinstance(cooling_record, dict)
+                            else "manual"
+                        ),
+                        "upper_temp_c": (
+                            cooling_record.get("upper_temp_c")
+                            if isinstance(cooling_record, dict)
+                            else None
+                        ),
+                        "lower_temp_c": (
+                            cooling_record.get("lower_temp_c")
+                            if isinstance(cooling_record, dict)
+                            else None
+                        ),
+                        "manual_on": (
+                            cooling_record.get("manual_on") is True
+                            if isinstance(cooling_record, dict)
+                            else False
+                        ),
+                    }
+                    for system_id, setup_record in setup_devices.items()
+                    if isinstance(system_id, str)
+                    and isinstance(setup_record, dict)
+                    and setup_record.get("setup_status")
+                    in {"configured", "setup_required"}
+                    for cooling_config in [
+                        entry.options.get(CONF_EXTERNAL_COOLING, {})
+                    ]
+                    for cooling_record in [
+                        cooling_config.get(system_id, {})
+                        if isinstance(cooling_config, dict)
+                        else {}
+                    ]
+                ],
             }
         )
         data = entry.data
@@ -435,6 +507,11 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                 for entity in pv_source["power_entities"]
             ))
             sources["grid_power"] = None
+            if flow_scope.get("grid_ksem") or flow_scope.get("grid_direct_shelly"):
+                sources["grid_scope"]["direct_meter"] = True
+                sources["grid_power"] = entity_registry.async_get_entity_id(
+                    "sensor", DOMAIN, f"{DOMAIN}_{entry.entry_id}_grid_power",
+                )
             sources["grid_import"] = None
             sources["grid_export"] = None
             sources["pv"] = None
@@ -442,6 +519,7 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
             GRID_MODE_SHELLY_PRO_3EM,
             GRID_MODE_SHELLY_PRO_3EM_MODBUS,
             GRID_MODE_SHELLY_3EM,
+            GRID_MODE_KSEM,
         ):
             sources["grid_power"] = entity_registry.async_get_entity_id(
                 "sensor",
@@ -510,6 +588,9 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                         "grid_power": None, "grid_import": None, "grid_export": None,
                         "house_load": entity_registry.async_get_entity_id(
                             "sensor", DOMAIN, loop_house_load_unique_id(entry.entry_id, loop.group_id)),
+                        "autarky": {key: entity_registry.async_get_entity_id(
+                            "sensor", DOMAIN, loop_autarky_unique_id(entry.entry_id, loop.group_id, key))
+                            for key in AUTARKY_KEYS},
                         "soc": None, "battery_power": None,
                         "pv": None, "native_pv": None,
                         "scoped_pv_entities": list(dict.fromkeys(
@@ -541,6 +622,11 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     StaticPathConfig(
                         _PANEL_URL,
                         str(frontend_dir / "hems-dashboard.js"),
+                        cache_headers=True,
+                    ),
+                    StaticPathConfig(
+                        _BRAND_ICON_URL,
+                        str(frontend_dir.parent / "brand" / "dark_icon.png"),
                         cache_headers=True,
                     ),
                     *[

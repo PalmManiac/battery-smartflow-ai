@@ -22,6 +22,17 @@ class DebugSampleBuilderTests(unittest.TestCase):
     def setUp(self) -> None:
         self.now = datetime(2026, 8, 12, 12, 0, tzinfo=timezone.utc)
 
+    def test_forecast_config_entries_report_provider_status(self) -> None:
+        sample = build_debug_sample(
+            timestamp=self.now,
+            details={"forecast_status": "available", "forecast_gross_tomorrow_kwh": 0.734},
+            configured_entities={"pv_forecast_config_entries": ["east", "west"]},
+        ).as_dict()
+        diagnostic = sample["raw_values"]["entities"]["pv_forecast_config_entries"]
+        self.assertEqual(diagnostic["status"], "available")
+        self.assertEqual(diagnostic["count"], 2)
+        self.assertTrue(diagnostic["available"])
+
     def test_import_forecast_trace_is_in_price_debug_section(self) -> None:
         trace = {"result": "no_usable_forecast", "sources": [
             {"source_index": 0, "forecast_item_count": 232, "point_count": 0}

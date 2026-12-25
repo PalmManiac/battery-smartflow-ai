@@ -11,6 +11,12 @@
       "debug_integration_not_loaded": "Battery SmartFlow AI n’est pas chargé actuellement."
     },
     "error": {
+      "phase_export_limit_unit": "Le capteur de puissance de la phase doit mesurer en W ou kW.",
+      "phase_export_limit_buffer": "La réserve doit être inférieure à la limite.",
+      "phase_export_limit_is_grid_sensor": "Le capteur de puissance de la phase ne doit pas être le capteur réseau de tout le raccordement. Sélectionnez le capteur de la phase concernée.",
+      "invalid_ksem_settings": "Vérifiez l’adresse et l’identifiant du KSEM.",
+      "ksem_connection_failed": "Connexion KSEM impossible. Vérifiez l’adresse, le serveur TCP et le réseau.",
+      "ksem_tls_failed": "Échec de vérification TLS. Vérifiez le certificat et le nom d’hôte.",
       "invalid_shelly_host": "Saisissez uniquement un nom d’hôte ou une adresse IP, sans schéma, port ni chemin.",
       "grid_split_missing": "Avec deux capteurs, l’importation et l’exportation réseau doivent être sélectionnées.",
       "unsupported_device": "Modèle d’appareil non pris en charge.",
@@ -52,7 +58,12 @@
 		  "offgrid_power_entity": "Puissance hors réseau / prise îlot (optionnel)",
           "offgrid_mode_entity": "Mode hors réseau (optionnel)",
 		  "feed_in_tariff": "Rémunération de l’injection",
-          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)"
+          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)",
+          "phase_export_limit_entity": "Puissance de la phase de la batterie pour la limite d’injection (facultatif)",
+          "phase_export_limit_w": "Limite d’injection sur la phase de la batterie",
+          "phase_export_buffer_w": "Marge de sécurité pour la limite d’injection par phase",
+          "phase_export_fallback_output_w": "Puissance de repli en cas de défaillance du capteur de phase",
+          "phase_export_pv_entities": "Autres capteurs de puissance PV sur la phase de la batterie (facultatif)"
         },
         "data_description": {
           "device_profile": "Sélectionnez le profil adapté à votre système Zendure. Le profil contient des paramètres de régulation ajustés.",
@@ -81,7 +92,12 @@
 		  "offgrid_power_entity": "Capteur optionnel pour la puissance de la prise hors réseau / prise îlot Zendure. Les valeurs positives sont interprétées comme une charge active sur la prise îlot.",
           "offgrid_mode_entity": "Sélecteur Home Assistant facultatif pour le mode hors réseau Zendure. S’il est configuré, BSFAI ajoute une commande dédiée et transmet les choix manuels à ce sélecteur. Le mode n’est jamais modifié automatiquement.",
 		  "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
-          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe."
+          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
+          "phase_export_limit_entity": "Capteur de puissance signé facultatif de la phase du réseau sur laquelle la batterie injecte (positif = soutirage, négatif = injection). S’il est défini, la consigne de sortie est plafonnée à chaque cycle afin que l’injection sur cette phase reste à la limite moins la marge, dans tous les modes de fonctionnement. Toutes les valeurs de réseau, de PV et de consommation restent les mesures réelles.",
+          "phase_export_limit_w": "Injection maximale sur la phase de la batterie en W (par ex. 800 W pour les installations enfichables). 0 désactive la limite.",
+          "phase_export_buffer_w": "Réserve en W soustraite de la limite pour absorber les variations de consommation. L’injection sur la phase est maintenue à la limite moins la marge.",
+          "phase_export_fallback_output_w": "Puissance de sortie maximale en W tant que le capteur de phase ne fournit pas de valeur valide ou actuelle (plus ancienne que 2 minutes). La puissance des autres capteurs PV sur cette phase (s’ils sont configurés) est soustraite ; aucun autre calcul n’est effectué. Par défaut 800 W.",
+          "phase_export_pv_entities": "Capteurs de puissance en W d’autres sources PV injectant sur la même phase. Utilisés uniquement lorsque le capteur de phase est défaillant : leur somme est soustraite de la puissance de repli, car une puissance fixe seule ne permet pas de respecter la limite d’injection lorsque d’autres sources PV injectent sur cette phase. Si l’un de ces capteurs PV ne fournit pas non plus de valeur valide, il compte pour 0 W la nuit (soleil sous l’horizon) ; le jour, la sortie est limitée à 0 W."
         }
       },
       "reconfigure_grid": {
@@ -92,6 +108,10 @@
           "grid_import_entity": "Import réseau (séparé)",
           "grid_export_entity": "Export réseau (séparé)",
           "shelly_pro_3em_host": "Nom d’hôte ou adresse IP du Shelly Pro 3EM Gen2",
+          "ksem_host": "Nom d’hôte ou adresse IP du KSEM",
+          "ksem_tls": "Utiliser TLS (port 802)",
+          "ksem_unit": "Identifiant Modbus",
+          "ksem_test": "Tester la connexion à l’envoi",
           "shelly_pro_3em_password": "Mot de passe Shelly Pro 3EM (facultatif)",
           "shelly_3em_host": "Nom d’hôte ou adresse IP du Shelly 3EM Gen1",
           "shelly_3em_password": "Mot de passe Shelly 3EM (facultatif)"
@@ -101,6 +121,10 @@
           "grid_import_entity": "Capteur de puissance d’import réseau actuelle en watts.",
           "grid_export_entity": "Capteur de puissance d’export réseau actuelle en watts.",
           "shelly_pro_3em_host": "Nom d’hôte ou adresse IP locale du Shelly Pro 3EM Gen2. Utilisez une adresse réservée ou statique. Pour Modbus TCP, activez Modbus dans les paramètres Shelly (port TCP 502) ; Modbus n’utilise pas le mot de passe HTTP facultatif.",
+          "ksem_host": "Nom d’hôte ou adresse IP du KSEM",
+          "ksem_tls": "Utiliser TLS (port 802)",
+          "ksem_unit": "Identifiant Modbus",
+          "ksem_test": "Tester la connexion à l’envoi",
           "shelly_pro_3em_password": "Mot de passe de l’appareil facultatif. Shelly utilise une authentification locale par digest SHA-256.",
           "shelly_3em_host": "Nom d’hôte ou adresse IP locale du Shelly 3EM classique. Utilisez une adresse réservée ou statique.",
           "shelly_3em_password": "Mot de passe facultatif. Gen1 utilise l’authentification HTTP Basic sans chiffrement ; utilisez-le uniquement sur un réseau local de confiance."
@@ -114,6 +138,10 @@
           "grid_import_entity": "Import réseau (séparé)",
           "grid_export_entity": "Export réseau (séparé)",
           "shelly_pro_3em_host": "Nom d’hôte ou adresse IP du Shelly Pro 3EM Gen2",
+          "ksem_host": "Nom d’hôte ou adresse IP du KSEM",
+          "ksem_tls": "Utiliser TLS (port 802)",
+          "ksem_unit": "Identifiant Modbus",
+          "ksem_test": "Tester la connexion à l’envoi",
           "shelly_pro_3em_password": "Mot de passe Shelly Pro 3EM (facultatif)",
           "shelly_3em_host": "Nom d’hôte ou adresse IP du Shelly 3EM Gen1",
           "shelly_3em_password": "Mot de passe Shelly 3EM (facultatif)"
@@ -123,6 +151,10 @@
           "grid_import_entity": "Capteur de puissance d’import réseau actuelle en watts.",
           "grid_export_entity": "Capteur de puissance d’export réseau actuelle en watts.",
           "shelly_pro_3em_host": "Nom d’hôte ou adresse IP locale du Shelly Pro 3EM Gen2. Utilisez une adresse réservée ou statique. Pour Modbus TCP, activez Modbus dans les paramètres Shelly (port TCP 502) ; Modbus n’utilise pas le mot de passe HTTP facultatif.",
+          "ksem_host": "Nom d’hôte ou adresse IP du KSEM",
+          "ksem_tls": "Utiliser TLS (port 802)",
+          "ksem_unit": "Identifiant Modbus",
+          "ksem_test": "Tester la connexion à l’envoi",
           "shelly_pro_3em_password": "Mot de passe de l’appareil facultatif. Shelly utilise une authentification locale par digest SHA-256.",
           "shelly_3em_host": "Nom d’hôte ou adresse IP locale du Shelly 3EM classique. Utilisez une adresse réservée ou statique.",
           "shelly_3em_password": "Mot de passe facultatif. Gen1 utilise l’authentification HTTP Basic sans chiffrement ; utilisez-le uniquement sur un réseau local de confiance."
@@ -186,7 +218,12 @@
           "grid_import_entity": "Import réseau (séparé)",
           "grid_export_entity": "Export réseau (séparé)",
           "feed_in_tariff": "Rémunération de l’injection",
-          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)"
+          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)",
+          "phase_export_limit_entity": "Puissance de la phase de la batterie pour la limite d’injection (facultatif)",
+          "phase_export_limit_w": "Limite d’injection sur la phase de la batterie",
+          "phase_export_buffer_w": "Marge de sécurité pour la limite d’injection par phase",
+          "phase_export_fallback_output_w": "Puissance de repli en cas de défaillance du capteur de phase",
+          "phase_export_pv_entities": "Autres capteurs de puissance PV sur la phase de la batterie (facultatif)"
         },
         "data_description": {
           "additional_battery_charge_entity": "Capteur de puissance optionnel en W. Une valeur positive bloque la décharge. Exemples : une seconde batterie en charge ou un chargeur de véhicule électrique qui ne doit pas être alimenté par la batterie domestique.",
@@ -203,7 +240,12 @@
           "grid_import_entity": "Capteur de puissance d’import réseau actuelle en watts.",
           "grid_export_entity": "Capteur de puissance d’export réseau actuelle en watts.",
           "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
-          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe."
+          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
+          "phase_export_limit_entity": "Capteur de puissance signé facultatif de la phase du réseau sur laquelle la batterie injecte (positif = soutirage, négatif = injection). S’il est défini, la consigne de sortie est plafonnée à chaque cycle afin que l’injection sur cette phase reste à la limite moins la marge, dans tous les modes de fonctionnement. Toutes les valeurs de réseau, de PV et de consommation restent les mesures réelles.",
+          "phase_export_limit_w": "Injection maximale sur la phase de la batterie en W (par ex. 800 W pour les installations enfichables). 0 désactive la limite.",
+          "phase_export_buffer_w": "Réserve en W soustraite de la limite pour absorber les variations de consommation. L’injection sur la phase est maintenue à la limite moins la marge.",
+          "phase_export_fallback_output_w": "Puissance de sortie maximale en W tant que le capteur de phase ne fournit pas de valeur valide ou actuelle (plus ancienne que 2 minutes). La puissance des autres capteurs PV sur cette phase (s’ils sont configurés) est soustraite ; aucun autre calcul n’est effectué. Par défaut 800 W.",
+          "phase_export_pv_entities": "Capteurs de puissance en W d’autres sources PV injectant sur la même phase. Utilisés uniquement lorsque le capteur de phase est défaillant : leur somme est soustraite de la puissance de repli, car une puissance fixe seule ne permet pas de respecter la limite d’injection lorsque d’autres sources PV injectent sur cette phase. Si l’un de ces capteurs PV ne fournit pas non plus de valeur valide, il compte pour 0 W la nuit (soleil sous l’horizon) ; le jour, la sortie est limitée à 0 W."
         }
       },
       "legacy": {
@@ -236,7 +278,12 @@
 		  "offgrid_power_entity": "Puissance hors réseau / prise îlot (optionnel)",
           "offgrid_mode_entity": "Mode hors réseau (optionnel)",
 		  "feed_in_tariff": "Rémunération de l’injection",
-          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)"
+          "dynamic_feed_in_price_entity": "Prix d’injection dynamique actuel (facultatif)",
+          "phase_export_limit_entity": "Puissance de la phase de la batterie pour la limite d’injection (facultatif)",
+          "phase_export_limit_w": "Limite d’injection sur la phase de la batterie",
+          "phase_export_buffer_w": "Marge de sécurité pour la limite d’injection par phase",
+          "phase_export_fallback_output_w": "Puissance de repli en cas de défaillance du capteur de phase",
+          "phase_export_pv_entities": "Autres capteurs de puissance PV sur la phase de la batterie (facultatif)"
         },
         "data_description": {
           "device_profile": "Sélectionnez le profil adapté à votre système Zendure. Les paramètres de régulation sont ajustés automatiquement.",
@@ -265,7 +312,12 @@
 		  "offgrid_power_entity": "Capteur optionnel pour la puissance de la prise hors réseau / prise îlot Zendure. Les valeurs positives sont interprétées comme une charge active sur la prise îlot.",
           "offgrid_mode_entity": "Sélecteur Home Assistant facultatif pour le mode hors réseau Zendure. S’il est configuré, BSFAI ajoute une commande dédiée et transmet les choix manuels à ce sélecteur. Le mode n’est jamais modifié automatiquement.",
 		  "feed_in_tariff": "Rémunération par kWh injecté dans la même unité monétaire que les prix de l’électricité. Elle sert de valeur de repli lorsqu’aucun prix d’injection dynamique valide n’est disponible.",
-          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe."
+          "dynamic_feed_in_price_entity": "Capteur numérique Home Assistant facultatif pour le prix d’injection dynamique actuel. Une valeur valide, y compris zéro ou un prix négatif, est prioritaire sur la rémunération fixe.",
+          "phase_export_limit_entity": "Capteur de puissance signé facultatif de la phase du réseau sur laquelle la batterie injecte (positif = soutirage, négatif = injection). S’il est défini, la consigne de sortie est plafonnée à chaque cycle afin que l’injection sur cette phase reste à la limite moins la marge, dans tous les modes de fonctionnement. Toutes les valeurs de réseau, de PV et de consommation restent les mesures réelles.",
+          "phase_export_limit_w": "Injection maximale sur la phase de la batterie en W (par ex. 800 W pour les installations enfichables). 0 désactive la limite.",
+          "phase_export_buffer_w": "Réserve en W soustraite de la limite pour absorber les variations de consommation. L’injection sur la phase est maintenue à la limite moins la marge.",
+          "phase_export_fallback_output_w": "Puissance de sortie maximale en W tant que le capteur de phase ne fournit pas de valeur valide ou actuelle (plus ancienne que 2 minutes). La puissance des autres capteurs PV sur cette phase (s’ils sont configurés) est soustraite ; aucun autre calcul n’est effectué. Par défaut 800 W.",
+          "phase_export_pv_entities": "Capteurs de puissance en W d’autres sources PV injectant sur la même phase. Utilisés uniquement lorsque le capteur de phase est défaillant : leur somme est soustraite de la puissance de repli, car une puissance fixe seule ne permet pas de respecter la limite d’injection lorsque d’autres sources PV injectent sur cette phase. Si l’un de ces capteurs PV ne fournit pas non plus de valeur valide, il compte pour 0 W la nuit (soleil sous l’horizon) ; le jour, la sortie est limitée à 0 W."
         }
       }
     }
@@ -281,13 +333,23 @@
       "surplus_device_missing": "Aucun appareil adapté trouvé"
     },
     "error": {
+      "phase_shelly_not_configured": "Configurez d’abord la connexion Shelly Pro 3EM.",
+      "phase_scope_shared": "Utilisez une affectation de capteurs distincte pour le Shelly direct.",
+      "invalid_phase_grid_entities": "Affectez au moins un capteur réseau signé distinct à sa phase.",
+      "invalid_cell_idle_thresholds": "Le seuil critique au repos doit être inférieur au seuil d’avertissement.",
       "invalid_cell_protection_dependencies": "Activez d’abord le mode expert et la protection par tension. La protection par tension nécessite le mode expert.",
       "invalid_energy_scope": "L’affectation de capteurs n’a pas pu être enregistrée. Vérifiez le mode de mesure réseau et les éventuelles affectations multiples des sources PV ou de prévision.",
+      "phase_export_limit_unit": "Le capteur de puissance de la phase doit mesurer en W ou kW.",
+      "phase_export_limit_buffer": "La réserve doit être inférieure à la limite.",
+      "phase_export_limit_is_grid_sensor": "Le capteur de puissance de la phase ne doit pas être le capteur réseau de tout le raccordement. Sélectionnez le capteur de la phase concernée.",
+      "phase_export_limit_sensor_required": "Sélectionnez le capteur de puissance de la phase.",
+      "phase_export_limit_sensor_conflict": "Le capteur de puissance de la phase ne doit pas figurer aussi parmi les capteurs PV.",
+      "invalid_phase_export_limit_value": "La limite, la marge et la puissance de repli doivent être des nombres supérieurs ou égaux à 0.",
       "invalid_surplus_load": "Choisissez un interrupteur unique, une puissance et une priorité valides.",
       "duplicate_pv_source_name": "Ce nom PV est déjà utilisé pour cet appareil. Choisissez un autre appareil ou un nom distinct.",
       "duplicate_pv_forecast": "Cette source de prévision est déjà attribuée à une autre installation PV. Choisissez une autre source.",
       "invalid_pv_source": "Saisissez un nom valide pour l'installation PV.",
-      "invalid_electrical_topology": "La topologie est incohérente. Vérifiez la phase, le circuit et la zone de charge.",
+      "invalid_electrical_topology": "La topologie est incohérente. Vérifiez la phase, le circuit et la zone de consommation.",
       "invalid_zensdk_ip": "Saisissez une adresse IPv4 privée de l’appareil Zendure.",
       "zensdk_ip_unsupported": "Ce modèle Zendure ne prend pas en charge la lecture directe par ZenSDK.",
       "zensdk_ip_clear_conflict": "Saisissez une adresse ou sélectionnez la découverte automatique, mais pas les deux.",
@@ -342,24 +404,27 @@
         }
       },
       "systems_groups": {"title": "Systèmes et groupes", "description": "Créez des groupes persistants pour les systèmes configurés. Les nouveaux appareils restent sans groupe jusqu’à leur affectation. L’appartenance à un groupe n’active pas la régulation de plusieurs appareils.", "menu_options": {"group_create": "Créer un groupe", "group_edit_select": "Modifier un groupe ou déplacer des systèmes", "group_remove": "Supprimer un groupe"}},
+      "group_wizard_strategy": {"title": "Régulation du groupe", "data": {"ksem_host": "Nom d’hôte ou adresse IP du KSEM", "ksem_tls": "Utiliser TLS (port 802)", "ksem_unit": "Identifiant Modbus", "ksem_test": "Tester la connexion à l’envoi", "control_mode": "Régulation du groupe", "phase_source": "Source des mesures par phase", "phase_l1_entity": "Puissance réseau signée L1", "phase_l2_entity": "Puissance réseau signée L2", "phase_l3_entity": "Puissance réseau signée L3"}, "data_description": {"control_mode": "La régulation par phase utilise les mesures signées des phases affectées pour la consigne proche de zéro.", "phase_source": "Source des mesures par phase"}},
       "group_create": {"title": "Créer un groupe de batteries", "description": "Choisissez un nom et ajoutez éventuellement des systèmes configurés. La régulation du groupe reste désactivée sauf activation explicite. Un système déjà dans un autre groupe est déplacé lors de l’enregistrement.", "data": {"name": "Nom du groupe", "members": "Systèmes du groupe", "control_enabled": "Activer la régulation groupée par étapes", "balancing_policy": "Stratégie d’équilibrage", "soc_delta_pct": "Écart de SoC avant changement (%)", "objective": "Objectif du groupe", "peak_import_limit_w": "Importation réseau maximale (W)", "ups_charge_target_soc_pct": "SoC cible de charge UPS (%)", "ups_reserve_soc_pct": "SoC de réserve UPS (%)"}, "data_description": {"control_enabled": "Active la régulation de ce groupe uniquement si la commande de l’intégration est activée et que son affectation de capteurs, sa topologie électrique, ses appareils et les vérifications de sécurité sont valides."}},
       "group_edit_select": {"title": "Choisir un groupe de batteries", "data": {"group_id": "Groupe"}},
       "group_edit": {"title": "Modifier le groupe de batteries", "description": "Les systèmes sélectionnés dans un autre groupe sont déplacés lors de l’enregistrement. Les systèmes retirés restent configurés et sans groupe.", "data": {"name": "Nom du groupe", "members": "Systèmes du groupe", "control_enabled": "Activer la régulation groupée par étapes", "balancing_policy": "Stratégie d’équilibrage", "soc_delta_pct": "Écart de SoC avant changement (%)", "objective": "Objectif du groupe", "peak_import_limit_w": "Importation réseau maximale (W)", "ups_charge_target_soc_pct": "SoC cible de charge UPS (%)", "ups_reserve_soc_pct": "SoC de réserve UPS (%)"}, "data_description": {"control_enabled": "Active la régulation de ce groupe uniquement si la commande de l’intégration est activée et que son affectation de capteurs, sa topologie électrique, ses appareils et les vérifications de sécurité sont valides."}},
       "group_remove": {"title": "Supprimer le groupe de batteries", "description": "Les systèmes restent configurés et sans groupe après la suppression.", "data": {"group_id": "Groupe"}},
       "energy_scopes": {"title": "Affectations de capteurs", "description": "Associez les mesures réseau, les installations PV, les prévisions et les prix aux groupes de batteries.", "menu_options": {"energy_scope_create": "Créer une affectation de capteurs", "energy_scope_edit_select": "Modifier une affectation de capteurs", "energy_scope_remove_select": "Supprimer une affectation de capteurs"}},
-      "electrical_topology": {"title": "Topologie électrique", "description": "Décrivez les circuits, les limites partagées et les zones de charge hors réseau. Cette configuration n’active pas le contrôle des appareils.", "menu_options": {"topology_circuit_add": "Ajouter un circuit", "topology_circuit_remove": "Supprimer un circuit", "topology_domain_add": "Ajouter une zone de charge", "topology_domain_remove": "Supprimer une zone de charge", "topology_connection_add": "Associer une sortie", "topology_connection_remove": "Supprimer une sortie"}},
+      "electrical_topology": {"title": "Topologie électrique", "description": "Décrivez les circuits, les limites partagées et les zones de consommation hors réseau. Cette configuration n’active pas le contrôle des appareils.", "menu_options": {"topology_circuit_add": "Ajouter un circuit", "topology_circuit_remove": "Supprimer un circuit", "topology_domain_add": "Ajouter une zone de consommation", "topology_domain_remove": "Supprimer une zone de consommation", "topology_connection_add": "Associer une sortie", "topology_connection_remove": "Supprimer une sortie"}},
       "topology_circuit_add": {"title": "Ajouter un circuit", "description": "Aucune limite de courant ou de puissance n’est présumée. Saisissez uniquement les limites applicables.", "data": {"name": "Nom", "phase": "Phase", "max_current_a": "Courant maximal (A)", "max_power_w": "Puissance maximale (W)", "parent_circuit_id": "Circuit amont partagé"}},
-      "topology_domain_add": {"title": "Ajouter une zone de charge", "data": {"name": "Nom de la zone", "kind": "Type de zone"}},
-      "topology_connection_add": {"title": "Associer une sortie", "data": {"device_id": "Système Zendure", "output_id": "Nom de la sortie", "kind": "Type de sortie", "circuit_id": "Circuit", "load_domain_id": "Zone de charge"}},
+      "topology_domain_add": {"title": "Ajouter une zone de consommation", "data": {"name": "Nom de la zone", "kind": "Type de zone"}},
+      "topology_connection_add": {"title": "Associer une sortie", "data": {"device_id": "Système Zendure", "output_id": "Nom de la sortie", "kind": "Type de sortie", "circuit_id": "Circuit", "load_domain_id": "Zone de consommation"}},
       "topology_circuit_remove": {"title": "Supprimer un circuit", "data": {"record_id": "Circuit"}},
-      "topology_domain_remove": {"title": "Supprimer une zone de charge", "data": {"record_id": "Zone de charge"}},
+      "topology_domain_remove": {"title": "Supprimer une zone de consommation", "data": {"record_id": "Zone de consommation"}},
       "topology_connection_remove": {"title": "Supprimer une sortie", "data": {"record_id": "Sortie"}},
       "energy_scope_create": {"title": "Créer une affectation de capteurs", "description": "Choisissez les groupes et le contexte réseau/tarif, puis associez les installations PV et leurs prévisions.", "data": {"name": "Nom de l’affectation", "group_ids": "Groupes de batteries associés", "grid_mode": "Mode de mesure réseau", "grid_power_entities": "Capteurs de puissance réseau signés", "grid_phase_power_entities": "Capteurs réseau signés par phase", "grid_import_entities": "Capteurs d’importation réseau", "grid_export_entities": "Capteurs d’exportation réseau", "price_entity": "Capteur du tarif d’achat actuel", "export_price_entity": "Capteur du tarif d’injection dynamique"}, "data_description": {"grid_power_entities": "Puissance totale du raccordement en watts : import positif, injection négative. Utilisez le mode à valeurs signées.", "grid_phase_power_entities": "Puissances individuelles par phase en watts avec les mêmes signes. Alternative au capteur total ; si les deux sont choisis, le capteur total prévaut.", "grid_import_entities": "Puissance actuelle importée en watts. Pour la mesure séparée uniquement ; sélectionnez aussi un capteur d’injection.", "grid_export_entities": "Puissance actuelle injectée en watts. Pour la mesure séparée uniquement ; sélectionnez aussi un capteur d’importation."}},
       "energy_scope_edit_select": {"title": "Choisir une affectation de capteurs", "data": {"scope_id": "Affectation de capteurs"}},
       "energy_scope_edit": {"title": "Modifier l’affectation de capteurs", "description": "Chaque groupe de batteries ne peut être associé qu’à une seule affectation de capteurs.", "data": {"name": "Nom de l’affectation", "group_ids": "Groupes de batteries associés", "grid_mode": "Mode de mesure réseau", "grid_power_entities": "Capteurs de puissance réseau signés", "grid_phase_power_entities": "Capteurs réseau signés par phase", "grid_import_entities": "Capteurs d’importation réseau", "grid_export_entities": "Capteurs d’exportation réseau", "price_entity": "Capteur du tarif d’achat actuel", "export_price_entity": "Capteur du tarif d’injection dynamique"}, "data_description": {"grid_power_entities": "Puissance totale du raccordement en watts : import positif, injection négative. Utilisez le mode à valeurs signées.", "grid_phase_power_entities": "Puissances individuelles par phase en watts avec les mêmes signes. Alternative au capteur total ; si les deux sont choisis, le capteur total prévaut.", "grid_import_entities": "Puissance actuelle importée en watts. Pour la mesure séparée uniquement ; sélectionnez aussi un capteur d’injection.", "grid_export_entities": "Puissance actuelle injectée en watts. Pour la mesure séparée uniquement ; sélectionnez aussi un capteur d’importation."}},
-      "energy_scope_pv_sources": {"title": "Sources PV et prévisions", "menu_options": {"energy_scope_edit": "Modifier l’affectation", "energy_scope_pv_add": "Associer une installation PV et sa prévision", "energy_scope_pv_remove_select": "Supprimer une installation PV", "energy_scope_save": "Enregistrer l’affectation de capteurs"}},
+      "energy_scope_pv_sources": {"title": "Sources PV et prévisions", "menu_options": {"energy_scope_edit": "Modifier l’affectation", "energy_scope_pv_add": "Associer une installation PV et sa prévision", "energy_scope_pv_remove_select": "Supprimer une installation PV", "energy_scope_phase_limit": "Ajouter ou modifier la limite d’injection par phase", "energy_scope_phase_limit_remove_select": "Supprimer la limite d’injection par phase", "energy_scope_save": "Enregistrer l’affectation de capteurs"}},
       "energy_scope_pv_add": {"title": "Ajouter une installation PV", "data": {"source_name": "Nom de l’installation PV", "source_mode": "Type de mesure", "power_entities": "Capteurs de puissance PV", "installed_power_wp": "Puissance PV installée (Wp)", "forecast_entry_ids": "Prévisions associées à cette installation PV", "device_id": "Système de batterie utilisant cette prévision PV (facultatif)"}},
       "group_wizard_pv_add": {"title": "Ajouter une installation PV", "data": {"source_name": "Nom de l’installation PV", "source_mode": "Type de mesure", "power_entities": "Capteurs de puissance PV", "installed_power_wp": "Puissance PV installée (Wp)", "forecast_entry_ids": "Prévisions associées à cette installation PV", "device_id": "Système de batterie utilisant cette prévision PV (facultatif)"}},
+      "energy_scope_phase_limit": {"title": "Limite d’injection par phase", "description": "Limite facultative de l’injection nette sur une phase physique, mesurée au point de mesure réseau de cette phase. Toutes les batteries de cette affectation situées sur cette phase se partagent la marge disponible. Les valeurs mesurées de réseau, de PV et de consommation restent inchangées ; seule la puissance de décharge demandée est plafonnée. Affectez chaque sortie de batterie à un circuit avec sa phase dans la topologie électrique.", "data": {"phase": "Phase", "phase_power_entity": "Capteur de puissance signé de cette phase (positif = soutirage, négatif = injection)", "phase_export_limit_w": "Limite d’injection sur cette phase (W)", "phase_export_buffer_w": "Marge de sécurité (W)", "phase_export_fallback_output_w": "Puissance de repli en cas de défaillance du capteur de phase (W)", "phase_export_pv_entities": "Autres capteurs de puissance PV sur cette phase (facultatif)"}},
+      "energy_scope_phase_limit_remove_select": {"title": "Supprimer la limite d’injection par phase", "data": {"phase": "Phase"}},
       "energy_scope_pv_remove_select": {"title": "Supprimer une installation PV", "data": {"source_id": "Installation PV"}},
       "energy_scope_remove_select": {"title": "Supprimer l’affectation de capteurs", "description": "Les groupes de batteries et les appareils restent inchangés.", "data": {"scope_id": "Affectation de capteurs"}},
       "training_start": {
@@ -402,6 +467,7 @@
         "title": "Paramètres de Battery SmartFlow AI – Mode expert",
         "description": "Fonctions avancées de protection, de diagnostic et de planification. La planification apprise des fenêtres de charge est utilisée automatiquement dès que suffisamment de données sont disponibles. Elle peut être désactivée ici si nécessaire. La protection par tension de cellule nécessite d’abord l’activation du mode expert.",
         "data": {
+          "discharge_grid_target_w": "Soutirage réseau cible en décharge",
           "expert_mode_enabled": "Activer le mode expert",
           "full_charge_maintenance_enabled": "Utiliser l’entretien par charge complète",
           "cold_protection_wakeup_enabled": "Réveiller le chauffage en cas de protection contre le froid (test SF2400Pro)",
@@ -411,6 +477,7 @@
           "native_capacity_override_kwh": "Total capacity for an unknown pack profile (kWh)"
         },
         "data_description": {
+          "discharge_grid_target_w": "Soutirage souhaité pendant la décharge. 0 W vise un raccordement équilibré. Une petite valeur positive peut réduire l’injection involontaire.",
           "expert_mode_enabled": "Active la zone expert avancée pour des fonctions supplémentaires de protection et de diagnostic.",
           "full_charge_maintenance_enabled": "Autorise BSFAI à planifier une charge complète protectrice à un moment favorable. Il ne s’agit pas d’une commande d’étalonnage du BMS.",
           "cold_protection_wakeup_enabled": "Expérimental : en cas de protection contre le froid confirmée et de prévision PV diurne, demander le mode d’entrée CA pour réveiller le chauffage. La limite reste à 0 W sauf si l’option distincte de 50 W est activée. Les autres protections restent actives.",
@@ -427,7 +494,12 @@
           "expert_mode_enabled": "Activer le mode expert",
           "cell_voltage_protection_enabled": "Activer la protection par tension des cellules",
           "adaptive_cell_protection": "Activer la protection adaptative",
-          "full_charge_maintenance_enabled": "Activer la maintenance de charge complète périodique"
+          "full_charge_maintenance_enabled": "Activer la maintenance de charge complète périodique",
+          "cell_notice_interval_min": "Délai minimal entre notifications (minutes)",
+          "cell_idle_monitoring": "Surveiller aussi la tension au repos stable",
+          "cell_idle_warning_v": "Seuil d’avertissement au repos (V)",
+          "cell_idle_critical_v": "Seuil critique de surveillance au repos (V)",
+          "cell_notice_ha_notifications": "Signaler les événements graves dans Home Assistant"
         }
       },
       "expert_cell_voltage": {
@@ -489,6 +561,8 @@
   },
   "selector": {
     "balancing_policy": {"options": {"energy_weighted": "Pondération énergétique", "soc_delta": "Selon l’écart de SoC"}},
+    "group_control_mode": {"options": {"aggregate": "Total", "phase_aware": "Par phase"}},
+    "group_phase_source": {"options": {"ha": "Capteurs Home Assistant", "kostal_ksem": "KOSTAL KSEM (Modbus TCP)", "shelly_pro_3em": "Shelly Pro 3EM (direct)"}},
     "group_objective": {"options": {"near_zero": "Autoconsommation / proche de 0 W", "peak_shaving": "Réduction des pointes", "pv_storage": "Stocker le surplus PV", "ups_price_arbitrage": "Arbitrage tarifaire UPS"}},
     "zendure_transport": {"options": {"cloud_mqtt": "Cloud (recommandé pour Legacy)", "local_mqtt": "MQTT local (avancé)", "zensdk": "ZenSDK (recommandé)"}},
     "grid_mode": {
@@ -498,7 +572,8 @@
         "split": "Deux capteurs (soutirage et injection)",
         "shelly_pro_3em": "Shelly Pro 3EM Gen2 (HTTP local)",
         "shelly_pro_3em_modbus": "Shelly Pro 3EM Gen2 (Modbus TCP)",
-        "shelly_3em": "Shelly 3EM Gen1 (local)"
+        "shelly_3em": "Shelly 3EM Gen1 (local)",
+        "kostal_ksem": "KOSTAL KSEM (Modbus TCP)"
       }
     },
     "ace1500_mode": {"options": {"hub_paired": "Associé à un Hub", "standalone": "Autonome (charge uniquement)"}}
@@ -574,12 +649,15 @@
         "name": "Seuil très bon marché"
       },
       "forecast_base_load": {
-        "name": "Charge de base"
+        "name": "Consommation de base de la maison"
       }
     },
     "sensor": {
       "surplus_load_preview_status": {"name": "Commande des consommateurs de surplus", "state": {"not_configured": "Aucun appareil configuré", "configuration_invalid": "Configuration invalide", "ready": "Activation recommandée", "telemetry_unavailable": "Mesures indisponibles", "grid_import": "Soutirage du réseau", "battery_discharge": "Batterie en décharge", "batteries_not_full": "Batterie pas encore pleine", "switch_unavailable": "Interrupteur indisponible", "all_on": "Tous les appareils sont allumés", "waiting_for_surplus": "Attente d’un surplus stable", "consumer_activated": "Appareil activé", "consumer_deactivated": "Appareil désactivé", "switch_error": "Commande non confirmée", "control_disabled": "Commutation automatique désactivée"}},
       "grid_power": {"name": "Puissance réseau"},
+      "ksem_phase_a_power": {"name": "Puissance réseau L1"},
+      "ksem_phase_b_power": {"name": "Puissance réseau L2"},
+      "ksem_phase_c_power": {"name": "Puissance réseau L3"},
       "grid_phase_a_power": {"name": "Puissance réseau Shelly phase A"},
       "grid_phase_b_power": {"name": "Puissance réseau Shelly phase B"},
       "grid_phase_c_power": {"name": "Puissance réseau Shelly phase C"},
@@ -611,7 +689,7 @@
       "native_hardware_reverse_flow": {"name": "Flux inverse", "state": {"inactive": "Inactif", "active": "Actif", "unknown": "Inconnu"}},
       "native_hardware_offgrid_mode": {"name": "Mode hors réseau", "state": {"standard": "Standard", "economic": "Économique", "disabled": "Désactivé", "unknown": "Inconnu"}},
       "native_hardware_error_status": {"name": "État d'erreur", "state": {"no_error": "Aucune erreur", "error": "Erreur", "unknown": "Inconnu"}},
-      "native_hardware_online": {"name": "État en ligne", "state": {"online": "En ligne", "offline": "Hors ligne"}}, "native_hardware_soc_pct": {"name": "État de charge"}, "native_hardware_charge_power_w": {"name": "Puissance de charge"}, "native_hardware_discharge_power_w": {"name": "Puissance de décharge"}, "native_hardware_ac_input_power_w": {"name": "Puissance d’entrée CA"}, "native_hardware_ac_output_power_w": {"name": "Puissance de sortie CA"}, "native_hardware_pv_power_w": {"name": "Puissance PV"}, "native_hardware_mode": {"name": "Mode de fonctionnement", "state": {"idle": "Veille", "charge": "Charge", "discharge": "Décharge", "unknown": "Inconnu"}}, "native_hardware_temperature_c": {"name": "Température"}, "native_hardware_cell_temperature_c": {"name": "Température maximale des cellules"}, "native_hardware_battery_voltage_v": {"name": "Tension de la batterie"}, "native_hardware_voltage_v": {"name": "Tension"}, "native_hardware_current_a": {"name": "Courant"}, "native_hardware_cell_min_v": {"name": "Tension de cellule minimale"}, "native_hardware_cell_max_v": {"name": "Tension de cellule maximale"}, "native_hardware_state_code": {"name": "Code d’état"}, "native_hardware_pack_type": {"name": "Type de batterie"}, "native_hardware_fault_code": {"name": "Code d’erreur"}, "native_hardware_protection_active": {"name": "Protection active"}, "native_hardware_firmware": {"name": "Micrologiciel"}, "native_hardware_product_id": {"name": "ID du produit"}, "native_hardware_profile": {"name": "Profil de l’appareil"}, "native_hardware_zensdk_success_source": {"name": "Dernière voie ZenSDK réussie", "state": {"not_used": "Non utilisée", "fixed_ip": "Adresse IP fixe", "device_list_ip": "IP de la liste des appareils Zendure", "mdns": "Nom d’hôte mDNS", "unknown": "Aucune connexion réussie pour le moment"}}, "native_hardware_zensdk_ip_address": {"name": "Adresse IP fixe ZenSDK"}, "native_hardware_transport": {"name": "Voie de communication", "state": {"home_assistant": "Home Assistant / Z-HA", "cloud_mqtt": "Cloud", "local_mqtt": "Local", "zensdk": "ZenSDK"}}, "native_hardware_control_state": {"name": "État du contrôle", "state": {"observation": "Observation", "eligible": "Éligible", "enabled": "Activé", "active": "Contrôle actif", "hems_blocked": "Bloqué par HEMS", "unsupported": "Non pris en charge", "offline": "Hors ligne"}}, "native_hardware_hems": {"name": "Zendure HEMS", "state": {"active": "Actif", "inactive": "Inactif", "unknown": "Inconnu", "stale": "Obsolète", "invalid": "Invalide", "unsupported": "Non pris en charge"}}, "native_hardware_last_message": {"name": "Dernières données reçues"},
+      "native_hardware_online": {"name": "État en ligne", "state": {"online": "En ligne", "offline": "Hors ligne"}}, "native_hardware_soc_pct": {"name": "État de charge"}, "native_hardware_charge_power_w": {"name": "Puissance de charge"}, "native_hardware_discharge_power_w": {"name": "Puissance de décharge"}, "native_hardware_ac_input_power_w": {"name": "Puissance d’entrée CA"}, "native_hardware_ac_output_power_w": {"name": "Puissance de sortie CA"}, "native_hardware_pv_power_w": {"name": "Puissance PV"}, "native_hardware_mode": {"name": "Mode de fonctionnement", "state": {"idle": "Veille", "charge": "Charge", "discharge": "Décharge", "unknown": "Inconnu"}}, "group_system_max_temperature_c": {"name": "Température système maximale"}, "native_hardware_temperature_c": {"name": "Température"}, "native_hardware_cell_temperature_c": {"name": "Température maximale des cellules"}, "native_hardware_battery_voltage_v": {"name": "Tension de la batterie"}, "native_hardware_voltage_v": {"name": "Tension"}, "native_hardware_current_a": {"name": "Courant"}, "native_hardware_cell_min_v": {"name": "Tension de cellule minimale"}, "native_hardware_cell_max_v": {"name": "Tension de cellule maximale"}, "native_hardware_state_code": {"name": "Code d’état"}, "native_hardware_pack_type": {"name": "Type de batterie"}, "native_hardware_fault_code": {"name": "Code d’erreur"}, "native_hardware_protection_active": {"name": "Protection active"}, "native_hardware_firmware": {"name": "Micrologiciel"}, "native_hardware_product_id": {"name": "ID du produit"}, "native_hardware_profile": {"name": "Profil de l’appareil"}, "native_hardware_zensdk_success_source": {"name": "Dernière voie ZenSDK réussie", "state": {"not_used": "Non utilisée", "fixed_ip": "Adresse IP fixe", "device_list_ip": "IP de la liste des appareils Zendure", "mdns": "Nom d’hôte mDNS", "unknown": "Aucune connexion réussie pour le moment"}}, "native_hardware_zensdk_ip_address": {"name": "Adresse IP fixe ZenSDK"}, "native_hardware_transport": {"name": "Voie de communication", "state": {"home_assistant": "Home Assistant / Z-HA", "cloud_mqtt": "Cloud", "local_mqtt": "Local", "zensdk": "ZenSDK"}}, "native_hardware_control_state": {"name": "État du contrôle", "state": {"observation": "Observation", "eligible": "Éligible", "enabled": "Activé", "active": "Contrôle actif", "hems_blocked": "Bloqué par HEMS", "unsupported": "Non pris en charge", "offline": "Hors ligne"}}, "native_hardware_hems": {"name": "Zendure HEMS", "state": {"active": "Actif", "inactive": "Inactif", "unknown": "Inconnu", "stale": "Obsolète", "invalid": "Invalide", "unsupported": "Non pris en charge"}}, "native_hardware_last_message": {"name": "Dernières données reçues"},
       "device_profile": {
         "name": "Profil d’appareil actif"
       },
@@ -775,7 +853,7 @@
         "name": "Diagnostic : consommation journalière typique planification apprise"
       },
       "learned_profile_average_house_load_w": {
-        "name": "Diagnostic : charge maison moyenne apprise"
+        "name": "Diagnostic : consommation moyenne de la maison apprise"
       },
       "learned_profile_current_slot_consumption_kwh": {
         "name": "Diagnostic : consommation du slot actuel planification apprise"
@@ -872,7 +950,7 @@
         }
       },
       "offgrid_load_active": {
-        "name": "Charge hors réseau active",
+        "name": "Consommation hors réseau active",
         "state": {
           "no": "Non",
           "yes": "Oui"
@@ -968,7 +1046,7 @@
           "standby": "Prêt",
           "charge_surplus": "Charge (surplus PV)",
           "price_charge": "Charge (avantage prix)",
-          "cover_deficit": "Décharge (couvrir la charge maison)",
+          "cover_deficit": "Décharge (couvrir la consommation de la maison)",
           "expensive_discharge": "Décharge (prix élevé)",
           "very_expensive_force": "Décharge forcée (prix extrêmes)",
           "emergency_charge": "Charge d’urgence active",
@@ -984,6 +1062,7 @@
           "emergency_charge": "Charge d’urgence"
         }
       },
+      "phase_export_limit_status": {"name": "Limite d’injection par phase", "state": {"disabled": "Non configurée", "ok": "Dans la limite", "limiting": "Limite la décharge", "fallback": "Capteur de phase défaillant, puissance de repli"}},
       "shadow_allocation_status": {
         "name": "Répartition simulée",
         "state": {
@@ -1003,16 +1082,16 @@
           "standby": "Prêt",
           "state_idle": "Aucun besoin détecté",
           "state_enter_discharge": "Décharge démarrée (besoin détecté)",
-          "state_discharging": "Décharge active (couverture charge maison)",
+          "state_discharging": "Décharge active (couverture de la consommation de la maison)",
           "state_enter_charge": "Charge démarrée (surplus détecté)",
           "state_charging": "Charge active",
           "expensive_discharge": "Décharge à cause d’un prix élevé",
           "very_expensive_force_discharge": "Décharge forcée à cause d’un pic de prix extrême",
           "emergency_latched_charge": "Charge d’urgence active (verrouillée)",
-          "summer_cover_deficit": "Autarcie : couvrir la charge maison",
+          "summer_cover_deficit": "Autarcie : couvrir la consommation de la maison",
           "pv_surplus_charge": "Charger le surplus PV",
           "soc_min_enforced": "Décharge arrêtée (SoC minimum atteint)",
-          "pv_house_load_passthrough": "Passthrough PV vers la charge maison actif",
+          "pv_house_load_passthrough": "Transfert PV vers la consommation de la maison actif",
           "soc_limit_upper": "Charge bloquée (limite SoC supérieure active)",
           "soc_limit_lower": "Décharge bloquée (limite SoC inférieure active)",
           "manual_mode": "Mode manuel actif",
@@ -1075,7 +1154,7 @@
           "manual_discharge": "Décharge manuelle",
           "manual_constant_discharge": "Décharge constante active",
           "emergency_charge": "Charge d’urgence",
-          "pv_house_load_passthrough_active": "Passthrough PV vers la charge maison actif",
+          "pv_house_load_passthrough_active": "Transfert PV vers la consommation de la maison actif",
 		  "discharge_waiting_for_import": "Décharge autorisée – en attente d’un soutirage réseau"
         }
       },
@@ -1188,10 +1267,10 @@
           "ac_charge_learned": "Charge CA basée sur l’apprentissage",
           "ac_charge_reserve": "Charge CA pour réserve de pointe",
           "pv_surplus_charge": "Charge du surplus PV",
-          "load_coverage": "Couverture de la charge domestique",
+          "load_coverage": "Couverture de la consommation domestique",
           "economic_discharge": "Décharge économique",
           "offgrid_support": "Assistance hors réseau",
-          "passthrough": "Transfert PV vers la charge domestique",
+          "passthrough": "Transfert PV vers la consommation domestique",
           "hold": "Maintien de l’état",
           "idle_ready": "Prêt",
           "idle_safe": "Veille sécurisée"
@@ -1209,7 +1288,7 @@
           "pv_charge": "Charge PV",
           "reserve_charge": "Charge de réserve",
           "autarky_cover": "Couverture domestique en autonomie",
-          "load_coverage": "Couverture de la charge domestique",
+          "load_coverage": "Couverture de la consommation domestique",
           "economic_discharge": "Décharge économique",
           "waiting_for_charge_window": "En attente d’une fenêtre de charge",
           "waiting_blocked": "En attente – actuellement bloqué",
@@ -1270,7 +1349,7 @@
           "pv_house_load_passthrough": "Pv house load passthrough",
           "offgrid_load_support": "Offgrid load support",
           "offgrid_load_active_blocks_ac_charge": "Offgrid load active blocks ac charge",
-          "load_coverage": "Couverture de la charge domestique",
+          "load_coverage": "Couverture de la consommation domestique",
           "summer_cover_deficit": "Summer cover deficit",
           "adaptive_peak_discharge": "Adaptive peak discharge",
           "very_expensive_force_discharge": "Very expensive force discharge",
@@ -1294,6 +1373,7 @@
           "output_inside_deadband": "Output inside deadband",
           "output_increase_to_reduce_import": "Output increase to reduce import",
           "output_fast_increase_to_reduce_import": "Output fast increase to reduce import",
+          "phase_export_hold_repeated_reading": "Sortie maintenue pendant la stabilisation de la mesure de phase",
           "output_decrease_to_avoid_export": "Output decrease to avoid export",
           "output_fast_decrease_to_avoid_export": "Output fast decrease to avoid export",
           "output_inside_deadband_near_zero_persistent_import_trim": "Output inside deadband near zero persistent import trim",
@@ -1377,7 +1457,7 @@
           "pv_house_load_passthrough": "Pv house load passthrough",
           "offgrid_load_support": "Offgrid load support",
           "offgrid_load_active_blocks_ac_charge": "Offgrid load active blocks ac charge",
-          "load_coverage": "Couverture de la charge domestique",
+          "load_coverage": "Couverture de la consommation domestique",
           "summer_cover_deficit": "Summer cover deficit",
           "adaptive_peak_discharge": "Adaptive peak discharge",
           "very_expensive_force_discharge": "Very expensive force discharge",
@@ -1473,7 +1553,7 @@
           "pv_house_load_passthrough": "Pv house load passthrough",
           "offgrid_load_support": "Offgrid load support",
           "offgrid_load_active_blocks_ac_charge": "Offgrid load active blocks ac charge",
-          "load_coverage": "Couverture de la charge domestique",
+          "load_coverage": "Couverture de la consommation domestique",
           "summer_cover_deficit": "Summer cover deficit",
           "adaptive_peak_discharge": "Adaptive peak discharge",
           "very_expensive_force_discharge": "Very expensive force discharge",
@@ -1533,7 +1613,7 @@
           "pv_house_load_passthrough": "Pv house load passthrough",
           "offgrid_load_support": "Offgrid load support",
           "offgrid_load_active_blocks_ac_charge": "Offgrid load active blocks ac charge",
-          "load_coverage": "Couverture de la charge domestique",
+          "load_coverage": "Couverture de la consommation domestique",
           "summer_cover_deficit": "Summer cover deficit",
           "adaptive_peak_discharge": "Adaptive peak discharge",
           "very_expensive_force_discharge": "Very expensive force discharge",

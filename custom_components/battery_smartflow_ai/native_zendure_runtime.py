@@ -101,6 +101,7 @@ from .native_device_overview import (
     with_control_state,
 )
 from .native_offline_bootstrap import cached_local_bootstrap
+from .native_pack_display import pack_display_diagnostics
 from .native_source_fusion import NativeSourceFusion
 from .native_statistics import NativeEnergyAccumulator
 from .native_transport_metrics import NativeTransportMetrics
@@ -119,6 +120,7 @@ STATUS_CAPTURING = "capturing"
 STATUS_OBSERVING = "observing"
 STATUS_ERROR = "error"
 ZENSDK_POLL_INTERVAL = 3.0
+ZENSDK_URGENT_POLL_TIMEOUT = 0.5
 ZENSDK_OFFLINE_AFTER_FAILURES = 3
 ZENSDK_MAX_DATA_AGE = 30.0
 NATIVE_CONTROL_MAX_DATA_AGE = 30.0
@@ -252,6 +254,7 @@ class NativeZendureRuntime:
         self._zensdk_next_poll: dict[str, float] = {}
         self._zensdk_poll_delay: dict[str, float] = {}
         self._zensdk_attempt_history: list[dict[str, Any]] = []
+        self._zensdk_poll_lock = asyncio.Lock()
         self._hems_gate = ZendureHemsCommandGate()
         self._first_write_result: NativeWriteVerification | None = None
         self._write_lock = asyncio.Lock()
@@ -351,6 +354,39 @@ class NativeZendureRuntime:
                 minimums[system_id] = min(values)
         return minimums
 
+    def group_health_readings(self):
+        """Return complete pack inventories with independently fresh health values."""
+        from .hardware.zendure.pack_inventory import normalize_pack_count
+
+        expected = {
+            item.candidate.candidate_id: item.pack_count
+            for item in self._bootstrap.devices
+        } if self._bootstrap else {}
+        readings = {}
+        for system_id, state in self.fresh_device_state_map().items():
+            device = self._inventory.devices.get(system_id)
+            age = _native_state_maximum_age_seconds(device)
+            count = expected.get(system_id)
+            reported = state.diagnostics.get("packNum")
+            if reported is not None and reported.valid:
+                count = normalize_pack_count(reported.value) or count
+            packs = {pack.pack_id: pack for pack in state.packs}
+            if not packs or count is None or len(packs) != count:
+                continue
+            readings[system_id] = [
+                {
+                    key: measured.value if _fresh_measured_value(
+                        measured, maximum_age_seconds=age
+                    ) else None
+                    for key, measured in (
+                        ("temperature_c", pack.temperature_c),
+                        ("cell_min_v", pack.cell_min_v),
+                    )
+                }
+                for pack in packs.values()
+            ]
+        return readings
+
     @property
     def discovered_device_ids(self) -> tuple[str, ...]:
         """Return stable IDs for every discovered main system."""
@@ -366,14 +402,19 @@ class NativeZendureRuntime:
         now = datetime.now(timezone.utc)
         for system_id in system_ids:
             state = self._states.get(system_id)
+            device = self._inventory.devices.get(system_id)
             states[system_id] = {
                 "normalized_state": asdict(state) if state is not None else None,
+                "pack_display_diagnostics": (
+                    {_public_id("PACK", key): value for key, value in pack_display_diagnostics(
+                        state, now, model=device.model, online=device.online
+                    ).items()} if state is not None and device is not None else {}
+                ),
                 "raw_properties_by_transport": (
                     self._normalizer.debug_property_snapshot(system_id)
                     if self._normalizer is not None else {}
                 ),
             }
-            device = self._inventory.devices.get(system_id)
             if device is None:
                 continue
             control_state = (
@@ -462,6 +503,22 @@ class NativeZendureRuntime:
                 state is not None and state.soc_pct.valid
             ),
         )
+
+    def planning_energy_readings(self, member_ids):
+        """Return fresh system SoC and verified capacity for requested members."""
+        states = self.fresh_device_state_map()
+        expected = {
+            item.candidate.candidate_id: item.pack_count
+            for item in self._bootstrap.devices
+        } if self._bootstrap else {}
+        readings = {}
+        for member in member_ids:
+            state = states.get(member)
+            if state is None or not state.soc_pct.valid:
+                continue
+            capacity = native_capacity(state, expected.get(member), require_fresh_pack_soc=False)
+            readings[member] = (capacity.capacity_kwh, state.soc_pct.value)
+        return readings
 
     def maximum_charge_power_for(self, device_id: str) -> float:
         """Return the verified model limit for one configured system."""
@@ -997,6 +1054,10 @@ class NativeZendureRuntime:
             self._entity_overview_cached_at = now
         return self._entity_overview_cache
 
+    def group_system_overviews(self):
+        """Return internal device IDs paired with their system-level overview."""
+        return dict(zip(sorted(self._inventory.devices), self.entity_hardware_overview()))
+
     def _notify(self) -> None:
         """Invalidate entity presentation before notifying HA of fresh data."""
 
@@ -1058,6 +1119,7 @@ class NativeZendureRuntime:
         """
 
         overview = self.hardware_overview()
+        fresh_states = self.fresh_device_state_map()
         snapshots = []
         for (system_id, device), item in zip(
             sorted(self._inventory.devices.items()), overview
@@ -1078,6 +1140,24 @@ class NativeZendureRuntime:
             soc = measurements.get("soc_pct")
             capacity = measurements.get("capacity_kwh")
             protected = measurements.get("protection_active")
+            hardware_soc_limit = None
+            native_state = fresh_states.get(system_id)
+            soc_limit = (
+                native_state.diagnostics.get("socLimit")
+                if native_state is not None
+                else None
+            )
+            if soc_limit is not None and soc_limit.valid:
+                try:
+                    reported_soc_limit = float(soc_limit.value)
+                except (TypeError, ValueError):
+                    reported_soc_limit = None
+                if (
+                    reported_soc_limit is not None
+                    and math.isfinite(reported_soc_limit)
+                    and reported_soc_limit in (0.0, 1.0, 2.0)
+                ):
+                    hardware_soc_limit = int(reported_soc_limit)
             setup_status = self._setup_status(
                 system_id,
                 item.control_state is not DeviceControlState.UNSUPPORTED,
@@ -1110,6 +1190,7 @@ class NativeZendureRuntime:
                         and protected.value
                     ),
                     "soc_pct": soc.value if soc is not None and soc.valid else None,
+                    "hardware_soc_limit": hardware_soc_limit,
                     "reserve_soc_pct": float(reserve_soc_pct),
                     "maximum_soc_pct": float(maximum_soc_pct),
                     "capacity_kwh": (
@@ -1501,11 +1582,12 @@ class NativeZendureRuntime:
                 return TransportWriteResult(outcome.accepted, outcome.http_status)
 
             async def read():
-                result = await async_read_zensdk_reports(
-                    self._bootstrap,
-                    self._get_json,
-                    address_overrides=self._zensdk_address_overrides,
-                )
+                async with self._zensdk_poll_lock:
+                    result = await async_read_zensdk_reports(
+                        self._bootstrap,
+                        self._get_json,
+                        address_overrides=self._zensdk_address_overrides,
+                    )
                 self._record_zensdk_cycle(result)
                 self._apply_messages(result.messages)
                 for message in result.messages:
@@ -2441,12 +2523,13 @@ class NativeZendureRuntime:
         due = self._due_zensdk_devices(current)
         if not due:
             return
-        result = await async_read_zensdk_reports(
-            self._bootstrap,
-            self._get_json,
-            candidate_ids=frozenset(due),
-            address_overrides=self._zensdk_address_overrides,
-        )
+        async with self._zensdk_poll_lock:
+            result = await async_read_zensdk_reports(
+                self._bootstrap,
+                self._get_json,
+                candidate_ids=frozenset(due),
+                address_overrides=self._zensdk_address_overrides,
+            )
         # Start the retry delay after the request finishes. Measuring it from
         # the poll's start can consume the whole backoff while trying the
         # device-list IP and derived hostname sequentially, causing immediate
@@ -2456,6 +2539,58 @@ class NativeZendureRuntime:
         self._apply_messages(result.messages)
         for candidate_id in due:
             self._schedule_zensdk_poll(candidate_id, completed)
+
+    async def async_refresh_selected_zensdk_state(self, *, device_id: str | None = None) -> bool:
+        """Poll the selected ZenSDK device once for an urgent phase update.
+
+        A phase meter can trigger a limit reduction while its last device
+        output report still shows the previous command. One short local read
+        lets the same control cycle use the device's current output when the
+        normal poll is not already in flight. If a poll is running, keep the
+        conservative command history and let that poll finish normally.
+        """
+
+        target = device_id or self._selected_device
+        if (
+            not self._control_enabled
+            or self._bootstrap is None
+            or target is None
+            or self._normalizer is None
+        ):
+            return False
+        device = self._inventory.devices.get(target)
+        if (
+            device is None
+            or self._selected_control_transport(device).transport
+            is not ZendureTransport.ZENSDK
+            or self._zensdk_poll_lock.locked()
+        ):
+            return False
+
+        # Do not let a slow LAN request delay the urgent control cycle. The
+        # no-await lock check above avoids queueing behind a normal poll.
+        async with self._zensdk_poll_lock:
+            result = await async_read_zensdk_reports(
+                self._bootstrap,
+                self._get_json,
+                timeout=ZENSDK_URGENT_POLL_TIMEOUT,
+                candidate_ids=frozenset({target}),
+                address_overrides=self._zensdk_address_overrides,
+            )
+        if not any(
+            message.device_candidate_id == target
+            and message.transport == "zensdk"
+            for message in result.messages
+        ):
+            return False
+
+        completed = asyncio.get_running_loop().time()
+        self._record_zensdk_cycle(result)
+        self._apply_messages(result.messages)
+        self._schedule_zensdk_poll(target, completed)
+        self._refresh_snapshots()
+        self._notify()
+        return True
 
     def _initialize_zensdk_schedule(self, now_monotonic: float) -> None:
         """Schedule every supported local device independently."""

@@ -66,6 +66,8 @@ def allocate_staged_efficiency(
     *,
     preferred_lead_device_id: str | None = None,
     balancing_policy: str = BALANCING_POLICY_ENERGY_WEIGHTED,
+    phase_targets_w: Mapping[str, float] | None = None,
+    device_phases: Mapping[str, str] | None = None,
 ) -> ShadowAllocation:
     """Allocate one signed group target in stages without issuing commands.
 
@@ -195,7 +197,18 @@ def allocate_staged_efficiency(
                 candidates,
                 allocations,
             )
-            allowed = min(device_remaining, circuit_remaining)
+            phase_remaining = math.inf
+            if phase_targets_w is not None:
+                phase = (device_phases or {}).get(device.device_id)
+                if phase is None or phase not in phase_targets_w:
+                    phase_remaining = 0.0
+                else:
+                    used = sum(
+                        power for device_id, power in allocations.items()
+                        if (device_phases or {}).get(device_id) == phase
+                    )
+                    phase_remaining = max(0.0, phase_targets_w[phase] - used)
+            allowed = min(device_remaining, circuit_remaining, phase_remaining)
             amount = min(remaining, allowed)
             if amount > 0.5:
                 allocations[device.device_id] += amount

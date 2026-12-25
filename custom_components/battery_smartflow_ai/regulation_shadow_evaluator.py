@@ -36,6 +36,20 @@ MAX_REVERSAL_STRATEGY_PRIORITY_BY_MODE = {
     # priority while remaining an ordinary, non-forced PV/load strategy.
     "summer": {"pv_charge": 500, "cover_deficit": 450},
 }
+PV_CHARGE_TRAINING_MODES = frozenset({"automatic", "economic", "summer"})
+
+
+def _is_pv_charge_training_context(sample: Mapping[str, Any]) -> bool:
+    """Only grid-regulated, non-forced PV input has the learned dynamics.
+
+    Direct DC production or a positive battery charge alone does not establish
+    that the AC input controller is regulating grid export.
+    """
+    return (
+        sample.get("strategy_intent") == "pv_charge"
+        and sample.get("ai_mode") in PV_CHARGE_TRAINING_MODES
+        and sample.get("strategy_force") is False
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,11 +179,7 @@ def _direction_sample_quality(
             continue
         # Price-window AC charging and other non-PV actions have different
         # dynamics from the PV proportional loop and break its event sequence.
-        if direction == "charge" and (
-            sample.get("strategy_intent") != "pv_charge"
-            or sample.get("ai_mode") not in {"automatic", "summer"}
-            or sample.get("strategy_force") is not False
-        ):
+        if direction == "charge" and not _is_pv_charge_training_context(sample):
             rejected_context_count += 1
             observation_segment += 1
             previous_usable = False
@@ -942,6 +952,21 @@ def evaluate_training_sessions(sessions: list[Mapping[str, Any]]) -> dict[str, A
         if profile_signature is None
         or item.get("profile_signature") == profile_signature
     ]
+    charge_context_counts = {
+        "pv_regulation": sum(
+            item.get("direction") == "charge" and _is_pv_charge_training_context(item)
+            for item in profile_samples
+        ),
+        "fixed_or_other": sum(
+            item.get("direction") == "charge" and not _is_pv_charge_training_context(item)
+            for item in profile_samples
+        ),
+    }
+    charge_context_status = (
+        "observed" if charge_context_counts["pv_regulation"]
+        else "no_pv_regulation" if charge_context_counts["fixed_or_other"]
+        else "no_charge_samples"
+    )
     proposed = charge.decision == "proposed" or discharge.decision == "proposed"
     status = (
         "candidate_proposed"
@@ -964,24 +989,17 @@ def evaluate_training_sessions(sessions: list[Mapping[str, Any]]) -> dict[str, A
             0, len(same_device_sessions) - len(compatible_sessions)
         ),
         "profile_signature": profile_signature,
-        "charge_context_counts": {
-            "pv_regulation": sum(
-                item.get("direction") == "charge"
-                and item.get("strategy_intent") == "pv_charge"
-                and item.get("ai_mode") in {"automatic", "summer"}
-                and item.get("strategy_force") is False
-                for item in profile_samples
-            ),
-            "fixed_or_other": sum(
-                item.get("direction") == "charge"
-                and not (
-                    item.get("strategy_intent") == "pv_charge"
-                    and item.get("ai_mode") in {"automatic", "summer"}
-                    and item.get("strategy_force") is False
-                )
-                for item in profile_samples
-            ),
-        },
+        "charge_context_counts": charge_context_counts,
+        "charge_context_status": charge_context_status,
+        "charge_context_exclusions": dict(Counter(
+            "mode:" + str(item.get("ai_mode") or "unknown")
+            if item.get("ai_mode") not in PV_CHARGE_TRAINING_MODES
+            else "strategy:" + str(item.get("strategy_intent") or "unknown")
+            if item.get("strategy_intent") != "pv_charge"
+            else "forced_or_unknown"
+            for item in profile_samples
+            if item.get("direction") == "charge" and not _is_pv_charge_training_context(item)
+        )),
         "score_unit": "mean_absolute_predicted_grid_error_w",
         "interpretation": (
             "The one-step score remains a screening estimate, not a full device "
