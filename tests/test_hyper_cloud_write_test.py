@@ -106,3 +106,34 @@ def test_broker_acceptance_without_fresh_report_is_not_success():
     assert result.status == "timeout" and result.restore_status == "failed"
     assert len([c for c in calls if c[0] == "write"]) == 2
     assert runtime._control_enabled is False
+
+
+@pytest.mark.parametrize("model,window,reads", [("Hyper 2000", 75, 2), ("SolarFlow2400AC", 15, 1)])
+def test_post_write_refresh_is_bounded_and_only_legacy_gets_longer_window(model, window, reads):
+    from test_zendure_cloud_mqtt import bootstrap, FakeSession
+    from test_zendure_cloud_mqtt_commands import envelope
+    from custom_components.battery_smartflow_ai.core.models import DeviceCommand
+    from custom_components.battery_smartflow_ai.hardware.zendure.cloud_mqtt import ZendureCloudMqttTransport
+
+    async def run():
+        data = await bootstrap([{"deviceKey": "main-1", "productKey": "product-a",
+                                 "productModel": model, "online": True}])
+        session = FakeSession(data.mqtt)
+        tick = [0.0]
+        cloud = ZendureCloudMqttTransport(data, session_factory=lambda _: session,
+                                         monotonic=lambda: tick[0])
+        await cloud.async_start()
+        tick[0] = 61
+        with patch.object(cloud, "_schedule_command_timeout") as schedule:
+            result = await cloud.async_execute_authorized(envelope(DeviceCommand(
+                "output", input_limit_w=0, output_limit_w=0,
+                should_write_mode=False, should_write_input=True, should_write_output=True,
+            )))
+            assert result.status == CloudCommandStatus.SENT
+            assert all(call.kwargs["timeout"] == window for call in schedule.call_args_list)
+        assert len(session.state_requests) == reads
+        await cloud.async_request_state("cloud_mqtt:main-1")
+        assert len(session.state_requests) == (reads if model == "Hyper 2000" else 2)
+        await cloud.async_stop()
+
+    asyncio.run(run())

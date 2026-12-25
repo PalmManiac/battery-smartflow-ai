@@ -36,6 +36,7 @@ from .cloud_mqtt_commands import (
     ZendureCloudCommandAdapter,
 )
 from .privacy import ZendureDiagnosticSanitizer, public_device_id
+from .device_matrix import resolve_zendure_device
 from ...native_cloud_refresh import CLOUD_TELEMETRY_REFRESH_AGE_SECONDS
 
 CLOUD_STATE_METADATA_KEYS = frozenset(
@@ -344,8 +345,20 @@ class ZendureCloudMqttTransport:
             result = await asyncio.to_thread(
                 self._command_adapter.execute, authorized, property_test=property_test
             )
+            device = next((d for d in self._bootstrap.devices
+                           if d.candidate.candidate_id == authorized.device_id), None)
+            matrix = resolve_zendure_device(device.candidate.identity) if device else None
+            legacy_refresh = matrix is not None and matrix.profile_key == "Hyper 2000"
             for command_id in result.verification_ids:
-                self._schedule_command_timeout(command_id)
+                self._schedule_command_timeout(
+                    command_id, timeout=75.0 if legacy_refresh else _COMMAND_READBACK_TIMEOUT_SECONDS
+                )
+            if legacy_refresh and result.status is CloudCommandStatus.SENT:
+                # Unchanged zero limits may produce no delta report. Ask for
+                # real state, respecting the existing one-read/minute cap. The
+                # bounded legacy window covers that cap; no cached/echo value
+                # or looser matching tolerance may substitute for a reply.
+                await self.async_request_state(authorized.device_id)
             return result
 
     @property
@@ -465,14 +478,16 @@ class ZendureCloudMqttTransport:
         self._connected.clear()
         self._state = ConnectionState.STOPPED
 
-    def _schedule_command_timeout(self, command_id: str) -> None:
-        task = asyncio.create_task(self._expire_command_readback(command_id))
+    def _schedule_command_timeout(self, command_id: str, *,
+                                  timeout: float = _COMMAND_READBACK_TIMEOUT_SECONDS) -> None:
+        task = asyncio.create_task(self._expire_command_readback(command_id, timeout=timeout))
         self._command_timeout_tasks.add(task)
         task.add_done_callback(self._command_timeout_tasks.discard)
 
-    async def _expire_command_readback(self, command_id: str) -> None:
+    async def _expire_command_readback(self, command_id: str, *,
+                                     timeout: float = _COMMAND_READBACK_TIMEOUT_SECONDS) -> None:
         try:
-            await asyncio.sleep(_COMMAND_READBACK_TIMEOUT_SECONDS)
+            await asyncio.sleep(timeout)
             command = self._verification.get(command_id)
             active = self._verification.active_for(
                 command.device_id, command.target_key
