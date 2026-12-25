@@ -216,15 +216,16 @@ not indefinite Cloud availability or active battery regulation.
   HA runtime, then explicitly commission physical control with confirmed
   electrical topology. Keep control disabled until that work is complete.
 
-The live installation remains on its tested local build, with control disabled;
-preparing this contribution does not change it.
+The observation-stage installation kept control disabled. The later explicit
+commissioning and its bounded verification are documented below.
 
-## Hyper Cloud stop/readback correction under commissioning
+## Hyper Cloud stop/readback correction and commissioning
 
 Legacy Hyper `deviceAutomation` stop does not reliably clear stored hardware
 limits. The previous Cloud mapping nevertheless expected both limits to be zero,
 unlike the explicit paired property write already used by the Local MQTT path.
-The Cloud Hyper stop now explicitly writes both limits to zero and still requires
+The Cloud Hyper stop now explicitly writes both limits to zero, including a
+single-device zero command marking only one direction, and still requires
 genuine device reports; broker acceptance and retained/echoed values do not prove
 success. Other models and nonzero automation programs keep their mapping.
 
@@ -232,10 +233,48 @@ The existing developer verification service also supports configured Hyper Cloud
 devices while global automatic control is **off**: a bounded one-watt output-limit
 change, fresh readback and verified restoration, on the existing shared session.
 It cannot change AC mode, start an automation or enable either control loop.
-The native HEMS, device, transport and freshness gate remains enforced for each
+The test correlates the exact transport-command readback instead of accepting
+a sensor cache after reconnection. The native HEMS, device, transport and freshness gate remains enforced for each
 write. Physical control must remain off if either test or restoration fails.
 
-Local validation: 13 focused tests passed (including 6 subtests); full suite
-1,467 passed and 673 subtests passed, with exactly the same 53 failure names as
-the tested beta4 baseline. Version of this commissioning build:
-`6.2.0-beta4-ugso.1`. Live commissioning results will be recorded separately.
+Unchanged limits may not generate delta telemetry. A post-write status read
+uses the existing one-read/minute cap. Only Hyper Cloud uses a bounded 75-second
+readback window to cover that cap; all other transports keep their previous
+window. Tolerances, genuine report requirements and retained/echo exclusion
+remain unchanged. Broker acceptance alone is never confirmation.
+
+The commissioning callback accepts native datetime timestamps as well as their
+serialized form. A callback error after a write still attempts restoration and
+never becomes a successful test. An explicit recovery option can restore the
+known original of an interrupted one-watt test, restricted to within one watt of
+a fresh current value; this is never run automatically at startup.
+
+Cloud property writes and function invocations now use QoS 1, retain false,
+matching the existing status-read transport. No extra Cloud session or unbounded
+application retry was added. A broker acknowledgement still requires fresh,
+matching device readback.
+
+Local validation: 26 focused tests and 8 subtests passed; full suite 1,476 passed
+and 675 subtests passed, with exactly the same 53 failure names as the tested
+beta4 baseline. Compilation and whitespace checks passed. Commissioning build:
+`6.2.0-beta4-ugso.6`, source `bcd25330`.
+
+Private HA 2026.12.3 commissioning, after configuration/SSL and source backups:
+
+- All four configured Hyper devices passed the bounded one-watt change and
+  verified restoration on the final QoS 1 build, while automatic control was off.
+- After all four restorations, Haus1 and Haus2 were explicitly enabled. Both
+  reported active; subsequent Cloud stop mode and both zero limits were confirmed
+  by genuine device readback. The command failure map remained empty through an
+  approximately six-minute active observation, with fresh telemetry.
+- Existing electrical topology, options, protection limits and the 605 registered
+  entities were retained. No statistics, credentials or network setup were changed.
+- Existing automatic/winter standby behavior was preserved. No nonzero automatic
+  discharge was forced; this is not a full-load or long-duration regulation test.
+
+An intermediate commissioning helper failed on a native datetime value after a
+one-watt write. The helper now accepts native and serialized timestamps and
+attempts restoration even on read callback errors. The affected original value
+was restored and confirmed before enabling control. A separate interrupted
+restoration under QoS 0 also completed successfully after the QoS 1 correction.
+No temporary one-watt test setting remained at activation.
