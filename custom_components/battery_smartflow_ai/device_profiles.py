@@ -4,7 +4,6 @@ from collections.abc import Mapping
 
 from .core.models import DeviceProfile
 
-
 # V4.2.0:
 # Normal user-editable profile fields.
 #
@@ -534,8 +533,10 @@ SF2400AC_PROFILE = {
     "DISCHARGE_DEADBAND_W": 30.0,
     "DISCHARGE_KP_UP": 0.65,
     "DISCHARGE_KP_DOWN": 0.90,
-    "DISCHARGE_MAX_STEP_UP": 550.0,
-    "DISCHARGE_MAX_STEP_DOWN": 800.0,
+    # Give the native SF2400AC controller more room to react to large household
+    # load changes. Charging and the other model profiles keep their current steps.
+    "DISCHARGE_MAX_STEP_UP": 700.0,
+    "DISCHARGE_MAX_STEP_DOWN": 900.0,
 
     # --- Hardware limits (safety clamp) ---
     "MAX_INPUT_W": 2400.0,
@@ -676,6 +677,8 @@ SF2400PRO_PROFILE = {
 SF3000MIXACPLUS_PROFILE = {
     **SF2400AC_PROFILE,
     "label": "Zendure SolarFlow 3000 Mix AC+",
+    "DISCHARGE_MAX_STEP_UP": 550.0,
+    "DISCHARGE_MAX_STEP_DOWN": 800.0,
     "MAX_INPUT_W": 3000.0,
     "MAX_OUTPUT_W": 3000.0,
     "OFFGRID_MAX_INTERNAL_SUPPLY_W": 3680.0,
@@ -685,6 +688,8 @@ SF3000MIXACPLUS_PROFILE = {
 SF4000MIXACPLUS_PROFILE = {
     **SF2400AC_PROFILE,
     "label": "Zendure SolarFlow 4000 Mix AC+",
+    "DISCHARGE_MAX_STEP_UP": 550.0,
+    "DISCHARGE_MAX_STEP_DOWN": 800.0,
     "MAX_INPUT_W": 4000.0,
     "MAX_OUTPUT_W": 4000.0,
     "OFFGRID_MAX_INTERNAL_SUPPLY_W": 3680.0,
@@ -694,6 +699,8 @@ SF4000MIXACPLUS_PROFILE = {
 SF4000MIXPRO_PROFILE = {
     **SF2400AC_PROFILE,
     "label": "Zendure SolarFlow 4000 Mix Pro",
+    "DISCHARGE_MAX_STEP_UP": 550.0,
+    "DISCHARGE_MAX_STEP_DOWN": 800.0,
     "MAX_INPUT_W": 4000.0,
     "MAX_OUTPUT_W": 4000.0,
     "OFFGRID_MAX_INTERNAL_SUPPLY_W": 3680.0,
