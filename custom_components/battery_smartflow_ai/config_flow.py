@@ -45,6 +45,8 @@ from .const import (
     CONF_DYNAMIC_FEED_IN_PRICE_ENTITY,
     CONF_ELECTRICAL_TOPOLOGY,
     CONF_ENERGY_SCOPES,
+    CONF_EXTERNAL_COOLING,
+    CONF_EXTERNAL_COOLING_FAN_ENTITY,
     # V3.5.0
     CONF_EXPERT_MODE_ENABLED,
     CONF_FEED_IN_TARIFF,
@@ -1767,6 +1769,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 "dashboard",
                 "smart_mode",
                 "native_zendure",
+                "external_cooling",
                 "surplus_loads",
                 "training",
                 "debug",
@@ -3506,6 +3509,7 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     "energy_scopes": self.async_step_energy_scopes,
                     "electrical_topology": self.async_step_electrical_topology,
                     "cell_protection_settings": self.async_step_cell_protection_settings,
+                    "external_cooling": self.async_step_external_cooling,
                 }
                 portal_step = user_input.get("_portal_action")
                 if portal_step not in portal_steps:
@@ -3533,6 +3537,119 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                 # The portal passes a private dispatch key through this gateway.
                 extra=vol.ALLOW_EXTRA,
             ),
+        )
+
+    async def async_step_external_cooling(
+        self, user_input: dict[str, Any] | None = None
+    ):
+        """Choose which configured Zendure system will use an external fan."""
+
+        setup_map = self.config_entry.options.get(
+            CONF_NATIVE_ZENDURE_DEVICE_SETUPS, {}
+        )
+        devices = setup_map.get("devices", {}) if isinstance(setup_map, Mapping) else {}
+        choices = []
+        if isinstance(devices, Mapping):
+            for system_id, record in devices.items():
+                if not isinstance(system_id, str) or not isinstance(record, Mapping):
+                    continue
+                if record.get("setup_status") not in {"configured", "setup_required"}:
+                    continue
+                label = str(record.get("display_name") or record.get("model") or "Zendure")
+                model = str(record.get("model") or "").strip()
+                if model and model.casefold() not in label.casefold():
+                    label = f"{label} – {model}"
+                if record.get("serial_suffix"):
+                    label = f"{label} · SN {record['serial_suffix']}"
+                choices.append({"value": system_id, "label": label})
+        choices.sort(key=lambda item: item["label"].casefold())
+        if not choices:
+            return self.async_abort(reason="external_cooling_no_devices")
+
+        if user_input is not None:
+            system_id = user_input.get("system_id")
+            if system_id not in {item["value"] for item in choices}:
+                return self.async_abort(reason="external_cooling_system_missing")
+            self._external_cooling_system_id = str(system_id)
+            return await self.async_step_external_cooling_fan()
+
+        return self.async_show_form(
+            step_id="external_cooling",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("system_id"): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=choices,
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_external_cooling_fan(
+        self, user_input: dict[str, Any] | None = None
+    ):
+        """Assign or remove only the external fan entity for one system."""
+
+        system_id = getattr(self, "_external_cooling_system_id", None)
+        setup_map = self.config_entry.options.get(
+            CONF_NATIVE_ZENDURE_DEVICE_SETUPS, {}
+        )
+        devices = setup_map.get("devices", {}) if isinstance(setup_map, Mapping) else {}
+        record = devices.get(system_id) if isinstance(devices, Mapping) else None
+        if not isinstance(record, Mapping):
+            return self.async_abort(reason="external_cooling_system_missing")
+
+        current = self.config_entry.options.get(CONF_EXTERNAL_COOLING, {})
+        current = current if isinstance(current, Mapping) else {}
+        current_record = current.get(system_id, {})
+        current_record = current_record if isinstance(current_record, Mapping) else {}
+        current_entity = current_record.get(CONF_EXTERNAL_COOLING_FAN_ENTITY)
+        if user_input is not None:
+            updated = dict(current)
+            if user_input.get("clear_mapping") is True:
+                updated.pop(system_id, None)
+            else:
+                entity_id = user_input.get(CONF_EXTERNAL_COOLING_FAN_ENTITY)
+                if not isinstance(entity_id, str) or "." not in entity_id:
+                    return self.async_abort(reason="external_cooling_fan_required")
+                if entity_id.split(".", 1)[0] not in {"fan", "switch"}:
+                    return self.async_abort(reason="external_cooling_fan_required")
+                updated_record = dict(current_record)
+                updated_record[CONF_EXTERNAL_COOLING_FAN_ENTITY] = entity_id
+                updated[system_id] = updated_record
+            options = dict(self.config_entry.options)
+            if updated:
+                options[CONF_EXTERNAL_COOLING] = updated
+            else:
+                options.pop(CONF_EXTERNAL_COOLING, None)
+            return self.async_create_entry(title="", data=options)
+
+        schema = {
+            vol.Optional("clear_mapping", default=False): selector.BooleanSelector()
+        }
+        if current_entity:
+            schema[
+                vol.Optional(
+                    CONF_EXTERNAL_COOLING_FAN_ENTITY,
+                    default=current_entity,
+                )
+            ] = selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["fan", "switch"])
+            )
+        else:
+            schema[vol.Optional(CONF_EXTERNAL_COOLING_FAN_ENTITY)] = selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["fan", "switch"])
+            )
+        return self.async_show_form(
+            step_id="external_cooling_fan",
+            data_schema=vol.Schema(schema),
+            description_placeholders={
+                "system_name": str(
+                    record.get("display_name") or record.get("model") or "Zendure"
+                )
+            },
         )
 
     async def async_step_native_zendure(

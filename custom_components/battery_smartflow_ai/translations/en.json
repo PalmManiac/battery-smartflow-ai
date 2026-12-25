@@ -350,6 +350,9 @@
       "group_not_found": "The selected battery group no longer exists.",
       "topology_record_in_use": "This item is still used by a device output or circuit.",
       "topology_record_missing": "The selected topology item no longer exists.",
+      "external_cooling_no_devices": "No configured Zendure system is available for fan mapping.",
+      "external_cooling_system_missing": "The selected Zendure system is no longer configured.",
+      "external_cooling_fan_required": "Select a Home Assistant fan or switch.",
       "surplus_load_missing": "The selected consumer no longer exists.",
       "surplus_device_missing": "No suitable device found."
     },
@@ -373,7 +376,8 @@
       "duplicate_pv_forecast": "This forecast source is already assigned to another PV system. Choose a separate forecast source.",
       "invalid_pv_source": "Enter a valid PV source name and try again.",
       "invalid_electrical_topology": "The topology is inconsistent. Check the phase, circuit and load domain.",
-      "invalid_ace1500_mode": "Select a valid ACE 1500 operating mode."
+      "invalid_ace1500_mode": "Select a valid ACE 1500 operating mode.",
+      "invalid_external_cooling_limits": "The upper temperature limit must be above the lower limit. Enter valid temperatures."
     },
     "step": {
       "init": {
@@ -385,6 +389,7 @@
           "expert": "Expert mode",
           "dashboard": "HEMS dashboard",
           "smart_mode": "Zendure Smart Mode",
+          "external_cooling": "External fan mapping",
           "surplus_loads": "Surplus consumers",
           "native_zendure": "Native Zendure",
           "training": "Regulation training",
@@ -397,6 +402,16 @@
         "data": {
           "hems_dashboard_enabled": "Show the HEMS dashboard in the sidebar"
         }
+      },
+      "external_cooling": {
+        "title": "Choose Zendure system",
+        "description": "Choose the system whose external fan switch you want to assign.",
+        "data": {"system_id": "Zendure system"}
+      },
+      "external_cooling_fan": {
+        "title": "Assign external fan",
+        "description": "Choose a Home Assistant fan or switch entity for {system_name}. Temperature is read directly from the Zendure system. Enable “Remove mapping” to unassign the switch.",
+        "data": {"fan_entity_id": "Fan or switch", "clear_mapping": "Remove mapping"}
       },
       "smart_mode": {
         "title": "Zendure Smart Mode",
@@ -762,6 +777,7 @@
     },
     "sensor": {
       "surplus_load_preview_status": {"name": "Surplus consumer control", "state": {"not_configured": "No consumers configured", "configuration_invalid": "Invalid configuration", "ready": "Switch-on recommended", "telemetry_unavailable": "Measurements unavailable", "grid_import": "Importing from grid", "battery_discharge": "Battery discharging", "batteries_not_full": "Battery not full yet", "switch_unavailable": "Switch unavailable", "all_on": "All consumers already on", "waiting_for_surplus": "Waiting for stable surplus", "consumer_activated": "Consumer switched on", "consumer_deactivated": "Consumer switched off", "switch_error": "Switch command not confirmed", "control_disabled": "Automatic switching disabled"}},
+      "external_cooling_status": {"name": "External fan cooling", "state": {"not_configured": "Not configured", "idle": "Ready", "cooling": "Cooling active", "warning": "Attention required"}},
       "grid_power": {"name": "Grid power"},
       "ksem_phase_a_power": {"name": "Grid power L1"},
       "ksem_phase_b_power": {"name": "Grid power L2"},

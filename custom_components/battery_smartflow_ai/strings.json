@@ -346,6 +346,9 @@
       "group_not_found": "The selected battery group no longer exists.",
       "surplus_load_missing": "The selected consumer no longer exists.",
       "surplus_device_missing": "No suitable device found",
+      "external_cooling_no_devices": "No configured Zendure system is available for fan mapping.",
+      "external_cooling_system_missing": "The selected Zendure system is no longer configured.",
+      "external_cooling_fan_required": "Select a Home Assistant fan or switch.",
       "topology_record_in_use": "This item is still used by a device output or circuit.",
       "topology_record_missing": "The selected topology item no longer exists."
     },
@@ -368,7 +371,8 @@
       "duplicate_pv_source_name": "This PV name is already used for this device. Select another device or give the source a distinct name.",
       "duplicate_pv_forecast": "This forecast source is already assigned to another PV system. Choose a separate forecast source.",
       "invalid_pv_source": "Enter a valid PV source name and try again.",
-      "invalid_electrical_topology": "The topology is inconsistent. Check the phase, circuit and load domain."
+      "invalid_electrical_topology": "The topology is inconsistent. Check the phase, circuit and load domain.",
+      "invalid_external_cooling_limits": "The upper temperature limit must be above the lower limit. Enter valid temperatures."
     },
     "step": {
       "init": {
@@ -380,6 +384,7 @@
           "expert": "Expert mode",
           "dashboard": "HEMS dashboard",
           "smart_mode": "Zendure Smart Mode",
+          "external_cooling": "External fan mapping",
           "surplus_loads": "Surplus consumers",
           "training": "Regulation training",
           "debug": "Debug mode"
@@ -564,6 +569,16 @@
         "title": "HEMS dashboard",
         "description": "Enable a dedicated Battery SmartFlow AI sidebar panel with a system overview and live status. The panel is off by default.",
         "data": {"hems_dashboard_enabled": "Show the HEMS dashboard in the sidebar"}
+      },
+      "external_cooling": {
+        "title": "Choose Zendure system",
+        "description": "Choose the system whose external fan switch you want to assign.",
+        "data": {"system_id": "Zendure system"}
+      },
+      "external_cooling_fan": {
+        "title": "Assign external fan",
+        "description": "Choose a Home Assistant fan or switch entity for {system_name}. Temperature is read directly from the Zendure system. Enable “Remove mapping” to unassign the switch.",
+        "data": {"fan_entity_id": "Fan or switch", "clear_mapping": "Remove mapping"}
       },
       "smart_mode": {
         "title": "Zendure Smart Mode",
@@ -872,6 +887,7 @@
       "native_hardware_ac_output_power_w": {"name": "AC output power"},
       "native_hardware_pv_power_w": {"name": "PV power"},
       "native_hardware_mode": {"name": "Operating mode", "state": {"idle": "Idle", "charge": "Charging", "discharge": "Discharging", "unknown": "Unknown"}},
+      "external_cooling_status": {"name": "External fan cooling", "state": {"not_configured": "Not configured", "idle": "Ready", "cooling": "Cooling active", "warning": "Attention required"}},
       "group_system_max_temperature_c": {"name": "Highest system temperature"}, "native_hardware_temperature_c": {"name": "Temperature"},
       "native_hardware_cell_temperature_c": {"name": "Maximum cell temperature"},
       "native_hardware_battery_voltage_v": {"name": "Battery voltage"},

@@ -194,6 +194,36 @@ class BatterySmartFlowDashboard extends HTMLElement {
         }
         return;
       }
+      const coolingSave = nodeFor("[data-external-cooling-save]");
+      if (coolingSave) {
+        const card = coolingSave.closest("[data-external-cooling-card]");
+        const mode = card?.querySelector("[data-external-cooling-mode]")?.value || "manual";
+        const upper = card?.querySelector("[data-external-cooling-upper]")?.value;
+        const lower = card?.querySelector("[data-external-cooling-lower]")?.value;
+        const manualOn = card?.querySelector("[data-external-cooling-manual]")?.dataset.manualOn === "true";
+        this._configureExternalCooling(coolingSave, {
+          entryId: coolingSave.dataset.entryId,
+          systemId: coolingSave.dataset.systemId,
+          mode,
+          upperTempC: upper,
+          lowerTempC: lower,
+          manualOn,
+        });
+        return;
+      }
+      const coolingManual = nodeFor("[data-external-cooling-manual]");
+      if (coolingManual) {
+        const card = coolingManual.closest("[data-external-cooling-card]");
+        this._configureExternalCooling(coolingManual, {
+          entryId: coolingManual.dataset.entryId,
+          systemId: coolingManual.dataset.systemId,
+          mode: "manual",
+          upperTempC: card?.querySelector("[data-external-cooling-upper]")?.value,
+          lowerTempC: card?.querySelector("[data-external-cooling-lower]")?.value,
+          manualOn: coolingManual.dataset.manualOn !== "true",
+        });
+        return;
+      }
       const measureLoad = nodeFor("[data-surplus-measure]");
       if (measureLoad) {
         if (!window.confirm(this._t("surplus_measure_warning"))) return;
@@ -844,6 +874,49 @@ class BatterySmartFlowDashboard extends HTMLElement {
     }
     if (key === "additional_signals") {
       return german ? "zusätzliche Status- und Diagnosesensoren" : "additional status and diagnostic sensors";
+    }
+    const externalCoolingLabels = {
+      external_cooling: { de: "Externe Lüfterkühlung", en: "External fan cooling" },
+      cooling_description: { de: "Verwendet die Temperatur des Zendure-Systems. Oberhalb der oberen Grenze schaltet der Lüfter ein, unterhalb der unteren Grenze aus. Bei fehlenden oder veralteten Temperaturdaten schaltet die Automatik den Lüfter sicherheitshalber ein.", en: "Uses the Zendure system temperature. The fan turns on at the upper limit and turns off below the lower limit. Automatic mode turns the fan on as a precaution when temperature data is missing or stale." },
+      cooling_no_systems: { de: "Noch keine Zendure-Systeme eingerichtet.", en: "No Zendure systems are set up yet." },
+      cooling_fan_mapping: { de: "Lüfter-Schalter zuordnen", en: "Assign fan switch" },
+      cooling_fan_mapping_required: { de: "Ordne im Zahnrad-Menü einen Home-Assistant-Lüfter oder -Schalter zu.", en: "Assign a Home Assistant fan or switch in the gear menu." },
+      cooling_temperature: { de: "Systemtemperatur", en: "System temperature" },
+      cooling_temp_unavailable: { de: "Nicht verfügbar", en: "Unavailable" },
+      cooling_fan_status: { de: "Lüfterstatus", en: "Fan status" },
+      cooling_fan_on: { de: "Ein", en: "On" },
+      cooling_fan_off: { de: "Aus", en: "Off" },
+      cooling_fan_unavailable: { de: "Nicht erreichbar", en: "Unavailable" },
+      cooling_fan_unassigned: { de: "Kein Schalter zugeordnet", en: "No fan switch assigned" },
+      cooling_control_status: { de: "Regelstatus", en: "Control status" },
+      cooling_status_idle: { de: "Bereit", en: "Ready" },
+      cooling_status_not_configured: { de: "Nicht eingerichtet", en: "Not configured" },
+      cooling_status_cooling: { de: "Kühlung aktiv", en: "Cooling active" },
+      cooling_status_warning: { de: "Prüfen erforderlich", en: "Attention required" },
+      cooling_status_manual_on: { de: "Manuell eingeschaltet", en: "Manually on" },
+      cooling_status_manual_off: { de: "Manuell ausgeschaltet", en: "Manually off" },
+      cooling_status_automatic_on: { de: "Automatisch eingeschaltet", en: "Automatically on" },
+      cooling_status_automatic_off: { de: "Automatisch ausgeschaltet", en: "Automatically off" },
+      cooling_status_limits_missing: { de: "Grenzwerte fehlen · Lüfter sicherheitshalber eingeschaltet", en: "Limits missing · fan turned on as a precaution" },
+      cooling_status_temperature_unavailable: { de: "Temperatur fehlt oder ist veraltet · Lüfter sicherheitshalber eingeschaltet", en: "Temperature missing or stale · fan turned on as a precaution" },
+      cooling_status_switch_failed: { de: "Schalten fehlgeschlagen", en: "Switch command failed" },
+      cooling_warning_limits_missing: { de: "Temperaturgrenzen fehlen oder sind ungültig. Der Lüfter bleibt sicherheitshalber eingeschaltet.", en: "Temperature limits are missing or invalid. The fan remains on as a precaution." },
+      cooling_warning_temperature_unavailable: { de: "Die Zendure-Temperatur fehlt oder ist älter als fünf Minuten. Der Lüfter wurde sicherheitshalber eingeschaltet.", en: "The Zendure temperature is missing or older than five minutes. The fan was turned on as a precaution." },
+      cooling_warning_switch_failed: { de: "Home Assistant konnte den Lüfter nicht schalten. Prüfe die zugeordnete Entität.", en: "Home Assistant could not switch the fan. Check the assigned entity." },
+      cooling_mode: { de: "Betriebsart", en: "Mode" },
+      cooling_automatic: { de: "Automatisch", en: "Automatic" },
+      cooling_manual: { de: "Manuell", en: "Manual" },
+      cooling_lower: { de: "Untere Temperaturgrenze (°C)", en: "Lower temperature limit (°C)" },
+      cooling_upper: { de: "Obere Temperaturgrenze (°C)", en: "Upper temperature limit (°C)" },
+      cooling_save: { de: "Einstellungen speichern", en: "Save settings" },
+      cooling_turn_on: { de: "Lüfter einschalten", en: "Turn fan on" },
+      cooling_turn_off: { de: "Lüfter ausschalten", en: "Turn fan off" },
+      cooling_saved: { de: "Lüftereinstellungen gespeichert.", en: "Fan settings saved." },
+      cooling_save_failed: { de: "Lüftereinstellungen konnten nicht gespeichert werden.", en: "Could not save fan settings." },
+      cooling_limits_invalid: { de: "Für den Automatikbetrieb muss die obere Temperaturgrenze über der unteren liegen.", en: "Automatic mode requires the upper temperature limit to be higher than the lower limit." },
+    };
+    if (externalCoolingLabels[key]) {
+      return externalCoolingLabels[key][language] || externalCoolingLabels[key].en;
     }
     const labels = {
       observation_mode: ["Beobachtungsmodus", "Observation mode"], setup_state: ["Einrichtung", "Setup"], setup_configured: ["Eingerichtet", "Configured"], setup_required: ["Einrichtung erforderlich", "Setup required"], setup_unsupported: ["Nicht unterstützt · nur lesbar", "Unsupported · read-only"], transport_cloud_mqtt: ["MQTT-Cloud", "MQTT-Cloud"], transport_local: ["Lokal", "Local"], transport_zensdk: ["ZenSDK", "ZenSDK"], transport_home_assistant: ["Home Assistant / Z-HA", "Home Assistant / Z-HA"],
@@ -1779,6 +1852,43 @@ class BatterySmartFlowDashboard extends HTMLElement {
     });
   }
 
+  _configureExternalCooling(button, settings) {
+    const upper = settings.upperTempC === "" || settings.upperTempC == null
+      ? null
+      : Number(settings.upperTempC);
+    const lower = settings.lowerTempC === "" || settings.lowerTempC == null
+      ? null
+      : Number(settings.lowerTempC);
+    if (settings.mode === "automatic" && (!Number.isFinite(upper) || !Number.isFinite(lower) || upper <= lower)) {
+      this._showNotice(this._t("cooling_limits_invalid"));
+      return;
+    }
+    const serviceData = {
+      entry_id: settings.entryId,
+      system_id: settings.systemId,
+      mode: settings.mode,
+      manual_on: settings.manualOn === true,
+    };
+    if (Number.isFinite(upper)) serviceData.upper_temp_c = upper;
+    if (Number.isFinite(lower)) serviceData.lower_temp_c = lower;
+    const oldText = button.textContent;
+    button.disabled = true;
+    button.textContent = this._t("saving");
+    this._hass.callService("battery_smartflow_ai", "configure_external_cooling", serviceData)
+      .then(() => this._showNotice(this._t("cooling_saved")))
+      .catch((error) => {
+        this._showNotice(this._t("cooling_save_failed"));
+        button.title = String(error);
+      })
+      .finally(() => {
+        window.setTimeout(() => {
+          if (!button.isConnected) return;
+          button.disabled = false;
+          button.textContent = oldText;
+        }, 1200);
+      });
+  }
+
   async _openOptionsFlow(entryId, stepId) {
     const requestSerial = ++this._optionsRequestSerial;
     let flow = null;
@@ -1794,6 +1904,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       this._optionsFlowTitle = this._t(
         this._groupWizardActive ? "systems_groups"
           : stepId === "cell_protection_settings" ? "cell_notice_settings"
+            : stepId === "external_cooling" || stepId === "external_cooling_fan" ? "external_cooling"
             : stepId.startsWith("topology_") || stepId === "electrical_topology" ? "electrical_topology"
             : stepId.startsWith("energy_scope") || stepId === "energy_scopes" ? "energy_scopes"
               : "settings_shortcuts",
@@ -1814,6 +1925,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       if ([
         "systems_groups", "group_create", "group_edit_select", "group_remove",
         "energy_scopes", "electrical_topology", "cell_protection_settings",
+        "external_cooling",
       ].includes(stepId)) {
         await this._hass.callApi("POST", flowUrl, { next_step_id: "dashboard" });
         step = await this._hass.callApi("POST", flowUrl, { _portal_action: stepId });
@@ -2404,6 +2516,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     }
     const settingsCards = [];
     const surplusCards = [];
+    const coolingCards = [];
     const debugCards = [];
     const trainingCards = [];
     entries.forEach((entry) => {
@@ -2418,7 +2531,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const debugSamples = entry.debug_samples_entity && this._hass.states[entry.debug_samples_entity]?.state || "0";
       const debugEnds = entry.debug_ends_entity && this._hass.states[entry.debug_ends_entity]?.state || "—";
       settingsCards.push(
-        `<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="settings-actions"><button class="apply" type="button" data-dashboard-setting="general" data-entry-id="${entryId}">${this._escape(this._t("general_settings"))}</button><button class="apply" type="button" data-dashboard-setting="expert" data-entry-id="${entryId}">${this._escape(this._t("expert_settings"))}</button><button class="apply" type="button" data-dashboard-setting="smart_mode" data-entry-id="${entryId}">${this._escape(this._t("smart_mode_settings"))}</button><button class="apply" type="button" data-dashboard-setting="surplus_loads" data-entry-id="${entryId}">${this._escape(this._t("surplus_loads"))}</button><button class="apply" type="button" data-dashboard-setting="cell_protection_settings" data-entry-id="${entryId}">${this._escape(this._t("cell_protection_settings"))}</button></div></article>`
+        `<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="settings-actions"><button class="apply" type="button" data-dashboard-setting="general" data-entry-id="${entryId}">${this._escape(this._t("general_settings"))}</button><button class="apply" type="button" data-dashboard-setting="expert" data-entry-id="${entryId}">${this._escape(this._t("expert_settings"))}</button><button class="apply" type="button" data-dashboard-setting="smart_mode" data-entry-id="${entryId}">${this._escape(this._t("smart_mode_settings"))}</button><button class="apply" type="button" data-dashboard-setting="surplus_loads" data-entry-id="${entryId}">${this._escape(this._t("surplus_loads"))}</button><button class="apply" type="button" data-dashboard-setting="external_cooling" data-entry-id="${entryId}">${this._escape(this._t("cooling_fan_mapping"))}</button><button class="apply" type="button" data-dashboard-setting="cell_protection_settings" data-entry-id="${entryId}">${this._escape(this._t("cell_protection_settings"))}</button></div></article>`
       );
       const surplusState = entry.surplus_load_preview_entity && this._hass.states[entry.surplus_load_preview_entity];
       const surplusStatus = surplusState?.state || "not_configured";
@@ -2432,6 +2545,38 @@ class BatterySmartFlowDashboard extends HTMLElement {
         ? `<p>${this._escape(this._t("surplus_last_action"))}: ${this._escape(lastActionEntity)} ${this._escape(this._t(`surplus_last_action_${lastAction}`))}</p>`
         : "";
       surplusCards.push(`<article class="dashboard-entry-card settings-entry">${entryHeading}<div class="detail-row"><span>${this._escape(this._t("surplus_control"))}</span><strong>${this._escape(this._t(surplusControlEnabled ? "surplus_control_enabled" : "surplus_control_disabled"))}</strong></div><div class="detail-row"><span>${this._escape(this._t("surplus_preview_status"))}</span><strong>${this._escape(this._t(`surplus_status_${surplusStatus}`))}</strong></div>${recommended ? `<p>${this._escape(this._t("surplus_preview_recommendation"))}: ${this._escape(recommended)}</p>` : ""}${lastActionText}<div>${surplusLoads.map((load) => `<div class="detail-row"><span>${this._escape(load.entity_id)}</span><strong>${load.measurement_pending ? this._escape(this._t("surplus_measure_pending")) : `${this._escape(String(load.rated_power_w))} W`} · ${this._escape(this._t("surplus_priority"))} ${this._escape(String(load.priority))}</strong>${load.power_entity_id ? `<small>${this._escape(load.power_entity_id)}</small><button class="apply" type="button" data-surplus-measure="${this._escape(load.entity_id)}" data-entry-id="${entryId}" ${measurement.status === "running" ? "disabled" : ""}>${this._escape(this._t("surplus_measure_start"))}</button>` : ""}</div>`).join("")}</div>${measurement.status && measurement.status !== "idle" ? `<p>${this._escape(this._t("surplus_measure_status"))}: ${this._escape(this._t(`surplus_measure_${measurement.status}`))}${measurement.samples ? ` · ${this._escape(String(measurement.samples))}` : ""}</p>` : ""}${measurement.status === "running" ? `<button class="apply" type="button" data-surplus-measure-stop data-entry-id="${entryId}">${this._escape(this._t("surplus_measure_stop"))}</button>` : ""}${surplusControlEnabled ? "" : `<p class="training-muted">${this._escape(this._t("surplus_preview_only"))}</p>`}</article>`);
+      const coolingStatusEntity = entry.external_cooling_status_entity && this._hass.states[entry.external_cooling_status_entity];
+      const coolingStatusSystems = coolingStatusEntity?.attributes?.systems || {};
+      const coolingLocale = this._hass?.locale?.language;
+      (Array.isArray(entry.external_cooling_systems) ? entry.external_cooling_systems : []).forEach((system) => {
+        const systemId = this._escape(system.id || "");
+        const systemState = coolingStatusSystems[system.id] || {};
+        const temperatureState = system.temperature_entity && this._hass.states[system.temperature_entity];
+        const sensorTemperature = Number(temperatureState?.state);
+        const temperature = systemState.temperature_fresh === true
+          ? Number(systemState.temperature_c)
+          : systemState.temperature_fresh === false
+            ? Number.NaN
+            : sensorTemperature;
+        const temperatureText = Number.isFinite(temperature)
+          ? `${temperature.toLocaleString(coolingLocale, { maximumFractionDigits: 1 })} °C`
+          : this._t("cooling_temp_unavailable");
+        const fanEntity = system.fan_entity_id && this._hass.states[system.fan_entity_id];
+        const fanText = fanEntity
+          ? this._t(fanEntity.state === "on" ? "cooling_fan_on" : fanEntity.state === "off" ? "cooling_fan_off" : "cooling_fan_unavailable")
+          : this._t("cooling_fan_unassigned");
+        const coolingStatus = systemState.status || (system.fan_entity_id ? "idle" : "not_configured");
+        const statusText = this._t(`cooling_status_${coolingStatus}`);
+        const manualOn = system.manual_on === true;
+        const configured = Boolean(system.fan_entity_id);
+        const modeId = `cooling-mode-${entryId}-${systemId}`;
+        const lowerId = `cooling-lower-${entryId}-${systemId}`;
+        const upperId = `cooling-upper-${entryId}-${systemId}`;
+        const actions = configured
+          ? `<div class="cooling-control-grid"><div><label for="${modeId}">${this._escape(this._t("cooling_mode"))}</label><select id="${modeId}" data-external-cooling-mode="${systemId}"><option value="automatic" ${system.mode === "automatic" ? "selected" : ""}>${this._escape(this._t("cooling_automatic"))}</option><option value="manual" ${system.mode !== "automatic" ? "selected" : ""}>${this._escape(this._t("cooling_manual"))}</option></select></div><div><label for="${lowerId}">${this._escape(this._t("cooling_lower"))}</label><input id="${lowerId}" type="number" step="0.5" data-external-cooling-lower="${systemId}" value="${this._escape(String(system.lower_temp_c ?? ""))}"></div><div><label for="${upperId}">${this._escape(this._t("cooling_upper"))}</label><input id="${upperId}" type="number" step="0.5" data-external-cooling-upper="${systemId}" value="${this._escape(String(system.upper_temp_c ?? ""))}"></div></div><div class="settings-actions"><button class="apply" type="button" data-external-cooling-save data-entry-id="${entryId}" data-system-id="${systemId}">${this._escape(this._t("cooling_save"))}</button>${system.mode !== "automatic" ? `<button class="apply" type="button" data-external-cooling-manual data-entry-id="${entryId}" data-system-id="${systemId}" data-manual-on="${manualOn}">${this._escape(this._t(manualOn ? "cooling_turn_off" : "cooling_turn_on"))}</button>` : ""}</div>`
+          : `<p class="training-muted">${this._escape(this._t("cooling_fan_mapping_required"))}</p><button class="apply" type="button" data-dashboard-setting="external_cooling" data-entry-id="${entryId}">${this._escape(this._t("cooling_fan_mapping"))}</button>`;
+        coolingCards.push(`<article class="dashboard-entry-card settings-entry" data-external-cooling-card><h3 class="dashboard-entry-title">${this._escape(system.label || this._t("system"))}</h3><div class="detail-row"><span>${this._escape(this._t("cooling_temperature"))}</span><strong>${this._escape(temperatureText)}</strong></div><div class="detail-row"><span>${this._escape(this._t("cooling_fan_status"))}</span><strong>${this._escape(fanText)}</strong></div><div class="detail-row"><span>${this._escape(this._t("cooling_control_status"))}</span><strong>${this._escape(statusText)}</strong></div>${systemState.warning ? `<p class="training-score-note" role="status">${this._escape(this._t(`cooling_warning_${systemState.warning}`))}</p>` : ""}${actions}</article>`);
+      });
       debugCards.push(
         `<article class="dashboard-entry-card debug-entry">${entryHeading}<div class="detail-row"><span>${this._escape(this._t("training_status"))}</span><strong>${this._escape(this._t(debugActive ? "debug_active" : "debug_idle"))}</strong></div>${debugActive ? `<div class="detail-row"><span>${this._escape(this._t("debug_samples"))}</span><strong>${this._escape(debugSamples)}</strong></div><div class="detail-row"><span>${this._escape(this._t("debug_end"))}</span><strong>${this._escape(debugEnds)}</strong></div>` : `<div class="debug-duration"><label for="debug-duration-${entryId}">${this._escape(this._t("debug_duration"))}</label><select id="debug-duration-${entryId}" data-debug-duration="${entryId}"><option value="10">10 min</option><option value="30">30 min</option><option value="60">60 min</option><option value="120">120 min</option></select></div>`}<button class="apply" type="button" data-dashboard-setting="debug-${debugActive ? "stop" : "start"}" data-entry-id="${entryId}">${this._escape(this._t(debugActive ? "debug_stop" : "debug_start"))}</button></article>`
       );
@@ -2493,7 +2638,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       );
     });
     const notice = this._notice ? `<p class="settings-notice" role="status">${this._escape(this._notice)}</p>` : "";
-    return `${notice}<section class="section dashboard-area settings-area"><div class="section-head"><div><h2>${this._escape(this._t("settings_shortcuts"))}</h2><small>${this._escape(this._t("settings_description"))}</small></div></div><div class="dashboard-entry-grid">${settingsCards.join("")}</div></section><section class="section dashboard-area settings-area"><div class="section-head"><div><h2>${this._escape(this._t("surplus_loads"))}</h2></div></div><div class="dashboard-entry-grid">${surplusCards.join("")}</div></section><section class="section dashboard-area debug-area"><div class="section-head"><div><h2>${this._escape(this._t("debug_settings"))}</h2><small>${this._escape(this._t("debug_description"))}</small></div></div><div class="dashboard-entry-grid">${debugCards.join("")}</div></section><section class="section dashboard-area training-area"><div class="section-head"><div><h2>${this._escape(this._t("training_title"))}</h2><small>${this._escape(this._t("training_description"))}</small></div></div><div class="control-grid">${trainingCards.join("")}</div></section>`;
+    return `${notice}<section class="section dashboard-area settings-area"><div class="section-head"><div><h2>${this._escape(this._t("settings_shortcuts"))}</h2><small>${this._escape(this._t("settings_description"))}</small></div></div><div class="dashboard-entry-grid">${settingsCards.join("")}</div></section><section class="section dashboard-area settings-area"><div class="section-head"><div><h2>${this._escape(this._t("surplus_loads"))}</h2></div></div><div class="dashboard-entry-grid">${surplusCards.join("")}</div></section><section class="section dashboard-area settings-area"><div class="section-head"><div><h2>${this._escape(this._t("external_cooling"))}</h2><small>${this._escape(this._t("cooling_description"))}</small></div></div><div class="dashboard-entry-grid">${coolingCards.length ? coolingCards.join("") : `<div class="empty">${this._escape(this._t("cooling_no_systems"))}</div>`}</div></section><section class="section dashboard-area debug-area"><div class="section-head"><div><h2>${this._escape(this._t("debug_settings"))}</h2><small>${this._escape(this._t("debug_description"))}</small></div></div><div class="dashboard-entry-grid">${debugCards.join("")}</div></section><section class="section dashboard-area training-area"><div class="section-head"><div><h2>${this._escape(this._t("training_title"))}</h2><small>${this._escape(this._t("training_description"))}</small></div></div><div class="control-grid">${trainingCards.join("")}</div></section>`;
   }
 
   _trainingDirectionResult(direction, result, chargeContextCounts = null, chargeContextStatus = null) {
@@ -3708,7 +3853,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .section{background:#1b1e21;border:1px solid var(--line);border-radius:14px;padding:20px;margin-top:18px}.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}.section h2{font-size:17px;margin:0}.section-head small,.muted{color:var(--muted)}
         nav{display:flex;gap:8px;margin:8px 0 18px;border-bottom:1px solid var(--line);padding-bottom:12px}.tab{border:1px solid #41464b;background:#25292d;color:#c4c8cc;border-radius:8px;padding:9px 15px;font:inherit;cursor:pointer}.tab.active{border-color:#2388ad;background:#183847;color:#e5f8fc}.tab:focus-visible,.apply:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.metric{min-height:125px;padding:18px;border:1px solid #41464b;border-top:3px solid var(--cyan);border-radius:11px;background:#292d31;display:flex;flex-direction:column;gap:11px}.metric:nth-child(2){border-top-color:var(--green)}.metric:nth-child(3){border-top-color:var(--amber)}.metric span{font-size:11px;letter-spacing:.11em;color:#b1b5b9}.metric strong{font-size:clamp(21px,2vw,30px);font-variant-numeric:tabular-nums}.metric small{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         .reading-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.reading{min-height:105px;padding:15px;border:1px solid #41464b;border-radius:10px;background:#272b2f;display:flex;flex-direction:column;gap:8px}.reading span{color:#bdc2c6;font-size:12px}.reading strong{font-size:22px;font-variant-numeric:tabular-nums}.reading small{color:var(--muted);line-height:1.35}.forecast-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}.forecast-group{min-width:0;padding:12px;border:1px solid #343a40;border-radius:11px;background:#202428}.forecast-group h3{font-size:13px;color:#c7cbd0;margin:0 0 10px}.forecast-group .reading{min-height:92px;padding:12px}.forecast-group .reading-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.flow-grid{display:grid;gap:8px}.flow-row{display:grid;grid-template-columns:minmax(130px,1fr) 3fr minmax(85px,.7fr);gap:14px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}.flow-row span{color:#c3c7ca}.flow-row strong{text-align:right;font-variant-numeric:tabular-nums}.flow-track{height:9px;background:#30353a;border-radius:999px;overflow:hidden}.flow-track i{display:block;width:48%;height:100%;background:linear-gradient(90deg,#1bb7df,#54d08a);border-radius:999px}.explain{color:var(--muted);font-size:12px;line-height:1.5;margin:14px 0 0}.subsection{margin-top:18px}.subsection h3{font-size:14px;color:#c7cbd0;margin:0 0 10px}.control-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:11px}.control-card{min-width:0;padding:14px;border:1px solid #41464b;border-radius:10px;background:#272b2f;display:flex;flex-direction:column;gap:10px}.control-card label{font-size:13px;color:#d1d5d8}.control-card select,.control-card input{width:100%;min-width:0;background:#171a1d;color:#eef0f1;border:1px solid #4b535a;border-radius:7px;padding:10px;font:inherit}.number-control{display:flex;align-items:center;gap:8px}.number-control span{color:var(--muted);min-width:30px}.control-card small{color:var(--muted);font-size:11px}.apply{align-self:flex-end;border:1px solid #247b9b;background:#153746;color:#dff8ff;border-radius:7px;padding:7px 12px;font:inherit;cursor:pointer}.apply:disabled{opacity:.65;cursor:wait}
-        .dashboard-area{margin-top:22px;padding:20px;border-color:var(--area-border);border-left:4px solid var(--area-accent);background:linear-gradient(135deg,var(--area-tint),#1b1e21 58%)}.settings-area{--area-accent:#35bddc;--area-border:#2c6174;--area-tint:#1a2930}.debug-area{--area-accent:#f0c34e;--area-border:#655634;--area-tint:#29261e}.training-area{--area-accent:#56cf83;--area-border:#315b43;--area-tint:#1b2921}.dashboard-area .section-head{justify-content:flex-start;align-items:flex-start;padding-bottom:13px;border-bottom:1px solid var(--area-border)}.dashboard-area .section-head h2{font-size:18px}.dashboard-area .section-head small{display:block;margin-top:6px;line-height:1.45}.dashboard-entry-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}.dashboard-entry-card{min-width:0;padding:15px;border:1px solid #41464b;border-radius:10px;background:#24292d}.settings-entry{border-top:2px solid #35bddc}.debug-entry{border-top:2px solid #f0c34e}.dashboard-entry-title{margin:0 0 10px;color:#e7e9eb;font-size:14px}.settings-actions{display:flex;flex-wrap:wrap;gap:8px}.settings-actions .apply{align-self:auto}.dashboard-entry-card select{width:100%;min-width:0;background:#171a1d;color:#eef0f1;border:1px solid #4b535a;border-radius:7px;padding:10px;font:inherit}.debug-duration{display:grid;gap:6px}.debug-entry .apply{margin-top:8px}.training-entry-card{gap:12px;border-top:2px solid #56cf83}.training-status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}.training-status-grid>div{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 12px;border:1px solid #3a4540;border-radius:8px;background:#202722}.training-status-grid small{color:var(--muted);font-size:11px}.training-status-grid strong{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.training-controls{padding-top:12px;border-top:1px solid #3a4540}.training-control-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}.training-control-grid>div{display:grid;gap:6px}.training-control-grid select{width:100%;min-width:0;background:#171a1d;color:#eef0f1;border:1px solid #4b535a;border-radius:7px;padding:10px;font:inherit}.training-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:10px}.settings-notice{padding:10px 14px;border:1px solid #3f6578;border-radius:8px;background:#1e3440;color:#dff8ff}.option-editor{max-width:100%}.option-editor-body{display:grid;gap:10px}.option-editor .apply{margin-top:10px}.option-field{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:10px 0;padding:10px;border:1px solid #343a40;border-radius:7px;background:#24282c}.option-field input[type=checkbox]{width:24px;height:24px}.option-field input:not([type=checkbox]),.option-field select{max-width:55%}.option-editor .apply[data-options-next]{display:block;width:100%;text-align:left;align-self:stretch}
+        .dashboard-area{margin-top:22px;padding:20px;border-color:var(--area-border);border-left:4px solid var(--area-accent);background:linear-gradient(135deg,var(--area-tint),#1b1e21 58%)}.settings-area{--area-accent:#35bddc;--area-border:#2c6174;--area-tint:#1a2930}.debug-area{--area-accent:#f0c34e;--area-border:#655634;--area-tint:#29261e}.training-area{--area-accent:#56cf83;--area-border:#315b43;--area-tint:#1b2921}.dashboard-area .section-head{justify-content:flex-start;align-items:flex-start;padding-bottom:13px;border-bottom:1px solid var(--area-border)}.dashboard-area .section-head h2{font-size:18px}.dashboard-area .section-head small{display:block;margin-top:6px;line-height:1.45}.dashboard-entry-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}.dashboard-entry-card{min-width:0;padding:15px;border:1px solid #41464b;border-radius:10px;background:#24292d}.settings-entry{border-top:2px solid #35bddc}.debug-entry{border-top:2px solid #f0c34e}.dashboard-entry-title{margin:0 0 10px;color:#e7e9eb;font-size:14px}.settings-actions{display:flex;flex-wrap:wrap;gap:8px}.settings-actions .apply{align-self:auto}.dashboard-entry-card select{width:100%;min-width:0;background:#171a1d;color:#eef0f1;border:1px solid #4b535a;border-radius:7px;padding:10px;font:inherit}.cooling-control-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:12px 0}.cooling-control-grid>div{display:grid;gap:6px;min-width:0}.cooling-control-grid label{color:var(--muted);font-size:12px}.cooling-control-grid input{width:100%;min-width:0;background:#171a1d;color:#eef0f1;border:1px solid #4b535a;border-radius:7px;padding:10px;font:inherit}.debug-duration{display:grid;gap:6px}.debug-entry .apply{margin-top:8px}.training-entry-card{gap:12px;border-top:2px solid #56cf83}.training-status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}.training-status-grid>div{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 12px;border:1px solid #3a4540;border-radius:8px;background:#202722}.training-status-grid small{color:var(--muted);font-size:11px}.training-status-grid strong{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.training-controls{padding-top:12px;border-top:1px solid #3a4540}.training-control-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}.training-control-grid>div{display:grid;gap:6px}.training-control-grid select{width:100%;min-width:0;background:#171a1d;color:#eef0f1;border:1px solid #4b535a;border-radius:7px;padding:10px;font:inherit}.training-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:10px}.settings-notice{padding:10px 14px;border:1px solid #3f6578;border-radius:8px;background:#1e3440;color:#dff8ff}.option-editor{max-width:100%}.option-editor-body{display:grid;gap:10px}.option-editor .apply{margin-top:10px}.option-field{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:10px 0;padding:10px;border:1px solid #343a40;border-radius:7px;background:#24282c}.option-field input[type=checkbox]{width:24px;height:24px}.option-field input:not([type=checkbox]),.option-field select{max-width:55%}.option-editor .apply[data-options-next]{display:block;width:100%;text-align:left;align-self:stretch}
         .metric-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}.metric-group{padding:13px;border:1px solid #343a40;border-radius:11px;background:#202428}.metric-group h3{font-size:13px;color:#c7cbd0;margin:0 0 10px}.metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}.metric-grid .metric{min-height:108px;padding:15px}.metric-grid .metric:nth-child(2){border-top-color:var(--green)}.metric-grid .metric:nth-child(3){border-top-color:var(--amber)}
         .grid-connection-warning{margin-top:12px;padding:12px;border:1px solid #b88a35;border-radius:8px;background:#392f20;color:#ffe1a3;overflow-wrap:anywhere}.grid-connection-warning p{margin:5px 0 0;font-size:13px;line-height:1.45}.systems{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}.system-card{min-width:0;position:relative;padding:17px;background:#172b3a;border:1px solid #2476a8;border-left:4px solid var(--cyan);border-radius:11px}.system-head,.pack-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.system-head>div:first-child,.pack-head>div:first-child{min-width:0;overflow-wrap:anywhere}.system-head strong,.pack-head strong{font-size:16px}.system-head small,.pack-head small,.device-meta{display:block;color:#b7c4ce;margin-top:6px}.system-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}.status{border:1px solid #40604c;background:#20352a;color:#a8e5ba;border-radius:999px;padding:5px 9px;font-size:11px;white-space:nowrap}.status.offline{border-color:#744849;background:#3a2526;color:#f2aaaa}.packs{margin:15px 0 0 14px;padding-left:16px;border-left:1px solid #388ebc;display:grid;gap:9px}.pack-card{min-width:0;position:relative;padding:12px;background:#202b35;border:1px solid #475563;border-radius:9px}.pack-card.has-soc{background:#202b35}.pack-card.has-soc::before{content:"";position:absolute;z-index:0;inset:4px;box-sizing:border-box;background:var(--soc-fill);border:1px solid var(--soc-border);border-radius:5px;clip-path:inset(0 calc(100% - var(--soc-level)) 0 0 round 5px);pointer-events:none}.pack-card.has-soc::after{content:"";position:absolute;z-index:0;inset:5px;border-radius:4px;clip-path:inset(0 calc(100% - var(--soc-level)) 0 0 round 4px);pointer-events:none;opacity:0;background-image:radial-gradient(circle,transparent 43%,rgba(255,255,255,.58) 49%,rgba(255,255,255,.12) 57%,transparent 64%),radial-gradient(circle,transparent 43%,rgba(255,255,255,.4) 49%,rgba(255,255,255,.1) 57%,transparent 64%);background-size:30px 24px,42px 34px;background-position:0 0,10px 7px}.pack-card.has-soc[data-flow="charge"]::after{opacity:.7;animation:bubbles-right 3s linear infinite}.pack-card.has-soc[data-flow="discharge"]::after{opacity:.7;animation:bubbles-left 3s linear infinite}.pack-head{position:relative;z-index:1}@keyframes bubbles-right{from{background-position:0 0,10px 7px}to{background-position:120px 0,178px 7px}}@keyframes bubbles-left{from{background-position:120px 0,178px 7px}to{background-position:0 0,10px 7px}}@media(prefers-reduced-motion:reduce){.pack-card.has-soc[data-flow]::after{animation:none;opacity:.35}}.pack-card[data-soc-band="low"]{--soc-fill:rgba(240,118,91,.28);--soc-border:rgba(196,72,48,.85)}.pack-card[data-soc-band="medium"]{--soc-fill:rgba(240,195,78,.24);--soc-border:rgba(178,132,25,.85)}.pack-card[data-soc-band="high"]{--soc-fill:rgba(86,207,131,.24);--soc-border:rgba(37,145,77,.85)}.pack-card strong{display:block}.pack-card small{display:block;color:#aeb8c1;margin-top:5px}.details-toggle{border:1px solid #3f6578;background:#1a3442;color:#d9f5fb;border-radius:7px;padding:6px 9px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}.details-toggle:hover,.details-toggle:focus-visible{border-color:var(--cyan);outline:2px solid var(--cyan);outline-offset:2px}.hover-details{display:none;position:absolute;z-index:5;left:12px;top:calc(100% + 9px);width:min(380px,calc(100vw - 56px));padding:14px;background:#f7f8fa;color:#20242a;border:1px solid #d7dce2;border-radius:10px;box-shadow:0 12px 35px #0008}.system-card.details-open>.hover-details,.pack-card.details-open>.hover-details{display:block}@media(hover:hover){.system-card:hover:not(:has(.pack-card:hover))>.hover-details,.pack-card:hover>.hover-details{display:block}}.hover-details h3{margin:0 0 9px;font-size:14px}.detail-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #e5e7eb;font-size:12px}.detail-row span{color:#59616a}.detail-row strong{text-align:right;overflow-wrap:anywhere}.empty{color:var(--muted);padding:18px;border:1px dashed #485058;border-radius:10px}.inventory{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px}.entity{min-width:0;display:flex;justify-content:space-between;gap:12px;padding:11px 12px;border-bottom:1px solid #34383d}.entity span{color:#c2c6ca;overflow-wrap:anywhere}.entity strong{font-weight:550;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.signal-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px}.signal-entity{display:grid;grid-template-columns:minmax(0,1fr) minmax(5rem,auto);align-items:start}.signal-value{max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.footer{color:#858c92;font-size:12px;margin:16px 2px}
         .health-summary{border-left:4px solid var(--green)}.health-summary.attention{border-left-color:var(--amber)}.health-state{border:1px solid #40604c;background:#20352a;color:#a8e5ba;border-radius:999px;padding:6px 10px;font-size:12px;white-space:nowrap}.health-summary.attention .health-state{border-color:#78633b;background:#3a3120;color:#f4d78b}.health-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.health-grid article{display:flex;flex-direction:column;gap:7px;padding:12px 14px;background:#25292d;border:1px solid #3a3f44;border-radius:9px}.health-grid small{color:var(--muted)}.health-grid strong{font-size:18px;font-variant-numeric:tabular-nums}

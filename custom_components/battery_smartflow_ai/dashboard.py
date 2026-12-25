@@ -16,6 +16,7 @@ from .const import (
     CONF_BATTERY_GROUPS,
     CONF_ELECTRICAL_TOPOLOGY,
     CONF_ENERGY_SCOPES,
+    CONF_EXTERNAL_COOLING,
     CONF_GRID_EXPORT_ENTITY,
     CONF_GRID_IMPORT_ENTITY,
     CONF_GRID_POWER_ENTITY,
@@ -39,6 +40,7 @@ from .const import (
 )
 from .electrical_topology import normalize_electrical_topology
 from .energy_scopes import normalize_energy_scope_config, selected_energy_scope
+from .native_registry_identity import native_hardware_unique_id
 
 _PANEL_PATH = "battery-smartflow-ai"
 _PANEL_URL = "/battery_smartflow_ai/hems-dashboard.js"
@@ -57,7 +59,7 @@ _SF800PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf800plus.png"
 _PANEL_NAME = "battery-smartflow-ai-hems-dashboard"
 _STATIC_PATH_KEY = f"{DOMAIN}_dashboard_static_registered"
 _STATIC_PATH_LOCK_KEY = f"{DOMAIN}_dashboard_static_registration_lock"
-DASHBOARD_VERSION = "1.0.100"
+DASHBOARD_VERSION = "1.0.101"
 
 _SYSTEM_SIGNAL_SENSOR_KEYS = (
     "cell_voltage_soc_plausibility",
@@ -359,6 +361,64 @@ async def _async_update_dashboard_panel_locked(hass: HomeAssistant) -> None:
                     DOMAIN,
                     f"{DOMAIN}_{entry.entry_id}_debug_recording_ends_at",
                 ),
+                "external_cooling_status_entity": entity_registry.async_get_entity_id(
+                    "sensor",
+                    DOMAIN,
+                    f"{DOMAIN}_{entry.entry_id}_external_cooling_status",
+                ),
+                "external_cooling_systems": [
+                    {
+                        **device_label(system_id),
+                        "temperature_entity": entity_registry.async_get_entity_id(
+                            "sensor",
+                            DOMAIN,
+                            native_hardware_unique_id(
+                                entry.entry_id,
+                                "main",
+                                device_label(system_id)["id"],
+                                "temperature_c",
+                            ),
+                        ),
+                        "fan_entity_id": (
+                            cooling_record.get("fan_entity_id")
+                            if isinstance(cooling_record, dict)
+                            else None
+                        ),
+                        "mode": (
+                            cooling_record.get("mode", "manual")
+                            if isinstance(cooling_record, dict)
+                            else "manual"
+                        ),
+                        "upper_temp_c": (
+                            cooling_record.get("upper_temp_c")
+                            if isinstance(cooling_record, dict)
+                            else None
+                        ),
+                        "lower_temp_c": (
+                            cooling_record.get("lower_temp_c")
+                            if isinstance(cooling_record, dict)
+                            else None
+                        ),
+                        "manual_on": (
+                            cooling_record.get("manual_on") is True
+                            if isinstance(cooling_record, dict)
+                            else False
+                        ),
+                    }
+                    for system_id, setup_record in setup_devices.items()
+                    if isinstance(system_id, str)
+                    and isinstance(setup_record, dict)
+                    and setup_record.get("setup_status")
+                    in {"configured", "setup_required"}
+                    for cooling_config in [
+                        entry.options.get(CONF_EXTERNAL_COOLING, {})
+                    ]
+                    for cooling_record in [
+                        cooling_config.get(system_id, {})
+                        if isinstance(cooling_config, dict)
+                        else {}
+                    ]
+                ],
             }
         )
         data = entry.data
