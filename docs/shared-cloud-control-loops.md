@@ -143,7 +143,8 @@ Physical charging/discharging across both groups was **not** tested or enabled.
   Its current autarky correctly became unavailable, matching that loop's null
   calculation. Its stored period percentages stayed available and the other
   loop remained independent. No stale reading or invented zero was substituted.
-  This upstream telemetry/freshness limitation is not claimed fixed by this PR.
+  This was not fixed by the initial beta4 port; the subsequent read-refresh
+  correction and its live verification are documented below.
 - Global native control and both group controls remain false. Native command
   verification contained zero commands. Incomplete electrical topology continues
   to block regulation; no circuit/phase/fuse assignments were invented.
@@ -157,6 +158,55 @@ Physical charging/discharging across both groups was **not** tested or enabled.
 This verifies observation mode and native HA entity lifecycle across restarts,
 not physical charging/discharging or complete calendar-period accuracy. Existing
 history is retained; no historical statistics were rewritten or backfilled.
+
+## Sparse Cloud flow refresh correction
+
+The follow-up diagnosis found stale main charge/discharge measurements despite
+continued PV/AC reports. The existing transport requested `getAll` only when
+connecting. Unchanged values in sparse Legacy Cloud reports consequently expired
+after the existing 180-second presentation window. Display-only Legacy retention
+could still show a previous reading, while the accumulator correctly rejected it.
+
+Code `73a5490a` adds a proactive, read-only refresh:
+
+- Use the existing Cloud session and existing allow-listed `properties/read`
+  `getAll` protocol, with QoS 1 and retain false. No extra login/session, BLE
+  action, network reset, HEMS change or control write.
+- When a required flow measurement becomes old or invalid, request a full report.
+  Coalesce callers and bound requests to one per device per 60 seconds, including
+  failed attempts. Respect explicit Local MQTT/ZenSDK choices and known offline
+  devices. The refresh also operates with native control disabled.
+- Do not extend any stale threshold, re-stamp cached measurements or substitute
+  zeros. Only newly received genuine device replies can restore validity. A
+  failed read does not stop observation or trigger reconnect/control behavior.
+- Add metadata-only read counters for verification. If the device stops replying,
+  unavailable remains the correct result.
+
+Live follow-up on the same private HA 2026.12.3 installation:
+
+- Fresh configuration/SSL backup and complete previous-source backup taken;
+  179 program files hash-verified before Core restart.
+- Current Haus2 autarky and all 14 scoped house-load/autarky sensors available
+  across multiple cycles, including more than 180 seconds between API samples
+  and a portal observation over four minutes after the first successful check.
+- Diagnostics showed genuinely advancing, non-retained measurement timestamps;
+  representative charge/discharge ages were below the unchanged stale limit.
+  The read counter reached 20 queued requests including initial reads, with no
+  read-send failures in that observation window.
+- Saved options remained recursively equal. All 605 entity IDs preserved,
+  no added or removed entities. Global and both group control flags stayed false;
+  native command verification contained zero commands.
+- No SmartFlow ERROR/CRITICAL in the complete available system-log buffer; the
+  pre-existing wildcard-subscription fallback warning remains unrelated.
+- Twelve additional regression cases passed, including sparse unchanged values,
+  true full replies versus request echoes, cooldown/coalescing, failures,
+  QoS 1/non-retained read-only publication and disabled-control operation.
+  All 47 Cloud transport/refresh tests passed. Full suite: 1,456 passed and 667
+  subtests passed, with the same 53 failures as unmodified beta4 and no new failure
+  names. Python compilation and whitespace checks passed.
+
+This verifies the correction across the previously observed expiry interval,
+not indefinite Cloud availability or active battery regulation.
 
 ## Review and follow-up before active deployment
 
