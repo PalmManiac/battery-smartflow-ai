@@ -128,6 +128,13 @@ Dieser Anhang listet die von der Integration erzeugten Sensoren. BSFAI-Berechnun
 | Bilanz heute – Vermiedene Netzbezugskosten | Zeigt den berechneten Geldbetrag für „Bilanz heute – Vermiedene Netzbezugskosten“. | `economics_daily_avoided_grid_import_cost` |
 | Bilanz heute – Batterienutzen | Zeigt den berechneten Geldbetrag für „Bilanz heute – Batterienutzen“. | `economics_daily_battery_benefit` |
 | Bilanz heute – Wert des direkten PV-Eigenverbrauchs | Zeigt den berechneten Geldbetrag für „Bilanz heute – Wert des direkten PV-Eigenverbrauchs“. | `economics_daily_native_pv_self_consumption_value` |
+| Bilanz seit Jahresbeginn – Netzladekosten | Erfasste Kosten der Netzladung seit dem 1. Januar. | `economics_year_to_date_grid_charge_cost` |
+| Bilanz seit Jahresbeginn – PV-Opportunitätskosten | Bewerteter PV-Strom, der seit dem 1. Januar in den Akku geladen wurde. | `economics_year_to_date_pv_opportunity_cost` |
+| Bilanz seit Jahresbeginn – Einspeiseertrag | Erfasster Erlös aus Netzeinspeisung seit dem 1. Januar. | `economics_year_to_date_export_revenue` |
+| Bilanz seit Jahresbeginn – Vermiedene Netzbezugskosten | Geschätzter Wert des Netzbezugs, den die Batterie seit dem 1. Januar ersetzt hat. | `economics_year_to_date_avoided_grid_import_cost` |
+| Bilanz seit Jahresbeginn – Batterienutzen | Batterienutzen seit dem 1. Januar nach Netzladekosten und PV-Opportunitätskosten. | `economics_year_to_date_battery_benefit` |
+| Bilanz seit Jahresbeginn – Wert des direkten PV-Eigenverbrauchs | Bewerteter direkter Eigenverbrauch nativer PV seit dem 1. Januar. | `economics_year_to_date_native_pv_self_consumption_value` |
+| Bilanz seit Jahresbeginn – Wirtschaftlicher Wirkungsgrad | Kostendeckung der Batterieenergie seit dem 1. Januar. | `economics_year_to_date_economic_efficiency_pct` |
 | Bilanz seit Start – Netzladekosten | Zeigt den berechneten Geldbetrag für „Bilanz seit Start – Netzladekosten“. | `economics_total_grid_charge_cost` |
 | Bilanz seit Start – PV-Opportunitätskosten | Zeigt den berechneten Geldbetrag für „Bilanz seit Start – PV-Opportunitätskosten“. | `economics_total_pv_opportunity_cost` |
 | Bilanz seit Start – Einspeiseertrag | Zeigt den berechneten Geldbetrag für „Bilanz seit Start – Einspeiseertrag“. | `economics_total_export_revenue` |
@@ -141,6 +148,12 @@ Dieser Anhang listet die von der Integration erzeugten Sensoren. BSFAI-Berechnun
 | Energie heute – Akku zu Haus | Zeigt die erfasste Energiemenge für „Energie heute – Akku zu Haus“. | `economics_daily_battery_to_home_kwh` |
 | Energie heute – Akku zu Netz | Zeigt die erfasste Energiemenge für „Energie heute – Akku zu Netz“. | `economics_daily_battery_to_grid_kwh` |
 | Energie heute – Native PV direkt ins Haus | Zeigt die erfasste Energiemenge für „Energie heute – Native PV direkt ins Haus“. | `economics_daily_native_pv_to_home_kwh` |
+| Energie seit Jahresbeginn – Netz zu Akku | Erfasste Energie aus dem Netz in den Akku seit dem 1. Januar. | `economics_year_to_date_grid_to_battery_kwh` |
+| Energie seit Jahresbeginn – PV zu Akku | Erfasste PV-Energie in den Akku seit dem 1. Januar. | `economics_year_to_date_pv_to_battery_kwh` |
+| Energie seit Jahresbeginn – Netzeinspeisung | Erfasste Netzeinspeisung seit dem 1. Januar. | `economics_year_to_date_grid_export_kwh` |
+| Energie seit Jahresbeginn – Akku zu Haus | Erfasste Batterieenergie für das Haus seit dem 1. Januar. | `economics_year_to_date_battery_to_home_kwh` |
+| Energie seit Jahresbeginn – Akku zu Netz | Erfasste Batterieenergie ins Netz seit dem 1. Januar. | `economics_year_to_date_battery_to_grid_kwh` |
+| Energie seit Jahresbeginn – Native PV direkt ins Haus | Erfasste direkte native PV-Energie fürs Haus seit dem 1. Januar. | `economics_year_to_date_native_pv_to_home_kwh` |
 | Energie seit Start – Netz zu Akku | Zeigt die erfasste Energiemenge für „Energie seit Start – Netz zu Akku“. | `economics_total_grid_to_battery_kwh` |
 | Energie seit Start – PV zu Akku | Zeigt die erfasste Energiemenge für „Energie seit Start – PV zu Akku“. | `economics_total_pv_to_battery_kwh` |
 | Energie seit Start – Netzeinspeisung | Zeigt die erfasste Energiemenge für „Energie seit Start – Netzeinspeisung“. | `economics_total_grid_export_kwh` |
