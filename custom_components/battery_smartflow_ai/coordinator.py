@@ -2299,6 +2299,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "economics_energy_state": None,
             "economics_money_state": None,
             "economics_money_day": None,
+            "economics_money_year": None,
             "autarky_state": None,
             "native_pv_home_accounting_supported": False,
             "full_charge_maintenance": None,
@@ -2831,8 +2832,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             has_native_pv_energy = (
                 isinstance(money_state, Mapping)
                 and isinstance(money_state.get("daily"), Mapping)
+                and isinstance(money_state.get("year_to_date"), Mapping)
                 and isinstance(money_state.get("total"), Mapping)
                 and "native_pv_to_home_kwh" in money_state["daily"]
+                and "native_pv_to_home_kwh" in money_state["year_to_date"]
                 and "native_pv_to_home_kwh" in money_state["total"]
             )
             if not has_native_pv_energy:
@@ -2840,6 +2843,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     energy_snapshot = self._energy_accumulator.snapshot()
                     self._economics_engine.seed_native_pv_to_home_energy(
                         daily_kwh=energy_snapshot.daily.native_pv_to_home_kwh,
+                        year_to_date_kwh=(
+                            energy_snapshot.year_to_date.native_pv_to_home_kwh
+                        ),
                         total_kwh=energy_snapshot.total.native_pv_to_home_kwh,
                     )
                 except RuntimeError:
@@ -11081,6 +11087,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             economics_day = economics_energy_snapshot.day.isoformat()
             if self._persist.get("economics_money_day") != economics_day:
                 self._economics_engine.reset_daily()
+            economics_year = economics_energy_snapshot.year
+            if self._persist.get("economics_money_year") != economics_year:
+                self._economics_engine.reset_year_to_date()
             priceable_total = priceable_energy_flows(
                 economics_energy_result.energy,
                 import_price=import_market_price,
@@ -11091,21 +11100,32 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 import_price=import_market_price,
                 export_price=export_market_price,
             )
+            priceable_year_to_date = priceable_energy_flows(
+                economics_energy_result.year_to_date_energy,
+                import_price=import_market_price,
+                export_price=export_market_price,
+            )
             self._economics_engine.record_grid_flows(
                 flows=priceable_total.flows,
                 daily_flows=priceable_daily.flows,
+                year_to_date_flows=priceable_year_to_date.flows,
                 import_price=import_market_price,
                 export_price=export_market_price,
             )
             self._economics_engine.record_battery_value_flows(
                 flows=priceable_total.flows,
                 daily_flows=priceable_daily.flows,
+                year_to_date_flows=priceable_year_to_date.flows,
                 import_price=import_market_price,
                 export_price=export_market_price,
             )
             economics_daily_snapshot = self._economics_engine.daily_snapshot()
+            economics_year_to_date_snapshot = (
+                self._economics_engine.year_to_date_snapshot()
+            )
             economics_total_snapshot = self._economics_engine.total_snapshot()
             self._persist["economics_money_day"] = economics_day
+            self._persist["economics_money_year"] = economics_year
             self._persist[
                 "economics_money_state"
             ] = self._economics_engine.to_state()
@@ -11116,6 +11136,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if key != "currency"
                 },
                 **{
+                    f"economics_year_to_date_{key}": value
+                    for key, value in economics_year_to_date_snapshot.as_dict().items()
+                    if key != "currency"
+                },
+                **{
                     f"economics_total_{key}": value
                     for key, value in economics_total_snapshot.as_dict().items()
                     if key != "currency"
@@ -11123,6 +11148,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 **{
                     f"economics_daily_{key}": value
                     for key, value in economics_energy_snapshot.daily.as_dict().items()
+                },
+                **{
+                    f"economics_year_to_date_{key}": value
+                    for key, value in economics_energy_snapshot.year_to_date.as_dict().items()
                 },
                 **{
                     f"economics_total_{key}": value
@@ -11149,6 +11178,9 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "economics_total_economic_efficiency_pct": (
                     self._economics_engine.total_economic_efficiency_pct()
                 ),
+                "economics_year_to_date_economic_efficiency_pct": (
+                    self._economics_engine.year_to_date_economic_efficiency_pct()
+                ),
                 **autarky_runtime_values,
             }
             if not bool(
@@ -11157,8 +11189,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 for key in (
                     "economics_daily_native_pv_to_home_kwh",
                     "economics_total_native_pv_to_home_kwh",
+                    "economics_year_to_date_native_pv_to_home_kwh",
                     "economics_daily_native_pv_self_consumption_value",
                     "economics_total_native_pv_self_consumption_value",
+                    "economics_year_to_date_native_pv_self_consumption_value",
                     "economics_average_native_pv_to_home_return",
                 ):
                     economics_runtime_values[key] = None
@@ -13094,13 +13128,20 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     economics_energy_result.accounted_seconds
                 ),
                 "economics_energy_day": economics_energy_snapshot.day.isoformat(),
+                "economics_energy_year": economics_energy_snapshot.year,
                 "economics_energy_daily": (
                     economics_energy_snapshot.daily.as_dict()
+                ),
+                "economics_energy_year_to_date": (
+                    economics_energy_snapshot.year_to_date.as_dict()
                 ),
                 "economics_energy_total": (
                     economics_energy_snapshot.total.as_dict()
                 ),
                 "economics_daily": economics_daily_snapshot.as_dict(),
+                "economics_year_to_date": (
+                    economics_year_to_date_snapshot.as_dict()
+                ),
                 "economics_total": economics_total_snapshot.as_dict(),
                 **economics_runtime_values,
                 "soc_source": soc_source,

@@ -127,6 +127,13 @@ This appendix lists sensors created by the integration. BSFAI calculation and st
 | Balance today – Avoided grid import cost | Shows the calculated monetary amount for “Balance today – Avoided grid import cost”. | `economics_daily_avoided_grid_import_cost` |
 | Balance today – Battery benefit | Shows the calculated monetary amount for “Balance today – Battery benefit”. | `economics_daily_battery_benefit` |
 | Balance today – Native PV self-consumption value | Shows the calculated monetary amount for “Balance today – Native PV self-consumption value”. | `economics_daily_native_pv_self_consumption_value` |
+| Balance year to date – Grid charging cost | Recorded cost of charging from the grid since January 1. | `economics_year_to_date_grid_charge_cost` |
+| Balance year to date – PV opportunity cost | Valued PV energy sent to the battery since January 1. | `economics_year_to_date_pv_opportunity_cost` |
+| Balance year to date – Export revenue | Recorded revenue from grid export since January 1. | `economics_year_to_date_export_revenue` |
+| Balance year to date – Avoided grid import cost | Estimated value of grid imports replaced by the battery since January 1. | `economics_year_to_date_avoided_grid_import_cost` |
+| Balance year to date – Battery benefit | Battery benefit since January 1 after grid charging cost and PV opportunity cost. | `economics_year_to_date_battery_benefit` |
+| Balance year to date – Native PV self-consumption value | Valued direct use of native PV in the home since January 1. | `economics_year_to_date_native_pv_self_consumption_value` |
+| Balance year to date – Economic efficiency | Cost recovery of battery energy since January 1. | `economics_year_to_date_economic_efficiency_pct` |
 | Balance since start – Grid charging cost | Shows the calculated monetary amount for “Balance since start – Grid charging cost”. | `economics_total_grid_charge_cost` |
 | Balance since start – PV opportunity cost | Shows the calculated monetary amount for “Balance since start – PV opportunity cost”. | `economics_total_pv_opportunity_cost` |
 | Balance since start – Export revenue | Shows the calculated monetary amount for “Balance since start – Export revenue”. | `economics_total_export_revenue` |
@@ -140,6 +147,12 @@ This appendix lists sensors created by the integration. BSFAI calculation and st
 | Energy today – Battery to home | Shows the recorded energy quantity for “Energy today – Battery to home”. | `economics_daily_battery_to_home_kwh` |
 | Energy today – Battery to grid | Shows the recorded energy quantity for “Energy today – Battery to grid”. | `economics_daily_battery_to_grid_kwh` |
 | Energy today – Native PV to home | Shows the recorded energy quantity for “Energy today – Native PV to home”. | `economics_daily_native_pv_to_home_kwh` |
+| Energy year to date – Grid to battery | Recorded energy from the grid into the battery since January 1. | `economics_year_to_date_grid_to_battery_kwh` |
+| Energy year to date – PV to battery | Recorded PV energy into the battery since January 1. | `economics_year_to_date_pv_to_battery_kwh` |
+| Energy year to date – Grid export | Recorded energy exported to the grid since January 1. | `economics_year_to_date_grid_export_kwh` |
+| Energy year to date – Battery to home | Recorded battery energy supplied to the home since January 1. | `economics_year_to_date_battery_to_home_kwh` |
+| Energy year to date – Battery to grid | Recorded battery energy exported to the grid since January 1. | `economics_year_to_date_battery_to_grid_kwh` |
+| Energy year to date – Native PV to home | Recorded direct native PV energy supplied to the home since January 1. | `economics_year_to_date_native_pv_to_home_kwh` |
 | Energy since start – Grid to battery | Shows the recorded energy quantity for “Energy since start – Grid to battery”. | `economics_total_grid_to_battery_kwh` |
 | Energy since start – PV to battery | Shows the recorded energy quantity for “Energy since start – PV to battery”. | `economics_total_pv_to_battery_kwh` |
 | Energy since start – Grid export | Shows the recorded energy quantity for “Energy since start – Grid export”. | `economics_total_grid_export_kwh` |

@@ -766,9 +766,20 @@ class BatterySmartFlowDashboard extends HTMLElement {
       economics_intro: { de: "Was die Zahlen für deinen Akku bedeuten", en: "What these figures mean for your battery", fr: "Ce que ces chiffres signifient pour votre batterie", nl: "Wat deze cijfers voor je accu betekenen" },
       economics_daily_balance: { de: "Tagesbilanz des Akkus", en: "Battery balance today", fr: "Bilan quotidien de la batterie", nl: "Dagbalans van de accu" },
       economics_daily_balance_help: { de: "Vermiedene Netzbezugskosten abzüglich der Energie, die zum Laden eingesetzt wurde.", en: "Avoided grid import cost minus the energy used to charge the battery.", fr: "Coût d’achat au réseau évité, moins l’énergie utilisée pour charger la batterie.", nl: "Vermeden netafnamekosten min de energie die is gebruikt om de accu te laden." },
+      flows_year_to_date: { de: "Energie seit Jahresbeginn", en: "Energy year to date", fr: "Énergie depuis le début de l’année", nl: "Energie sinds het begin van het jaar" },
+      year_to_date_note: { de: "Kalenderjahr in deiner Home-Assistant-Zeitzone", en: "Calendar year in your Home Assistant time zone", fr: "Année civile dans le fuseau horaire de Home Assistant", nl: "Kalenderjaar in de Home Assistant-tijdzone" },
+      economics_year_to_date_balance: { de: "Bilanz seit Jahresbeginn", en: "Balance year to date", fr: "Bilan depuis le début de l’année", nl: "Balans sinds het begin van het jaar" },
+      economics_year_to_date_balance_help: { de: "Wirtschaftliche Bilanz der erfassten Energieflüsse seit dem 1. Januar. Sie wird zum Jahreswechsel zurückgesetzt.", en: "Economic balance of recorded energy flows since January 1. It resets at the calendar-year boundary.", fr: "Bilan économique des flux d’énergie enregistrés depuis le 1er janvier. Il est réinitialisé au changement d’année.", nl: "Economische balans van geregistreerde energiestromen sinds 1 januari. Deze wordt bij de jaarwisseling gereset." },
+      economics_year_to_date_formula: { de: "Jahresnutzen = vermiedene Netzbezugskosten + Batterie-Einspeiseerlös − Netzladekosten − PV-Opportunitätskosten.", en: "Year-to-date benefit = avoided grid import cost + battery export revenue − grid charging cost − PV opportunity cost.", fr: "Bénéfice annuel = coût réseau évité + revenu d’injection de la batterie − coût de charge réseau − coût d’opportunité PV.", nl: "Voordeel dit jaar = vermeden netafnamekosten + terugleveropbrengst van de batterij − netlaadkosten − PV-opportuniteitskosten." },
+      economics_year_to_date_what_counts: { de: "Was seit Jahresbeginn in die Bilanz eingeht", en: "What contributes to this year's balance", fr: "Éléments du bilan depuis le début de l’année", nl: "Wat dit jaar meetelt in de balans" },
+      economics_year_to_date_avoided_help: { de: "Geschätzter Wert des Netzstroms, den der Akku seit dem 1. Januar beim Entladen ersetzt hat.", en: "Estimated value of grid electricity the battery replaced while discharging since January 1.", fr: "Valeur estimée de l’électricité réseau remplacée par la batterie depuis le 1er janvier.", nl: "Geschatte waarde van netstroom die de accu sinds 1 januari tijdens het ontladen heeft vervangen." },
+      economics_year_to_date_grid_cost_help: { de: "Kosten der seit dem 1. Januar erfassten Ladung aus dem Stromnetz.", en: "Cost of battery charging from the grid recorded since January 1.", fr: "Coût de la charge depuis le réseau enregistrée depuis le 1er janvier.", nl: "Kosten van laden via het net die sinds 1 januari zijn geregistreerd." },
+      economics_year_to_date_pv_cost_help: { de: "Bewerteter PV-Strom, der seit dem 1. Januar in den Akku statt direkt ins Haus oder Netz ging.", en: "Value of PV energy sent to the battery instead of directly to the home or grid since January 1.", fr: "Valeur de l’énergie PV envoyée vers la batterie plutôt que directement vers la maison ou le réseau depuis le 1er janvier.", nl: "Waarde van PV-energie die sinds 1 januari naar de accu ging in plaats van direct naar huis of het net." },
+      economics_year_to_date_export_help: { de: "Erlös aus seit dem 1. Januar erfasster Einspeisung ins Stromnetz.", en: "Revenue from electricity exported to the grid and recorded since January 1.", fr: "Revenu de l’électricité injectée dans le réseau et enregistrée depuis le 1er janvier.", nl: "Opbrengst van teruglevering aan het net die sinds 1 januari is geregistreerd." },
+      economics_year_to_date_self_use_help: { de: "Wert des seit dem 1. Januar direkt selbst genutzten PV-Stroms.", en: "Value of PV electricity used directly in the home since January 1.", fr: "Valeur de l’électricité PV utilisée directement dans la maison depuis le 1er janvier.", nl: "Waarde van PV-stroom die sinds 1 januari direct in huis is gebruikt." },
       economics_value: { de: "Wert", en: "Value", fr: "Valeur", nl: "Waarde" },
       economics_cost: { de: "Kosten", en: "Cost", fr: "Coût", nl: "Kosten" },
-      economics_daily_formula: { de: "Tagesnutzen = vermiedene Netzbezugskosten − Netzladekosten − PV-Opportunitätskosten.", en: "Daily benefit = avoided grid import cost − grid charging cost − PV opportunity cost.", fr: "Bénéfice quotidien = coût réseau évité − coût de charge réseau − coût d’opportunité PV.", nl: "Dagelijks voordeel = vermeden netafnamekosten − netlaadkosten − PV-opportuniteitskosten." },
+      economics_daily_formula: { de: "Tagesnutzen = vermiedene Netzbezugskosten + Batterie-Einspeiseerlös − Netzladekosten − PV-Opportunitätskosten.", en: "Daily benefit = avoided grid import cost + battery export revenue − grid charging cost − PV opportunity cost.", fr: "Bénéfice quotidien = coût réseau évité + revenu d’injection de la batterie − coût de charge réseau − coût d’opportunité PV.", nl: "Dagelijks voordeel = vermeden netafnamekosten + terugleveropbrengst van de batterij − netlaadkosten − PV-opportuniteitskosten." },
       economics_price_position: { de: "Strompreis im Tageskontext", en: "Electricity price in today's range", fr: "Prix de l’électricité dans la plage du jour", nl: "Stroomprijs binnen het dagbereik" },
       economics_price_position_help: { de: "Der aktuelle Preis im Vergleich zu Tagesdurchschnitt und den eingestellten Preisschwellen.", en: "The current price compared with today's average and configured price thresholds.", fr: "Le prix actuel comparé à la moyenne du jour et aux seuils configurés.", nl: "De huidige prijs vergeleken met het daggemiddelde en de ingestelde prijsgrenzen." },
       economics_price_scale: { de: "Skala aus den angezeigten Preisen und Schwellen", en: "Scale based on the displayed prices and thresholds", fr: "Échelle basée sur les prix et seuils affichés", nl: "Schaal op basis van de getoonde prijzen en grenzen" },
@@ -1299,6 +1310,24 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const flowRows = flowSpecs.map(([title, sensorKey, source, destination, optionalSources], index) =>
       this._flowRow(entities, title, [sensorKey], largestFlow ? Math.round((flowValues[index] || 0) / largestFlow * 100) : 0, source, destination, optionalSources)
     ).join("");
+    const yearToDateFlowSpecs = [
+      [this._t("pv_battery"), "economics_year_to_date_pv_to_battery_kwh", "node_pv", "node_battery", ["pv", "native_pv"]],
+      [this._t("grid_battery"), "economics_year_to_date_grid_to_battery_kwh", "node_grid", "node_battery"],
+      [this._t("battery_home"), "economics_year_to_date_battery_to_home_kwh", "node_battery", "node_home"],
+      [this._t("battery_grid"), "economics_year_to_date_battery_to_grid_kwh", "node_battery", "node_grid"],
+      [this._t("native_pv_home"), "economics_year_to_date_native_pv_to_home_kwh", "node_native_pv", "node_home", ["native_pv"]],
+      [this._t("grid_export"), "economics_year_to_date_grid_export_kwh", "node_site", "node_grid", ["pv", "native_pv"]],
+    ];
+    const yearToDateFlowValues = yearToDateFlowSpecs.map(([, sensorKey]) => {
+      const entity = this._find(entities, [sensorKey]);
+      return entity && !["unknown", "unavailable"].includes(entity.state) && Number.isFinite(Number(entity.state))
+        ? Math.max(0, Number(entity.state))
+        : null;
+    });
+    const largestYearToDateFlow = Math.max(...yearToDateFlowValues.filter((value) => value !== null), 0);
+    const yearToDateFlowRows = yearToDateFlowSpecs.map(([title, sensorKey, source, destination, optionalSources], index) =>
+      this._flowRow(entities, title, [sensorKey], largestYearToDateFlow ? Math.round((yearToDateFlowValues[index] || 0) / largestYearToDateFlow * 100) : 0, source, destination, optionalSources)
+    ).join("");
     const forecastSources = (this._panel && this._panel.config && this._panel.config.forecast_sources) || [];
     const showForecast = forecastSources.length > 0 || forecastStatus === "available";
     return `
@@ -1306,6 +1335,11 @@ class BatterySmartFlowDashboard extends HTMLElement {
       <section class="section"><div class="section-head"><h2>${this._escape(this._t("flows_today"))}</h2><small>${this._escape(this._t("daily_energy_note"))}</small></div>
         <small class="flow-scale">${this._escape(this._t("relative_flow_scale"))}</small><div class="flow-grid">
           ${flowRows}
+        </div>
+      </section>
+      <section class="section"><div class="section-head"><h2>${this._escape(this._t("flows_year_to_date"))}</h2><small>${this._escape(this._t("year_to_date_note"))}</small></div>
+        <small class="flow-scale">${this._escape(this._t("relative_flow_scale"))}</small><div class="flow-grid">
+          ${yearToDateFlowRows}
         </div>
       </section>
       ${showForecast ? `<section class="section"><div class="section-head"><h2>${this._escape(this._t("solar_forecast"))}</h2><small class="forecast-source-hint">${this._escape(`${this._t("forecast_compare")} · ${this._forecastSourceHint()}`)}</small></div>
@@ -1338,10 +1372,22 @@ class BatterySmartFlowDashboard extends HTMLElement {
       ["export_revenue", ["economics_daily_export_revenue", "export revenue", "einspeiseerlös"], "economics_export_help", { optional: true, sourceKeys: ["pv", "native_pv"] }],
       ["self_consumption_value", ["economics_daily_native_pv_self_consumption_value", "native pv self-consumption value", "wert native pv eigenverbrauch"], "economics_self_use_help", { optional: true, sourceKeys: ["native_pv"] }],
     ].map(([title, terms, help, options = {}]) => this._economicsMetric(entities, this._t(title), terms, this._t(help), options)).join("");
+    const yearToDateRows = [
+      ["avoided_import", ["economics_year_to_date_avoided_grid_import_cost"], "economics_year_to_date_avoided_help"],
+      ["grid_charge_cost", ["economics_year_to_date_grid_charge_cost"], "economics_year_to_date_grid_cost_help"],
+      ["pv_opportunity_cost", ["economics_year_to_date_pv_opportunity_cost"], "economics_year_to_date_pv_cost_help", { optional: true, sourceKeys: ["pv", "native_pv"] }],
+      ["export_revenue", ["economics_year_to_date_export_revenue"], "economics_year_to_date_export_help", { optional: true, sourceKeys: ["pv", "native_pv"] }],
+      ["self_consumption_value", ["economics_year_to_date_native_pv_self_consumption_value"], "economics_year_to_date_self_use_help", { optional: true, sourceKeys: ["native_pv"] }],
+    ].map(([title, terms, help, options = {}]) => this._economicsMetric(entities, this._t(title), terms, this._t(help), options)).join("");
     const benefitTerms = ["economics_daily_battery_benefit", "battery benefit today", "bilanz heute batterie-nutzen"];
     const benefit = this._find(entities, benefitTerms);
     const benefitNumber = this._economicsNumber(benefit);
     const benefitTone = benefitNumber === null ? "neutral" : benefitNumber > 0 ? "positive" : benefitNumber < 0 ? "negative" : "neutral";
+    const yearToDateBenefitTerms = ["economics_year_to_date_battery_benefit"];
+    const yearToDateBenefit = this._find(entities, yearToDateBenefitTerms);
+    const yearToDateBenefitNumber = this._economicsNumber(yearToDateBenefit);
+    const yearToDateBenefitTone = yearToDateBenefitNumber === null ? "neutral" : yearToDateBenefitNumber > 0 ? "positive" : yearToDateBenefitNumber < 0 ? "negative" : "neutral";
+    const yearToDateEfficiencyTerms = ["economics_year_to_date_economic_efficiency_pct"];
     const efficiencyTerms = ["economics_total_economic_efficiency_pct", "economic efficiency", "wirtschaftlichkeit"];
     const efficiency = this._find(entities, efficiencyTerms);
     const activeCommit = this._find(entities, ["charge_commit_active"]);
@@ -1359,6 +1405,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       <section class="section economics-price-section"><div class="section-head"><h2>${this._escape(this._t("economics_price_position"))}</h2><small>${this._escape(this._t("economics_price_scale"))}</small></div><p class="economics-section-help">${this._escape(this._t("economics_price_position_help"))}</p>${this._economicsPriceRuler(entities)}</section>
       <section class="section economics-balance-section"><div class="section-head"><h2>${this._escape(this._t("economics_daily_balance"))}</h2><small>${this._escape(this._t("daily_costs"))}</small></div><div class="economics-balance-grid"><div class="economics-balance-copy"><p class="economics-section-help">${this._escape(this._t("economics_daily_balance_help"))}</p><div class="economics-benefit ${benefitTone}">${this._reading(entities, this._t("battery_benefit"), benefitTerms)}</div><p class="economics-formula">${this._escape(this._t("economics_daily_formula"))}</p></div><div class="economics-contributions">${contributionRows}</div></div></section>
       <section class="section"><div class="section-head"><h2>${this._escape(this._t("economics_what_counts"))}</h2><small>${this._escape(this._t("daily_costs"))}</small></div><div class="economics-ledger">${dailyRows}</div></section>
+      <section class="section economics-balance-section"><div class="section-head"><h2>${this._escape(this._t("economics_year_to_date_balance"))}</h2><small>${this._escape(this._t("year_to_date_note"))}</small></div><div class="economics-balance-grid"><div class="economics-balance-copy"><p class="economics-section-help">${this._escape(this._t("economics_year_to_date_balance_help"))}</p><div class="economics-benefit ${yearToDateBenefitTone}">${this._reading(entities, this._t("battery_benefit"), yearToDateBenefitTerms)}</div><p class="economics-formula">${this._escape(this._t("economics_year_to_date_formula"))}</p><div class="economics-efficiency">${this._reading(entities, this._t("efficiency"), yearToDateEfficiencyTerms)}<p>${this._escape(this._t("economics_efficiency_help"))}</p></div></div><div class="economics-ledger">${yearToDateRows}</div></div></section>
       <section class="section"><div class="section-head"><h2>${this._escape(this._t("economics_actual_prices"))}</h2><small>${this._escape(this._t("ledger_based"))}</small></div><p class="economics-section-help">${this._escape(this._t("economics_comparison_help"))}</p><div class="economics-average-grid"><article class="economics-average-card charge"><h3>${this._escape(this._t("economics_charge_value"))}</h3><p>${this._escape(this._t("economics_charge_help"))}</p>${this._reading(entities, this._t("blended_charge_price"), chargeTerms)}</article><article class="economics-average-card discharge"><h3>${this._escape(this._t("economics_discharge_value"))}</h3><p>${this._escape(this._t("economics_discharge_help"))}</p>${this._reading(entities, this._t("discharge_value"), dischargeTerms)}</article></div><h3 class="economics-compare-title">${this._escape(this._t("economics_comparison"))}</h3>${this._economicsCompare(entities, chargeTerms, dischargeTerms)}<div class="economics-secondary-values">${this._reading(entities, this._t("grid_charge_price"), ["economics_average_grid_charge_price", "avg. grid charging price", "ø netzladepreis"])}${this._optionalReading(entities, this._t("pv_opportunity_value"), ["economics_average_pv_opportunity_value", "avg. pv opportunity value", "ø pv-opportunitätswert"], ["pv", "native_pv"])}${this._optionalReading(entities, this._t("export_price"), ["economics_average_export_price", "avg. export price", "ø einspeisepreis"], ["pv", "native_pv"])}${this._optionalReading(entities, this._t("native_pv_return"), ["economics_average_native_pv_to_home_return", "avg. pv to home return", "ø wert native pv direkt ins haus"], ["native_pv"])}</div><div class="economics-efficiency"><div>${this._reading(entities, this._t("efficiency"), efficiencyTerms)}<p>${this._escape(this._t("economics_efficiency_help"))}</p></div></div><p class="explain">${this._escape(this._t("blended_explain"))}</p></section>
       <section class="section"><div class="section-head"><h2>${this._escape(this._t("economics_planning"))}</h2><small>${this._escape(this._t("price_context"))}</small></div>${commitActive ? `<p class="economics-section-help">${this._escape(this._t(activeCommitNote))}</p>` : ""}<div class="reading-grid economics-planning-grid">${planRows}</div></section>`;
   }

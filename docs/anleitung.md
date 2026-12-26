@@ -1831,6 +1831,14 @@ aktueller Preis liegt bei 0,32 €/kWh
 
 Die Gewinnmarge bestimmt, wie groß der Preisabstand mindestens sein sollte.
 
+Im Portal und als Home-Assistant-Sensoren stehen Energieflüsse und Bilanz für
+den laufenden Kalendertag, seit Jahresbeginn und seit Start der Aufzeichnung
+bereit. Der Jahreszeitraum beginnt am 1. Januar nach der in Home Assistant
+eingestellten Zeitzone. Erfasste Jahreswerte bleiben über Neustarts hinweg
+erhalten. Werte vor dem Update oder vor dem ersten Start der Erfassung im
+laufenden Kalenderjahr werden nicht nachträglich aus Recorder-Daten
+rekonstruiert.
+
 ---
 
 ### Wichtig bei PV-Ladung

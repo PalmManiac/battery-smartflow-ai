@@ -144,10 +144,12 @@ def direct_native_pv_to_home_power(
 
 @dataclass(frozen=True, slots=True)
 class EnergyAccumulatorSnapshot:
-    """Persistent daily and lifetime energy-flow totals."""
+    """Persistent daily, calendar-year and lifetime energy-flow totals."""
 
     day: date
+    year: int
     daily: EconomicEnergyFlows
+    year_to_date: EconomicEnergyFlows
     total: EconomicEnergyFlows
 
 
@@ -157,6 +159,7 @@ class EnergyAccumulationResult:
 
     energy: EconomicEnergyFlows
     daily_energy: EconomicEnergyFlows
+    year_to_date_energy: EconomicEnergyFlows
     elapsed_seconds: float
     accounted_seconds: float
     status: str
@@ -165,7 +168,7 @@ class EnergyAccumulationResult:
 class EnergyAccumulator:
     """Accumulate real-time power samples without restart double counting."""
 
-    STATE_VERSION = 1
+    STATE_VERSION = 2
 
     def __init__(
         self,
@@ -180,7 +183,9 @@ class EnergyAccumulator:
         self._day_timezone = day_timezone
         self._last_sample_at: datetime | None = None
         self._day: date | None = None
+        self._year: int | None = None
         self._daily = EconomicEnergyFlows()
+        self._year_to_date = EconomicEnergyFlows()
         self._total = EconomicEnergyFlows()
 
     def add_sample(
@@ -196,7 +201,9 @@ class EnergyAccumulator:
 
         if self._last_sample_at is None:
             self._last_sample_at = sampled_at
-            self._ensure_day(sampled_at.astimezone(self._day_timezone).date())
+            sampled_local = sampled_at.astimezone(self._day_timezone)
+            self._ensure_day(sampled_local.date())
+            self._ensure_year(sampled_local.year)
             return self._result(status="baseline")
 
         elapsed = (sampled_at - self._last_sample_at).total_seconds()
@@ -246,6 +253,29 @@ class EnergyAccumulator:
             self._daily = self._add_flows(self._daily, energy)
             self._total = self._add_flows(self._total, energy)
 
+        crossed_local_year = previous_local.year != sampled_local.year
+        if crossed_local_year and accounted == elapsed:
+            year_start = datetime.combine(
+                date(sampled_local.year, 1, 1),
+                time.min,
+                tzinfo=self._day_timezone,
+            )
+            year_to_date_seconds = max(
+                0.0,
+                (
+                    sampled_at.astimezone(UTC) - year_start.astimezone(UTC)
+                ).total_seconds(),
+            )
+            year_to_date_energy = power.to_energy(year_to_date_seconds)
+        else:
+            # A limited long gap belongs only to the current year; downtime is
+            # not backfilled across a calendar boundary.
+            year_to_date_energy = energy
+        self._ensure_year(sampled_local.year)
+        self._year_to_date = self._add_flows(
+            self._year_to_date, year_to_date_energy
+        )
+
         return EnergyAccumulationResult(
             energy=energy,
             daily_energy=(
@@ -253,6 +283,7 @@ class EnergyAccumulator:
                 if crossed_local_midnight and accounted == elapsed
                 else energy
             ),
+            year_to_date_energy=year_to_date_energy,
             elapsed_seconds=elapsed,
             accounted_seconds=accounted,
             status=status,
@@ -264,7 +295,16 @@ class EnergyAccumulator:
         day = self._day
         if day is None:
             raise RuntimeError("accumulator has not received a sample")
-        return EnergyAccumulatorSnapshot(day=day, daily=self._daily, total=self._total)
+        year = self._year
+        if year is None:
+            raise RuntimeError("accumulator has not received a sample")
+        return EnergyAccumulatorSnapshot(
+            day=day,
+            year=year,
+            daily=self._daily,
+            year_to_date=self._year_to_date,
+            total=self._total,
+        )
 
     def to_state(self) -> dict[str, Any]:
         """Serialize totals as plain state for any StateStore adapter."""
@@ -272,7 +312,9 @@ class EnergyAccumulator:
         return {
             "version": self.STATE_VERSION,
             "day": self._day.isoformat() if self._day is not None else None,
+            "year": self._year,
             "daily": self._daily.as_dict(),
+            "year_to_date": self._year_to_date.as_dict(),
             "total": self._total.as_dict(),
             "last_sample_at": (
                 self._last_sample_at.isoformat()
@@ -295,13 +337,28 @@ class EnergyAccumulator:
             max_interval_seconds=max_interval_seconds,
             day_timezone=day_timezone,
         )
-        if not isinstance(raw, Mapping) or raw.get("version") != cls.STATE_VERSION:
+        if not isinstance(raw, Mapping) or raw.get("version") not in {1, 2}:
             return accumulator
         try:
             raw_day = raw.get("day")
             accumulator._day = date.fromisoformat(str(raw_day)) if raw_day else None
             accumulator._daily = cls._flows_from_state(raw.get("daily"))
             accumulator._total = cls._flows_from_state(raw.get("total"))
+            if raw.get("version") == 2:
+                raw_year = raw.get("year")
+                accumulator._year = int(raw_year) if raw_year is not None else None
+                if accumulator._year is None:
+                    raise ValueError("energy accumulator year is missing")
+                accumulator._year_to_date = cls._flows_from_state(
+                    raw.get("year_to_date")
+                )
+            else:
+                # Older state has no year-to-date history. Start a clean annual
+                # bucket instead of presenting lifetime or daily values as YTD.
+                accumulator._year = (
+                    accumulator._day.year if accumulator._day is not None else None
+                )
+                accumulator._year_to_date = EconomicEnergyFlows()
         except (TypeError, ValueError):
             return cls(
                 max_interval_seconds=max_interval_seconds,
@@ -318,6 +375,11 @@ class EnergyAccumulator:
             self._day = current_day
             self._daily = EconomicEnergyFlows()
 
+    def _ensure_year(self, current_year: int) -> None:
+        if self._year != current_year:
+            self._year = current_year
+            self._year_to_date = EconomicEnergyFlows()
+
     def _result(
         self,
         *,
@@ -327,6 +389,7 @@ class EnergyAccumulator:
         return EnergyAccumulationResult(
             energy=EconomicEnergyFlows(),
             daily_energy=EconomicEnergyFlows(),
+            year_to_date_energy=EconomicEnergyFlows(),
             elapsed_seconds=elapsed,
             accounted_seconds=0.0,
             status=status,
@@ -397,12 +460,14 @@ class _EconomicsTotals:
 
 
 class EconomicsEngine:
-    """Central calculator for daily and lifetime economic values.
+    """Central calculator for daily, calendar-year and lifetime values.
 
     The caller supplies already normalized prices and energy deltas. Provider
     parsing, time integration, persistence and day-boundary detection remain
     outside this deliberately deterministic accounting core.
     """
+
+    STATE_VERSION = 2
 
     def __init__(self, *, currency: str) -> None:
         normalized_currency = str(currency).strip().upper()
@@ -410,6 +475,7 @@ class EconomicsEngine:
             raise ValueError("currency must not be empty")
         self._currency = normalized_currency
         self._daily = _EconomicsTotals()
+        self._year_to_date = _EconomicsTotals()
         self._total = _EconomicsTotals()
 
     @property
@@ -457,7 +523,7 @@ class EconomicsEngine:
             battery_discharge_value - grid_charge_cost - pv_opportunity_cost
         )
 
-        for totals in (self._daily, self._total):
+        for totals in (self._daily, self._year_to_date, self._total):
             totals.grid_charge_kwh += flows.grid_to_battery_kwh
             totals.grid_charge_cost += grid_charge_cost
             totals.pv_charge_kwh += flows.pv_to_battery_kwh
@@ -480,13 +546,21 @@ class EconomicsEngine:
         import_price: MarketPrice,
         export_price: MarketPrice,
         daily_flows: EconomicEnergyFlows | None = None,
+        year_to_date_flows: EconomicEnergyFlows | None = None,
     ) -> None:
         """Record the grid-related monetary flows defined by issue #248."""
 
         daily = daily_flows if daily_flows is not None else flows
+        year_to_date = year_to_date_flows if year_to_date_flows is not None else flows
         self._record_grid_totals(
             self._daily,
             daily,
+            import_price=import_price,
+            export_price=export_price,
+        )
+        self._record_grid_totals(
+            self._year_to_date,
+            year_to_date,
             import_price=import_price,
             export_price=export_price,
         )
@@ -504,6 +578,7 @@ class EconomicsEngine:
         import_price: MarketPrice,
         export_price: MarketPrice,
         daily_flows: EconomicEnergyFlows | None = None,
+        year_to_date_flows: EconomicEnergyFlows | None = None,
     ) -> None:
         """Record PV opportunity cost and attributable battery benefit.
 
@@ -515,9 +590,16 @@ class EconomicsEngine:
         """
 
         daily = daily_flows if daily_flows is not None else flows
+        year_to_date = year_to_date_flows if year_to_date_flows is not None else flows
         self._record_battery_value_totals(
             self._daily,
             daily,
+            import_price=import_price,
+            export_price=export_price,
+        )
+        self._record_battery_value_totals(
+            self._year_to_date,
+            year_to_date,
             import_price=import_price,
             export_price=export_price,
         )
@@ -529,12 +611,13 @@ class EconomicsEngine:
         )
 
     def to_state(self) -> dict[str, Any]:
-        """Serialize daily and lifetime monetary totals."""
+        """Serialize daily, calendar-year and lifetime monetary totals."""
 
         return {
-            "version": 1,
+            "version": self.STATE_VERSION,
             "currency": self._currency,
             "daily": self._totals_to_state(self._daily),
+            "year_to_date": self._totals_to_state(self._year_to_date),
             "total": self._totals_to_state(self._total),
         }
 
@@ -550,13 +633,17 @@ class EconomicsEngine:
         engine = cls(currency=currency)
         if (
             not isinstance(raw, Mapping)
-            or raw.get("version") != 1
+            or raw.get("version") not in {1, 2}
             or str(raw.get("currency", "")).strip().upper() != engine.currency
         ):
             return engine
         try:
             engine._daily = cls._totals_from_state(raw.get("daily"))
             engine._total = cls._totals_from_state(raw.get("total"))
+            if raw.get("version") == 2:
+                engine._year_to_date = cls._totals_from_state(
+                    raw.get("year_to_date")
+                )
         except (TypeError, ValueError):
             return cls(currency=currency)
         return engine
@@ -566,6 +653,9 @@ class EconomicsEngine:
 
     def total_snapshot(self) -> EconomicsSnapshot:
         return self._snapshot(self._total)
+
+    def year_to_date_snapshot(self) -> EconomicsSnapshot:
+        return self._snapshot(self._year_to_date)
 
     def total_economic_efficiency_pct(self) -> float | None:
         """Return the since-start cost-recovery ratio from valued flows."""
@@ -579,22 +669,42 @@ class EconomicsEngine:
             discharged_energy_kwh=self._total.battery_discharge_kwh,
         )
 
+    def year_to_date_economic_efficiency_pct(self) -> float | None:
+        """Return the calendar-year cost-recovery ratio from valued flows."""
+        return economic_efficiency_pct(
+            grid_charge_cost=self._year_to_date.grid_charge_cost,
+            pv_opportunity_cost=self._year_to_date.pv_opportunity_cost,
+            battery_benefit=self._year_to_date.battery_benefit,
+            charged_energy_kwh=(
+                self._year_to_date.grid_charge_kwh
+                + self._year_to_date.pv_charge_kwh
+            ),
+            discharged_energy_kwh=self._year_to_date.battery_discharge_kwh,
+        )
+
     def reset_daily(self) -> None:
         """Start a fresh daily bucket without changing lifetime totals."""
 
         self._daily = _EconomicsTotals()
+
+    def reset_year_to_date(self) -> None:
+        """Start a fresh calendar-year bucket without changing other totals."""
+
+        self._year_to_date = _EconomicsTotals()
 
     def seed_native_pv_to_home_energy(
         self,
         *,
         daily_kwh: float,
         total_kwh: float,
+        year_to_date_kwh: float = 0.0,
     ) -> None:
         """Seed the priceable native-PV energy for a persisted-state migration."""
 
-        if daily_kwh < 0.0 or total_kwh < 0.0:
+        if daily_kwh < 0.0 or year_to_date_kwh < 0.0 or total_kwh < 0.0:
             raise ValueError("native PV-to-home energy must not be negative")
         self._daily.native_pv_to_home_kwh = daily_kwh
+        self._year_to_date.native_pv_to_home_kwh = year_to_date_kwh
         self._total.native_pv_to_home_kwh = total_kwh
 
     def _price(

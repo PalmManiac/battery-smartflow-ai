@@ -1765,6 +1765,13 @@ aktueller Preis liegt bei 0,32 €/kWh
 
 The profit margin determines how large the price difference should be at least.
 
+The portal and Home Assistant sensors provide energy flows and the economic
+balance for today, the current calendar year, and the lifetime of the accounting
+record. The year-to-date period starts on January 1 in Home Assistant's
+configured time zone. Recorded annual values persist across restarts. Data from
+before the update or before accounting first started in the current calendar
+year is not rebuilt from Recorder history.
+
 ---
 
 ### Important for PV charging
