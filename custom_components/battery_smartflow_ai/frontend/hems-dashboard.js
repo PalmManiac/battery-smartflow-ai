@@ -1011,7 +1011,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const locale = this._hass && this._hass.locale ? this._hass.locale.language : undefined;
     const value = precision === null
       ? entity.state
-      : numeric.toLocaleString(locale, { maximumFractionDigits: precision });
+      : numeric.toLocaleString(locale, this._numberFormatOptions(unit, precision));
     return `${value}${unit ? ` ${unit}` : ""}`;
   }
 
@@ -1032,6 +1032,15 @@ class BatterySmartFlowDashboard extends HTMLElement {
     } catch (_error) {
       return null;
     }
+  }
+
+  _numberFormatOptions(unit, precision) {
+    const normalizedUnit = String(unit || "").toLowerCase().replace(/\s+/g, "");
+    const options = { maximumFractionDigits: precision };
+    if (normalizedUnit.endsWith("/kwh")) {
+      options.minimumFractionDigits = precision;
+    }
+    return options;
   }
 
   _currencyCodeForUnit(normalizedUnit) {
@@ -1156,7 +1165,10 @@ class BatterySmartFlowDashboard extends HTMLElement {
       return `<div class="economics-price-legend ${point.className}${point.entity ? " history-card" : ""}"${history}><i aria-hidden="true"></i><span>${this._escape(this._t(point.key))}</span><strong>${this._escape(this._value(point.entity))}</strong></div>`;
     }).join("");
     const locale = this._hass?.locale?.language || undefined;
-    const format = (value) => value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+    const format = (value) => value.toLocaleString(locale, {
+      minimumFractionDigits: 4,
+      maximumFractionDigits: 4,
+    });
     const ticks = [0, 1, 2, 3, 4].map((step) => `<span>${format(min + ((max - min) * step / 4))}</span>`).join("");
     return `<div class="economics-price-ruler"><div class="economics-ruler-range"><span>${this._escape(this._t("economics_price_scale_low"))}</span><span>${this._escape(this._t("economics_price_scale_high"))}</span></div><div class="economics-ruler-track" role="img" aria-label="${this._escape(this._t("economics_price_position_help"))}">${[1, 2, 3].map((step) => `<i class="economics-ruler-gridline" style="left:${step * 25}%"></i>`).join("")}${markerMarkup}</div><div class="economics-ruler-ticks">${ticks}</div><div class="economics-price-legend">${legend}</div></div>`;
   }
@@ -3160,7 +3172,11 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const stepPrecision = Math.max(0, Math.min(4, Math.ceil(-Math.log10(step) - 1e-10)));
     const precision = Math.min(4, Math.max(displayPrecision, stepPrecision));
     const locale = this._hass && this._hass.locale ? this._hass.locale.language : undefined;
-    return `${Number(value).toLocaleString(locale, { maximumFractionDigits: precision })}${unit ? ` ${unit}` : ""}`;
+    const formatted = Number(value).toLocaleString(
+      locale,
+      this._numberFormatOptions(unit, precision),
+    );
+    return `${formatted}${unit ? ` ${unit}` : ""}`;
   }
 
   _updateHistoryTooltip(event) {
@@ -3213,7 +3229,11 @@ class BatterySmartFlowDashboard extends HTMLElement {
   _formatHistoryValue(value, unit) {
     const locale = this._hass && this._hass.locale ? this._hass.locale.language : undefined;
     const precision = this._displayPrecision(unit) ?? 1;
-    return `${Number(value).toLocaleString(locale, { maximumFractionDigits: precision })}${unit ? ` ${unit}` : ""}`;
+    const formatted = Number(value).toLocaleString(
+      locale,
+      this._numberFormatOptions(unit, precision),
+    );
+    return `${formatted}${unit ? ` ${unit}` : ""}`;
   }
 
   _historySummary(points, unit, isCounter, buckets) {
