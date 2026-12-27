@@ -84,6 +84,7 @@ from .const import (
     CONF_ENERGY_SCOPES,
     CONF_EXTERNAL_COOLING,
     CONF_EXTERNAL_COOLING_FAN_ENTITY,
+    CONF_NATIVE_ZENDURE_DEVICE_SETUPS,
     CONF_NATIVE_ZENDURE_SELECTED_DEVICE,
     CONF_DEVICE_PROFILE,
     CONF_PROFILE_OVERRIDES,
@@ -4923,11 +4924,56 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         notices = self._persist.setdefault("adaptive_cell_notices", [])
         warning = self._get_setting(SETTING_CELL_VOLTAGE_WARNING, DEFAULT_CELL_VOLTAGE_WARNING)
         cutoff = self._get_setting(SETTING_CELL_VOLTAGE_CUTOFF, DEFAULT_CELL_VOLTAGE_CUTOFF)
+        group_names_by_device: dict[str, str] = {}
+        setup_config = self.entry.options.get(CONF_NATIVE_ZENDURE_DEVICE_SETUPS, {})
+        setup_records = (
+            setup_config.get("devices", {})
+            if isinstance(setup_config, Mapping)
+            else {}
+        )
+        if not isinstance(setup_records, Mapping):
+            setup_records = {}
 
         def reading(value):
             if value is None or not value.valid or value.observed_at is None:
                 return None, None
             return _to_float(value.value, None), value.observed_at.timestamp()
+
+        def display_text(value: Any) -> str:
+            return str(value or "").strip()
+
+        def system_label(device_id: str, state: Any | None = None) -> str:
+            setup = setup_records.get(device_id, {})
+            if not isinstance(setup, Mapping):
+                setup = {}
+            model = (
+                display_text(getattr(state, "model", None))
+                or display_text(setup.get("model"))
+                or "Zendure"
+            )
+            candidates = (
+                group_names_by_device.get(device_id),
+                setup.get("display_name"),
+                model,
+            )
+            parts = []
+            seen = set()
+            for candidate in candidates:
+                text = display_text(candidate)
+                normalized = text.casefold()
+                if text and normalized not in seen:
+                    parts.append(text)
+                    seen.add(normalized)
+            short_id = sha256(device_id.encode()).hexdigest()[:6]
+            return " · ".join((*parts, short_id))
+
+        def update_pending_notice_labels(old_label: Any, new_label: str) -> None:
+            old_text = display_text(old_label)
+            if not old_text or old_text == new_label:
+                return
+            for notice in notices:
+                if isinstance(notice, dict) and notice.get("system") == old_text:
+                    notice["system"] = new_label
 
         # Only learn for the selected controller and its explicitly controlled group.
         from .battery_groups import reconcile_group_config
@@ -4937,8 +4983,14 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             groups = reconcile_group_config(self.entry.options.get(CONF_BATTERY_GROUPS))["groups"]
             for group in groups.values():
-                if group.get("control_enabled") and selected in group.get("members", ()):
-                    controlled.update(group["members"])
+                members = group.get("members", ())
+                group_name = display_text(group.get("name"))
+                if group_name:
+                    for member in members:
+                        if isinstance(member, str):
+                            group_names_by_device[member] = group_name
+                if group.get("control_enabled") and selected in members:
+                    controlled.update(members)
         except (TypeError, ValueError):
             pass
         fresh_states = runtime.fresh_device_state_map()
@@ -4968,12 +5020,16 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 bool(protection.value) if protection.valid and protection.observed_at is not None
                 and 0 <= now - protection.observed_at.timestamp() <= 30 else None
             )
+            previous = records.get(device_id, {})
+            if not isinstance(previous, Mapping):
+                previous = {}
+            label = system_label(device_id, state)
+            update_pending_notice_labels(previous.get("system_label"), label)
             record, events = update_protection(
-                records.get(device_id), now=now, **sample, discharge_w=discharge,
+                previous, now=now, **sample, discharge_w=discharge,
                 bms_protected=bms_protected,
                 warning_v=warning, cutoff_v=cutoff, base_min=base_min, max_soc=max_soc,
             )
-            label = f"{state.model or 'Zendure'} · {sha256(device_id.encode()).hexdigest()[:6]}"
             record["system_label"] = label
             policy = record.setdefault("notice_policy", {})
             load_state = operating_state(policy, now=now, charge_w=charge, discharge_w=discharge)
@@ -5030,16 +5086,18 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     )
         for device_id in controlled.difference(fresh_states):
             previous = records.get(device_id, {})
+            if not isinstance(previous, Mapping):
+                previous = {}
+            label = system_label(device_id)
+            update_pending_notice_labels(previous.get("system_label"), label)
             record, events = update_protection(
                 previous, now=now, soc=None, soc_at=None, cell_v=None, cell_at=None,
                 discharge_w=None, warning_v=warning, cutoff_v=cutoff,
                 base_min=base_min, max_soc=max_soc,
             )
+            record["system_label"] = label
             records[device_id] = record
             for event in events:
-                label = previous.get("system_label") or (
-                    "Zendure · " + sha256(device_id.encode()).hexdigest()[:6]
-                )
                 notices.append({**event, "id": uuid4().hex, "system": label})
         self._persist["adaptive_cell_notices"] = notices[-8:]
 
