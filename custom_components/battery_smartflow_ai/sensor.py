@@ -137,7 +137,7 @@ PRICE_SENSOR_KEYS = frozenset(
 
 ECONOMICS_MONETARY_SENSOR_KEYS = frozenset(
     f"economics_{period}_{value}"
-    for period in ("daily", "total")
+    for period in ("daily", "year_to_date", "total")
     for value in (
         "grid_charge_cost",
         "pv_opportunity_cost",
