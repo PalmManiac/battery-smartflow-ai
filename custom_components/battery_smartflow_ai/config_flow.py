@@ -3636,11 +3636,15 @@ class ZendureSmartFlowOptionsFlow(config_entries.OptionsFlow):
                     default=current_entity,
                 )
             ] = selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=["fan", "switch"])
+                selector.EntitySelectorConfig(
+                    filter=[{"domain": "fan"}, {"domain": "switch"}]
+                )
             )
         else:
             schema[vol.Optional(CONF_EXTERNAL_COOLING_FAN_ENTITY)] = selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=["fan", "switch"])
+                selector.EntitySelectorConfig(
+                    filter=[{"domain": "fan"}, {"domain": "switch"}]
+                )
             )
         return self.async_show_form(
             step_id="external_cooling_fan",
