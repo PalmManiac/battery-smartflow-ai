@@ -3078,7 +3078,10 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
         runtime_key = self.entity_description.runtime_key
         details = (self.coordinator.data or {}).get("details") or {}
         if runtime_key == "operation_plan_status":
-            return details.get("operation_plan")
+            return {
+                **(details.get("operation_plan") or {}),
+                "entry_id": self.coordinator.entry.entry_id,
+            }
         if runtime_key == "planned_next_action":
             operation_plan = details.get("operation_plan") or {}
             return operation_plan.get("next_action")
