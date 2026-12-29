@@ -57,6 +57,12 @@ class BatterySmartFlowDashboard extends HTMLElement {
     this._chartError = "";
     this._chartRequestKey = "";
     this._chartRequestSerial = 0;
+    this._operationPlanHistory = null;
+    this._operationPlanHistoryKey = "";
+    this._operationPlanHistoryPending = "";
+    this._operationPlanHistoryError = false;
+    this._operationPlanHistoryRetryAfter = 0;
+    this._operationPlanLiveChargeStartedAt = 0;
     this._optionsFlowLoading = false;
     this._optionsRequestSerial = 0;
     this._optionsFlowError = "";
@@ -751,13 +757,35 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const operationPlanLabels = {
       operation_plan_title: { de: "Lade- und Entladeplan", en: "Charge and discharge plan", fr: "Plan de charge et de décharge", nl: "Laad- en ontlaadplan" },
       operation_plan_day: { de: "Heute · 24-Stunden-Übersicht", en: "Today · 24-hour overview", fr: "Aujourd’hui · aperçu sur 24 heures", nl: "Vandaag · overzicht van 24 uur" },
-      operation_plan_intro: { de: "Preise und geplante Zeitfenster im Tagesverlauf", en: "Prices and planned windows across the day", fr: "Prix et périodes prévues au cours de la journée", nl: "Prijzen en geplande vensters gedurende de dag" },
+      operation_plan_today: { de: "Heute", en: "Today", fr: "Aujourd’hui", nl: "Vandaag" },
+      operation_plan_intro: { de: "Zeitfenster und Ziele aus der aktuellen Planung", en: "Windows and targets from the current plan", fr: "Périodes et objectifs du plan actuel", nl: "Vensters en doelen uit de huidige planning" },
       operation_plan_prices: { de: "Strompreis", en: "Electricity price", fr: "Prix de l’électricité", nl: "Stroomprijs" },
+      operation_plan_soc: { de: "Akku-SoC", en: "Battery SoC", fr: "SoC de la batterie", nl: "Accu-SoC" },
       operation_plan_charge: { de: "Laden", en: "Charging", fr: "Charge", nl: "Laden" },
+      operation_plan_charge_target: { de: "Laden · Ziel", en: "Charge · target", fr: "Charge · objectif", nl: "Laden · doel" },
+      operation_plan_actions: { de: "Zeitfenster", en: "Windows", fr: "Périodes", nl: "Vensters" },
+      operation_plan_actual_charge: { de: "Tatsächliche Ladung", en: "Actual charging", fr: "Charge réelle", nl: "Werkelijk laden" },
+      operation_plan_planned_charge: { de: "Geplante Ladung", en: "Planned charging", fr: "Charge planifiée", nl: "Gepland laden" },
       operation_plan_discharge: { de: "Entladen (Prognose)", en: "Discharge (forecast)", fr: "Décharge (prévision)", nl: "Ontladen (prognose)" },
+      operation_plan_discharge_target: { de: "Entladen · bis", en: "Discharge · to", fr: "Décharge · jusqu’à", nl: "Ontladen · tot" },
       operation_plan_discharge_forecast: { de: "Mögliches Entladefenster · Prognose", en: "Possible discharge window · forecast", fr: "Période de décharge possible · prévision", nl: "Mogelijk ontlaadvenster · prognose" },
       operation_plan_soc_now: { de: "SoC jetzt", en: "SoC now", fr: "SoC actuel", nl: "SoC nu" },
       operation_plan_next: { de: "Nächste Aktion", en: "Next action", fr: "Prochaine action", nl: "Volgende actie" },
+      operation_plan_last_charge: { de: "Letzte Ladung", en: "Last charge", fr: "Dernière charge", nl: "Laatste laadsessie" },
+      operation_plan_next_discharge: { de: "Nächste Entladung", en: "Next discharge", fr: "Prochaine décharge", nl: "Volgende ontlading" },
+      operation_plan_started: { de: "Gestartet", en: "Started", fr: "Début", nl: "Gestart" },
+      operation_plan_ended: { de: "Beendet", en: "Ended", fr: "Fin", nl: "Beëindigd" },
+      operation_plan_active_since: { de: "Lädt seit", en: "Charging since", fr: "En charge depuis", nl: "Laadt sinds" },
+      operation_plan_soc_after_charge: { de: "SoC danach", en: "SoC after charge", fr: "SoC après charge", nl: "SoC na laden" },
+      operation_plan_target_soc: { de: "Ziel-SoC", en: "Target SoC", fr: "SoC cible", nl: "Doel-SoC" },
+      operation_plan_target_soc_min: { de: "Geplantes Mindest-SoC", en: "Planned minimum SoC", fr: "SoC minimum prévu", nl: "Geplande minimale SoC" },
+      operation_plan_no_charge_detected: { de: "Heute wurde keine abgeschlossene Ladung erkannt.", en: "No completed charge was detected today.", fr: "Aucune charge terminée détectée aujourd’hui.", nl: "Vandaag is geen afgeronde laadsessie gedetecteerd." },
+      operation_plan_charge_history_unavailable: { de: "Der Ladeverlauf kann mit den aktuell zugeordneten Sensoren nicht ermittelt werden.", en: "The charging history cannot be determined from the currently assigned sensors.", fr: "L’historique de charge ne peut pas être déterminé à partir des capteurs affectés.", nl: "De laadgeschiedenis kan niet worden bepaald met de toegewezen sensoren." },
+      operation_plan_no_discharge: { de: "Aktuell ist keine Entladung geplant.", en: "No discharge is currently planned.", fr: "Aucune décharge n’est prévue actuellement.", nl: "Er is momenteel geen ontlading gepland." },
+      operation_plan_history_loading: { de: "Verlauf wird geladen …", en: "Loading history …", fr: "Chargement de l’historique…", nl: "Geschiedenis laden …" },
+      operation_plan_history_unavailable: { de: "Für den SoC-Verlauf ist keine Aufzeichnung verfügbar.", en: "No recorded history is available for the SoC timeline.", fr: "Aucun historique enregistré n’est disponible pour le SoC.", nl: "Er is geen opgeslagen geschiedenis beschikbaar voor de SoC-tijdlijn." },
+      operation_plan_auto_update: { de: "Änderungen an der Planung erscheinen hier automatisch.", en: "Plan changes appear here automatically.", fr: "Les modifications du plan apparaissent ici automatiquement.", nl: "Wijzigingen in de planning verschijnen hier automatisch." },
+      operation_plan_live_updated: { de: "LIVE · aktualisiert", en: "LIVE · updated", fr: "EN DIRECT · mis à jour", nl: "LIVE · bijgewerkt" },
       operation_plan_none: { de: "Derzeit keine Aktion geplant", en: "No action planned right now", fr: "Aucune action prévue pour le moment", nl: "Op dit moment geen actie gepland" },
       operation_plan_no_data: { de: "Für heute liegen noch keine Planungsdaten vor.", en: "No plan data is available for today yet.", fr: "Aucune donnée de planification n’est encore disponible pour aujourd’hui.", nl: "Er zijn nog geen planningsgegevens voor vandaag beschikbaar." },
       operation_plan_no_prices: { de: "Für die Zeitachse ist keine Preisprognose verfügbar.", en: "No price forecast is available for the timeline.", fr: "Aucune prévision de prix n’est disponible pour la chronologie.", nl: "Er is geen prijsprognose beschikbaar voor de tijdlijn." },
@@ -1398,113 +1426,358 @@ class BatterySmartFlowDashboard extends HTMLElement {
       </section>` : ""}`;
   }
 
-  _operationPlanView(entities, compact = false) {
+  _operationPlanSource(entity) {
+    const sources = this._panel?.config?.power_sources || [];
+    const planEntryId = entity?.attributes?.entry_id;
+    const matching = sources.find((source) =>
+      source.entry_id && (
+        source.entry_id === planEntryId
+        || entity?.entity_id?.includes(`_${source.entry_id}_operation_plan`)
+      )
+    );
+    return matching || (sources.length === 1 ? sources[0] : null);
+  }
+
+  _ensureOperationPlanHistory(entity, plan) {
+    if (!entity || !this._hass || typeof this._hass.callWS !== "function") return;
+    const source = this._operationPlanSource(entity);
+    if (!source) return;
+
+    const nativePacks = Array.isArray(source.native_battery_power)
+      ? source.native_battery_power
+      : [];
+    let socSensors = source.soc
+      ? [{ entity_id: source.soc, weight: 1 }]
+      : nativePacks.filter((pack) => pack.soc_entity).map((pack) => {
+        const capacity = Number(this._hass.states[pack.capacity_entity]?.state);
+        return { entity_id: pack.soc_entity, weight: Number.isFinite(capacity) && capacity > 0 ? capacity : 1 };
+      });
+    const powerSensors = source.battery_power
+      ? [{ entity_id: source.battery_power, direction: "signed" }]
+      : nativePacks.filter((pack) => pack.charge_entity).map((pack) => ({
+        entity_id: pack.charge_entity,
+        direction: "charge",
+      }));
+    socSensors = socSensors.filter((item) => item.entity_id && this._hass.states[item.entity_id]);
+    const usablePowerSensors = powerSensors.filter((item) => item.entity_id && this._hass.states[item.entity_id]);
+    const entityIds = [...new Set([...socSensors, ...usablePowerSensors].map((item) => item.entity_id))];
+    if (!entityIds.length) return;
+
+    const dayStart = Date.parse(plan.day_start || "");
+    if (!Number.isFinite(dayStart)) return;
+    const key = `${entity.entity_id}|${dayStart}|${entityIds.sort().join(",")}`;
+    if (this._operationPlanHistoryKey === key && (
+      this._operationPlanHistoryPending === key
+      || (this._operationPlanHistory?.key === key && Date.now() - this._operationPlanHistory.loadedAt < 60000)
+      || (this._operationPlanHistoryError && Date.now() < this._operationPlanHistoryRetryAfter)
+    )) return;
+
+    this._operationPlanHistoryKey = key;
+    this._operationPlanHistoryPending = key;
+    this._operationPlanHistoryError = false;
+    this._hass.callWS({
+      type: "history/history_during_period",
+      start_time: new Date(dayStart).toISOString(),
+      end_time: new Date().toISOString(),
+      entity_ids: entityIds,
+      minimal_response: true,
+      no_attributes: true,
+    }).then((response) => {
+      if (this._operationPlanHistoryPending !== key) return;
+      const histories = Object.fromEntries(entityIds.map((entityId) => [
+        entityId,
+        this._parseHistoryResponse(
+          Array.isArray(response) && Array.isArray(response[entityIds.indexOf(entityId)])
+            ? response[entityIds.indexOf(entityId)]
+            : response,
+          entityId,
+        ),
+      ]));
+      this._operationPlanHistory = {
+        key,
+        loadedAt: Date.now(),
+        histories,
+        socSensors,
+        powerSensors: usablePowerSensors,
+      };
+      this._operationPlanHistoryPending = "";
+      this._scheduleRender();
+    }).catch(() => {
+      if (this._operationPlanHistoryPending !== key) return;
+      this._operationPlanHistory = null;
+      this._operationPlanHistoryPending = "";
+      this._operationPlanHistoryError = true;
+      this._operationPlanHistoryRetryAfter = Date.now() + 60000;
+      this._scheduleRender();
+    });
+  }
+
+  _operationPlanSocHistory(history, currentSoc, now) {
+    if (!history?.socSensors?.length) return [];
+    const sensorValues = new Map();
+    const events = [];
+    for (const sensor of history.socSensors) {
+      const rows = history.histories[sensor.entity_id] || [];
+      for (const row of rows) events.push({ ...row, entity_id: sensor.entity_id });
+    }
+    events.sort((a, b) => a.time - b.time);
+    const valueAt = (time) => {
+      const available = history.socSensors.filter((sensor) => sensorValues.has(sensor.entity_id));
+      const totalWeight = available.reduce((sum, sensor) => sum + sensor.weight, 0);
+      if (!totalWeight) return null;
+      const value = available.reduce((sum, sensor) =>
+        sum + sensorValues.get(sensor.entity_id) * sensor.weight, 0) / totalWeight;
+      return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : null;
+    };
+    const points = [];
+    for (let index = 0; index < events.length; index += 1) {
+      const event = events[index];
+      sensorValues.set(event.entity_id, event.value);
+      if (events[index + 1]?.time === event.time) continue;
+      const value = valueAt(event.time);
+      if (value !== null) points.push({ time: event.time, value });
+    }
+    const soc = currentSoc === null || currentSoc === undefined || currentSoc === "" ? Number.NaN : Number(currentSoc);
+    if (Number.isFinite(soc)) points.push({ time: now, value: Math.min(100, Math.max(0, soc)) });
+    return points;
+  }
+
+  _operationPlanChargeIntervals(history, dayStart, now) {
+    if (!history?.powerSensors?.length) return [];
+    const events = [];
+    for (const sensor of history.powerSensors) {
+      for (const row of history.histories[sensor.entity_id] || []) {
+        events.push({ ...row, entity_id: sensor.entity_id, direction: sensor.direction });
+      }
+    }
+    events.sort((a, b) => a.time - b.time);
+    const currentValues = new Map();
+    const intervals = [];
+    let start = null;
+    for (const event of events) {
+      currentValues.set(event.entity_id, event.direction === "signed" ? -event.value : event.value);
+      const chargePower = [...currentValues.values()].reduce((sum, value) => sum + Math.max(0, value), 0);
+      if (start === null && chargePower >= 35) start = event.time;
+      else if (start !== null && chargePower <= 15) {
+        intervals.push({ start, end: event.time, active: false });
+        start = null;
+      }
+    }
+    const liveChargePower = history.powerSensors.reduce((sum, sensor) => {
+      const value = Number(this._hass?.states?.[sensor.entity_id]?.state);
+      if (!Number.isFinite(value)) return sum;
+      return sum + Math.max(0, sensor.direction === "signed" ? -value : value);
+    }, 0);
+    if (liveChargePower >= 35) {
+      if (!this._operationPlanLiveChargeStartedAt) this._operationPlanLiveChargeStartedAt = now;
+      if (start === null) start = this._operationPlanLiveChargeStartedAt;
+    } else if (liveChargePower < 15) {
+      this._operationPlanLiveChargeStartedAt = 0;
+    }
+    if (start !== null) intervals.push({ start: Math.max(dayStart, start), end: now, active: liveChargePower >= 15 });
+    return intervals;
+  }
+
+  _operationPlanView(entities) {
     const entity = this._find(entities, [["operation_plan"]]);
     const plan = entity?.attributes || {};
-    const next = plan.next_action || {};
-    const actionState = String(next.state || "none");
-    const actionKey = `operation_plan_action_${actionState}`;
     const dateTime = (value) => {
-      const stamp = Date.parse(value || "");
+      const stamp = typeof value === "number" ? value : Date.parse(value || "");
       if (!Number.isFinite(stamp)) return "—";
       return new Date(stamp).toLocaleTimeString(
         this._hass?.locale?.language || undefined,
         { hour: "2-digit", minute: "2-digit" },
       );
     };
-    const timeRange = next.start
-      ? `${dateTime(next.start)}${next.end ? `–${dateTime(next.end)}` : ""} ${this._t("operation_plan_today_time")}`.trim()
-      : "";
-    const nextLabel = actionState === "none"
-      ? this._t("operation_plan_none")
-      : this._t(actionKey);
-    const badge = actionState === "none"
-      ? ""
-      : next.is_forecast
-        ? this._t("operation_plan_forecast_badge")
-        : actionState.endsWith("_active")
-          ? this._t("operation_plan_active_badge")
-          : this._t("operation_plan_planned_badge");
-
-    if (compact) {
-      if (!entity || plan.status === "no_data") return "";
-      const soc = Number(plan.current_soc_pct);
-      const socText = Number.isFinite(soc)
-        ? `${soc.toLocaleString(this._hass?.locale?.language || undefined, { maximumFractionDigits: 1 })} %`
-        : "—";
-      return `<section class="operation-next-card"><div><small>${this._escape(this._t("operation_plan_next"))}</small><strong>${this._escape(nextLabel)}</strong>${timeRange ? `<span>${this._escape(timeRange)}</span>` : ""}</div>${badge ? `<span class="operation-plan-badge${next.is_forecast ? " forecast" : ""}">${this._escape(badge)}</span>` : ""}<div class="operation-next-soc"><small>${this._escape(this._t("operation_plan_soc_now"))}</small><strong>${this._escape(socText)}</strong></div></section>`;
-    }
-
     if (!entity || plan.status === "no_data") {
       return `<section class="section operation-plan-panel"><div class="section-head"><h2>${this._escape(this._t("operation_plan_title"))}</h2><small>${this._escape(this._t("operation_plan_day"))}</small></div><p class="operation-plan-empty">${this._escape(this._t("operation_plan_no_data"))}</p></section>`;
     }
 
+    this._ensureOperationPlanHistory(entity, plan);
     const prices = Array.isArray(plan.prices) ? plan.prices : [];
     const charging = Array.isArray(plan.charging_windows) ? plan.charging_windows : [];
     const discharging = Array.isArray(plan.discharging_windows) ? plan.discharging_windows : [];
     const dayStart = Date.parse(plan.day_start || "");
     const dayEnd = Date.parse(plan.day_end || "");
-    const now = Date.parse(plan.updated_at || "");
+    const now = Date.now();
     const validRange = Number.isFinite(dayStart) && Number.isFinite(dayEnd) && dayEnd > dayStart;
-    const viewWidth = 1000;
-    const left = 84;
-    const right = 982;
+    const viewWidth = 1120;
+    const left = 70;
+    const right = 1052;
     const plotWidth = right - left;
     const x = (stamp) => validRange
       ? Math.max(left, Math.min(right, left + ((stamp - dayStart) / (dayEnd - dayStart)) * plotWidth))
       : left;
-    const numericPrices = prices.map((point) => Number(point.price)).filter(Number.isFinite);
-    let minPrice = numericPrices.length ? Math.min(...numericPrices, 0) : 0;
-    let maxPrice = numericPrices.length ? Math.max(...numericPrices, 0) : 1;
-    if (maxPrice - minPrice < 0.00001) maxPrice = minPrice + 1;
-    const priceTop = 24;
-    const priceBottom = 148;
+    const history = this._operationPlanHistory?.key === this._operationPlanHistoryKey
+      ? this._operationPlanHistory
+      : null;
+    const historyLoading = Boolean(this._operationPlanHistoryKey)
+      && this._operationPlanHistoryPending === this._operationPlanHistoryKey;
+    const socPoints = this._operationPlanSocHistory(history, plan.current_soc_pct, now);
+    const chargeIntervals = this._operationPlanChargeIntervals(history, dayStart, now);
+    const lastCharge = chargeIntervals.at(-1) || null;
+    const nextDischarge = discharging
+      .filter((window) => Number.isFinite(Date.parse(window.start || "")) && Number.isFinite(Date.parse(window.end || "")) && Date.parse(window.end) > now)
+      .sort((a, b) => Date.parse(a.start || "") - Date.parse(b.start || ""))[0] || null;
+    const locale = this._hass?.locale?.language || undefined;
+    const percent = (value) => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value))
+      ? `${Number(value).toLocaleString(locale, { maximumFractionDigits: 1 })} %`
+      : "—";
+    const dateLabel = validRange
+      ? `${this._t("operation_plan_today")} · ${new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" }).format(new Date(dayStart))}`
+      : this._t("operation_plan_day");
+    const updatedAt = plan.updated_at || entity.last_updated;
+    const updatedLabel = updatedAt
+      ? `${this._t("operation_plan_live_updated")} ${dateTime(updatedAt)}`
+      : this._t("operation_plan_live_updated");
+
+    const numericPrices = prices.map((point) => point.price === null || point.price === undefined || point.price === ""
+      ? Number.NaN
+      : Number(point.price)).filter(Number.isFinite);
+    const rawMinPrice = numericPrices.length ? Math.min(...numericPrices) : 0;
+    const rawMaxPrice = numericPrices.length ? Math.max(...numericPrices) : 1;
+    const pricePadding = Math.max((rawMaxPrice - rawMinPrice) * 0.08, Math.abs(rawMinPrice) * 0.04, 0.01);
+    const minPrice = rawMinPrice - pricePadding;
+    const maxPrice = rawMaxPrice + pricePadding;
+    const priceTop = 54;
+    const priceBottom = 270;
     const priceY = (value) => priceBottom - ((value - minPrice) / (maxPrice - minPrice)) * (priceBottom - priceTop);
-    const zeroY = priceY(0);
-    const priceBars = prices.map((point) => {
+    const socY = (value) => priceBottom - (Math.min(100, Math.max(0, value)) / 100) * (priceBottom - priceTop);
+    const pricePathParts = [];
+    let previousPrice = null;
+    for (const point of prices) {
       const start = Date.parse(point.start || "");
       const end = Date.parse(point.end || "");
-      const value = Number(point.price);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(value)) return "";
-      const x1 = x(start);
-      const x2 = x(end);
-      const valueY = priceY(value);
-      const past = Number.isFinite(now) && end <= now;
-      return `<rect class="operation-price-bar${past ? " past" : ""}" x="${x1.toFixed(2)}" y="${Math.min(zeroY, valueY).toFixed(2)}" width="${Math.max(1, x2 - x1 - 1).toFixed(2)}" height="${Math.max(1, Math.abs(zeroY - valueY)).toFixed(2)}" rx="2"><title>${this._escape(`${dateTime(point.start)} · ${Number(value).toLocaleString(this._hass?.locale?.language || undefined, { maximumFractionDigits: 4 })} ${plan.price_unit || ""}`)}</title></rect>`;
-    }).join("");
-    const windowRects = (windows, kind, yValue) => windows.map((window) => {
-      const start = Date.parse(window.start || "");
-      const end = Date.parse(window.end || "");
-      if (!Number.isFinite(start) || !Number.isFinite(end)) return "";
-      const x1 = x(start);
-      const x2 = x(end);
-      const type = kind === "charge"
-        ? (window.kind === "committed" ? "committed" : "planned")
-        : "forecast";
-      const label = kind === "charge"
-        ? `${this._t(window.kind === "committed" ? "operation_plan_charge_committed" : "operation_plan_charge_planned")} · ${dateTime(window.start)}–${dateTime(window.end)}`
-        : `${this._t("operation_plan_discharge_forecast")} · ${dateTime(window.start)}–${dateTime(window.end)}`;
-      return `<rect class="operation-window ${kind} ${type}" x="${x1.toFixed(2)}" y="${yValue}" width="${Math.max(2, x2 - x1).toFixed(2)}" height="22" rx="5"><title>${this._escape(label)}</title></rect>`;
-    }).join("");
-    const ticks = [0, 1, 2, 3, 4].map((step) => {
-      const stamp = dayStart + ((dayEnd - dayStart) * step / 4);
-      const xValue = left + plotWidth * step / 4;
-      const time = new Date(stamp).toLocaleTimeString(
-        this._hass?.locale?.language || undefined,
-        { hour: "2-digit", minute: "2-digit" },
-      );
-      const grid = step === 0 || step === 4 ? "" : `<line class="operation-gridline" x1="${xValue}" y1="${priceTop}" x2="${xValue}" y2="251"/>`;
-      return `${grid}<text class="operation-axis-label" x="${xValue}" y="276" text-anchor="${step === 0 ? "start" : step === 4 ? "end" : "middle"}">${this._escape(time)}</text>`;
-    }).join("");
-    const nowLine = Number.isFinite(now) && validRange && now >= dayStart && now <= dayEnd
-      ? `<line class="operation-now-line" x1="${x(now)}" y1="14" x2="${x(now)}" y2="256"/><text class="operation-now-label" x="${Math.min(right - 3, x(now) + 5)}" y="14">${this._escape(this._t("operation_plan_now"))}</text>`
+      const value = point.price === null || point.price === undefined || point.price === ""
+        ? Number.NaN
+        : Number(point.price);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(value)) continue;
+      if (previousPrice !== null) {
+        pricePathParts.push(`L ${x(start).toFixed(2)} ${priceY(previousPrice).toFixed(2)}`);
+      } else {
+        pricePathParts.push(`M ${x(start).toFixed(2)} ${priceY(value).toFixed(2)}`);
+      }
+      pricePathParts.push(`L ${x(start).toFixed(2)} ${priceY(value).toFixed(2)} L ${x(end).toFixed(2)} ${priceY(value).toFixed(2)}`);
+      previousPrice = value;
+    }
+    const socPath = (points) => points.length > 1
+      ? points.map((point, index) => `${index ? "L" : "M"} ${x(point.time).toFixed(2)} ${socY(point.value).toFixed(2)}`).join(" ")
       : "";
-    const soc = Number(plan.current_soc_pct);
-    const socText = Number.isFinite(soc)
-      ? `${soc.toLocaleString(this._hass?.locale?.language || undefined, { maximumFractionDigits: 1 })} %`
-      : "—";
+    const actualSoc = socPath(socPoints.filter((point) => point.time <= now));
+    const currentSoc = plan.current_soc_pct === null || plan.current_soc_pct === undefined || plan.current_soc_pct === ""
+      ? Number.NaN
+      : Number(plan.current_soc_pct);
+    const futureEvents = [
+      ...charging.map((window) => ({ ...window, action: "charge" })),
+      ...discharging.map((window) => ({ ...window, action: "discharge" })),
+    ].map((window) => ({
+      ...window,
+      startMs: Math.max(now, Date.parse(window.start || "")),
+      endMs: Date.parse(window.end || ""),
+    })).filter((window) => Number.isFinite(window.startMs) && Number.isFinite(window.endMs) && window.endMs > window.startMs)
+      .sort((a, b) => a.startMs - b.startMs);
+    const forecastPoints = Number.isFinite(currentSoc) ? [{ time: now, value: currentSoc }] : [];
+    let forecastSoc = currentSoc;
+    let forecastEnd = now;
+    for (const window of futureEvents) {
+      const targetValue = window.action === "charge" ? window.target_soc_pct : plan.soc_min_pct;
+      const target = targetValue === null || targetValue === undefined || targetValue === ""
+        ? Number.NaN
+        : Number(targetValue);
+      if (!Number.isFinite(target) || !Number.isFinite(forecastSoc) || window.startMs < forecastEnd) continue;
+      if (window.startMs > forecastEnd) forecastPoints.push({ time: window.startMs, value: forecastSoc });
+      forecastPoints.push({ time: window.endMs, value: Math.min(100, Math.max(0, target)) });
+      forecastSoc = Math.min(100, Math.max(0, target));
+      forecastEnd = window.endMs;
+    }
+    const forecastSocPath = forecastPoints.length > 1 ? socPath(forecastPoints) : "";
+    const actionY = 308;
+    const actionHeight = 28;
+    const windowShading = futureEvents.map((window) => {
+      const shadeClass = window.action === "charge" ? "charge" : "discharge";
+      const x1 = x(window.startMs);
+      const x2 = x(window.endMs);
+      return `<rect class="operation-window-shade ${shadeClass}" x="${x1.toFixed(2)}" y="${priceTop}" width="${Math.max(1, x2 - x1).toFixed(2)}" height="${priceBottom - priceTop}"/>`;
+    }).join("");
+    const eventRect = (startValue, endValue, type, title, active = false, label = "") => {
+      const start = typeof startValue === "number" ? startValue : Date.parse(startValue || "");
+      const end = typeof endValue === "number" ? endValue : Date.parse(endValue || "");
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return "";
+      const x1 = x(start);
+      const x2 = x(end);
+      const width = Math.max(2, x2 - x1);
+      const labelMarkup = label && width >= 112
+        ? `<text class="operation-event-label" x="${((x1 + x2) / 2).toFixed(2)}" y="${actionY + 19}" text-anchor="middle">${this._escape(label)}</text>`
+        : "";
+      return `<rect class="operation-event ${type}${active ? " active" : ""}" x="${x1.toFixed(2)}" y="${actionY}" width="${width.toFixed(2)}" height="${actionHeight}" rx="4"><title>${this._escape(title)}</title></rect>${labelMarkup}`;
+    };
+    const actualChargeRects = chargeIntervals.map((window) => eventRect(
+      window.start,
+      window.end,
+      "actual-charge",
+      `${this._t("operation_plan_last_charge")} · ${dateTime(window.start)}–${dateTime(window.end)}`,
+      window.active,
+      this._t("operation_plan_charge"),
+    )).join("");
+    const plannedChargeRects = charging.filter((window) => Number.isFinite(Date.parse(window.start || "")) && Number.isFinite(Date.parse(window.end || "")) && Date.parse(window.end) > now).map((window) => {
+      const start = Math.max(now, Date.parse(window.start || ""));
+      const label = `${this._t("operation_plan_charge")} · ${dateTime(window.start)}–${dateTime(window.end)}${window.target_soc_pct != null ? ` · ${this._t("operation_plan_target_soc")} ${percent(window.target_soc_pct)}` : ""}`;
+      const target = window.target_soc_pct == null ? "" : ` ${percent(window.target_soc_pct)}`;
+      return eventRect(new Date(start).toISOString(), window.end, window.kind === "committed" ? "committed-charge" : "planned-charge", label, false, `${this._t("operation_plan_charge_target")}${target}`);
+    }).join("");
+    const dischargeRects = discharging.filter((window) => Number.isFinite(Date.parse(window.start || "")) && Number.isFinite(Date.parse(window.end || "")) && Date.parse(window.end) > now).map((window) => {
+      const start = Math.max(now, Date.parse(window.start || ""));
+      const target = plan.soc_min_pct == null ? "" : ` ${percent(plan.soc_min_pct)}`;
+      return eventRect(new Date(start).toISOString(), window.end, "forecast-discharge", `${this._t("operation_plan_discharge_forecast")} · ${dateTime(window.start)}–${dateTime(window.end)}`, false, `${this._t("operation_plan_discharge_target")}${target}`);
+    }).join("");
+    const ticks = validRange ? Array.from({ length: 25 }, (_, step) => {
+      const xValue = left + plotWidth * step / 24;
+      const stamp = dayStart + ((dayEnd - dayStart) * step / 24);
+      const time = step === 24
+        ? "24:00"
+        : new Date(stamp).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+      const grid = step === 0 || step === 24 ? "" : `<line class="operation-gridline operation-hour-gridline" x1="${xValue.toFixed(2)}" y1="${priceTop}" x2="${xValue.toFixed(2)}" y2="${actionY + actionHeight}"/>`;
+      return `${grid}<text class="operation-axis-label operation-time-label" x="${xValue.toFixed(2)}" y="370" text-anchor="${step === 0 ? "start" : step === 24 ? "end" : "middle"}">${this._escape(time)}</text>`;
+    }).join("") : "";
+    const nowLine = validRange && now >= dayStart && now <= dayEnd
+      ? `<line class="operation-now-line" x1="${x(now)}" y1="38" x2="${x(now)}" y2="${actionY + actionHeight}"/><rect class="operation-now-tag" x="${Math.max(left, Math.min(right - 58, x(now) - 29)).toFixed(2)}" y="18" width="58" height="20" rx="6"/><text class="operation-now-label" x="${x(now).toFixed(2)}" y="32" text-anchor="middle">${this._escape(dateTime(new Date(now).toISOString()))}</text>`
+      : "";
+    const gridLabels = [0, 20, 40, 60, 80, 100].map((value) => {
+      const yValue = socY(value);
+      const priceValue = minPrice + ((maxPrice - minPrice) * value / 100);
+      return `<line class="operation-gridline" x1="${left}" y1="${yValue.toFixed(2)}" x2="${right}" y2="${yValue.toFixed(2)}"/><text class="operation-axis-label" x="${left - 8}" y="${(yValue + 4).toFixed(2)}" text-anchor="end">${value} %</text><text class="operation-axis-label price-label" x="${right + 8}" y="${(yValue + 4).toFixed(2)}" text-anchor="start">${priceValue.toLocaleString(locale, { maximumFractionDigits: 2 })}</text>`;
+    }).join("");
+    const lastSocAfterCharge = lastCharge
+      ? [...socPoints].filter((point) => point.time <= lastCharge.end).at(-1)?.value
+      : null;
+    const lastChargeDetails = lastCharge
+      ? `<div class="operation-event-values"><p><small>${this._escape(this._t(lastCharge.active ? "operation_plan_active_since" : "operation_plan_started"))}</small><strong>${this._escape(dateTime(new Date(lastCharge.start).toISOString()))}</strong></p>${lastCharge.active ? "" : `<p><small>${this._escape(this._t("operation_plan_ended"))}</small><strong>${this._escape(dateTime(new Date(lastCharge.end).toISOString()))}</strong></p>`}<p><small>${this._escape(this._t(lastCharge.active ? "operation_plan_soc_now" : "operation_plan_soc_after_charge"))}</small><strong>${this._escape(percent(lastCharge.active ? currentSoc : lastSocAfterCharge))}</strong></p></div>`
+      : `<p class="operation-event-empty">${this._escape(this._t(historyLoading ? "operation_plan_history_loading" : history?.powerSensors?.length ? "operation_plan_no_charge_detected" : "operation_plan_charge_history_unavailable"))}</p>`;
+    const dischargeDetails = nextDischarge
+      ? `<div class="operation-event-values"><p><small>${this._escape(this._t("operation_plan_started"))}</small><strong>${this._escape(dateTime(nextDischarge.start))}</strong></p><p><small>${this._escape(this._t("operation_plan_ended"))}</small><strong>${this._escape(dateTime(nextDischarge.end))}</strong></p><p><small>${this._escape(this._t("operation_plan_target_soc_min"))}</small><strong>${this._escape(percent(plan.soc_min_pct))}</strong></p></div>`
+      : `<p class="operation-event-empty">${this._escape(this._t("operation_plan_no_discharge"))}</p>`;
     const unit = String(plan.price_unit || "");
-    return `<section class="section operation-plan-panel"><div class="section-head"><div><h2>${this._escape(this._t("operation_plan_title"))}</h2><small>${this._escape(this._t("operation_plan_intro"))}</small></div><small>${this._escape(this._t("operation_plan_day"))}</small></div><div class="operation-plan-summary"><div><small>${this._escape(this._t("operation_plan_next"))}</small><strong>${this._escape(nextLabel)}</strong>${timeRange ? `<span>${this._escape(timeRange)}</span>` : ""}${badge ? `<i class="operation-plan-badge${next.is_forecast ? " forecast" : ""}">${this._escape(badge)}</i>` : ""}</div><div><small>${this._escape(this._t("operation_plan_soc_now"))}</small><strong>${this._escape(socText)}</strong></div></div><div class="operation-plan-chart-wrap"><svg class="operation-plan-chart" viewBox="0 0 ${viewWidth} 290" role="img" aria-label="${this._escape(`${this._t("operation_plan_title")} · ${this._t("operation_plan_prices")}`)}"><line class="operation-axis" x1="${left}" y1="${priceTop}" x2="${left}" y2="${priceBottom}"/><line class="operation-axis" x1="${left}" y1="${priceBottom}" x2="${right}" y2="${priceBottom}"/><line class="operation-zero-line" x1="${left}" y1="${zeroY.toFixed(2)}" x2="${right}" y2="${zeroY.toFixed(2)}"/>${[0, 1, 2, 3].map((step) => { const val = minPrice + ((maxPrice - minPrice) * step / 3); const yValue = priceY(val); return `<line class="operation-gridline" x1="${left}" y1="${yValue.toFixed(2)}" x2="${right}" y2="${yValue.toFixed(2)}"/><text class="operation-axis-label price-label" x="${left - 8}" y="${(yValue + 4).toFixed(2)}" text-anchor="end">${this._escape(val.toLocaleString(this._hass?.locale?.language || undefined, { maximumFractionDigits: 2 }))}</text>`; }).join("")}${priceBars}<text class="operation-band-label" x="8" y="204">${this._escape(this._t("operation_plan_charge"))}</text><text class="operation-band-label" x="8" y="240">${this._escape(this._t("operation_plan_discharge"))}</text><rect class="operation-band-track" x="${left}" y="186" width="${plotWidth}" height="22" rx="5"/><rect class="operation-band-track" x="${left}" y="222" width="${plotWidth}" height="22" rx="5"/>${windowRects(charging, "charge", 186)}${windowRects(discharging, "discharge", 222)}${nowLine}${ticks}</svg><div class="operation-plan-legend"><span><i class="price"></i>${this._escape(this._t("operation_plan_prices"))}${unit ? ` · ${this._escape(unit)}` : ""}</span><span><i class="charge"></i>${this._escape(this._t("operation_plan_charge"))}</span><span><i class="discharge"></i>${this._escape(this._t("operation_plan_discharge_forecast"))}</span></div></div>${prices.length ? "" : `<p class="operation-plan-empty">${this._escape(this._t("operation_plan_no_prices"))}</p>`}<p class="operation-plan-disclaimer">${this._escape(this._t("operation_plan_disclaimer"))}</p></section>`;
+    const historyStatus = socPoints.length > 1
+      ? ""
+      : `<p class="operation-plan-history-note">${this._escape(this._t(historyLoading ? "operation_plan_history_loading" : "operation_plan_history_unavailable"))}</p>`;
+
+    return `<section class="section operation-plan-panel">
+      <div class="section-head operation-plan-heading"><h2>${this._escape(this._t("operation_plan_title"))}</h2><span class="operation-plan-live">● ${this._escape(updatedLabel)}</span></div>
+      <div class="operation-plan-chart-wrap">
+        <div class="operation-plan-chart-heading"><div><strong>${this._escape(dateLabel)}</strong><small>${this._escape(this._t("operation_plan_intro"))}</small></div><div class="operation-plan-legend"><span><i class="price"></i>${this._escape(this._t("operation_plan_prices"))}${unit ? ` · ${this._escape(unit)}` : ""}</span><span><i class="soc"></i>${this._escape(this._t("operation_plan_soc"))}</span><span><i class="soc-forecast"></i>${this._escape(this._t("operation_plan_forecast_badge"))}</span></div></div>
+        <svg class="operation-plan-chart" viewBox="0 0 ${viewWidth} 390" role="img" aria-label="${this._escape(`${this._t("operation_plan_title")} · ${dateLabel}`)}">
+          ${windowShading}${gridLabels}<line class="operation-axis" x1="${left}" y1="${priceTop}" x2="${left}" y2="${priceBottom}"/><line class="operation-axis" x1="${right}" y1="${priceTop}" x2="${right}" y2="${priceBottom}"/>
+          <text class="operation-axis-title" x="14" y="${(priceTop + priceBottom) / 2}" transform="rotate(-90 14 ${(priceTop + priceBottom) / 2})">${this._escape(this._t("operation_plan_soc"))}</text><text class="operation-axis-title" x="1108" y="${(priceTop + priceBottom) / 2}" transform="rotate(-90 1108 ${(priceTop + priceBottom) / 2})">${this._escape(`${this._t("operation_plan_prices")}${unit ? ` · ${unit}` : ""}`)}</text>
+          <path class="operation-price-line" d="${pricePathParts.join(" ")}"/><path class="operation-soc-line actual" d="${actualSoc}"/><path class="operation-soc-line forecast" d="${forecastSocPath}"/>${Number.isFinite(currentSoc) ? `<circle class="operation-soc-marker" cx="${x(now).toFixed(2)}" cy="${socY(currentSoc).toFixed(2)}" r="5"/>` : ""}
+          <rect class="operation-band-track" x="${left}" y="${actionY}" width="${plotWidth}" height="${actionHeight}" rx="5"/><text class="operation-band-label" x="8" y="${actionY + 19}">${this._escape(this._t("operation_plan_actions"))}</text>${actualChargeRects}${plannedChargeRects}${dischargeRects}${nowLine}${ticks}
+        </svg>
+        <div class="operation-plan-legend operation-plan-event-legend"><span><i class="actual-charge"></i>${this._escape(this._t("operation_plan_actual_charge"))}</span><span><i class="planned-charge"></i>${this._escape(this._t("operation_plan_planned_charge"))}</span><span><i class="discharge"></i>${this._escape(this._t("operation_plan_discharge_forecast"))}</span></div>
+      </div>
+      ${prices.length ? "" : `<p class="operation-plan-history-note">${this._escape(this._t("operation_plan_no_prices"))}</p>`}
+      ${historyStatus}
+      <div class="operation-event-cards"><article class="operation-event-card actual"><h3>${this._escape(this._t("operation_plan_last_charge"))}</h3>${lastChargeDetails}</article><article class="operation-event-card forecast"><h3>${this._escape(this._t("operation_plan_next_discharge"))}</h3>${dischargeDetails}</article></div>
+      <p class="operation-plan-disclaimer">${this._escape(this._t("operation_plan_disclaimer"))}</p><p class="operation-plan-auto-update">↻ ${this._escape(this._t("operation_plan_auto_update"))}</p>
+    </section>`;
   }
 
   _economicsView(entities) {
@@ -3964,7 +4237,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const overview = autarky
       ? `<div class="overview-split"><div class="overview-flow">${flow}</div>${autarky}</div>`
       : flow;
-    return `${overview}${this._operationPlanView(entities, true)}`;
+    return overview;
   }
 
   _render() {
@@ -4192,8 +4465,61 @@ class BatterySmartFlowDashboard extends HTMLElement {
         }
         .options-modal-cell-notice{overflow-y:auto;overflow-wrap:anywhere}
         .options-modal-cell-notice .settings-actions{flex:none}
-        .operation-next-card{display:flex;align-items:center;gap:14px;min-width:0;margin-top:12px;padding:12px 14px;border:1px solid #354047;border-radius:10px;background:linear-gradient(110deg,#1d3038,#202428 65%)}.operation-next-card>div:first-child{display:grid;gap:3px;min-width:0}.operation-next-card small{color:var(--muted);font-size:11px}.operation-next-card strong{color:#e5e9eb;font-size:14px}.operation-next-card span:not(.operation-plan-badge){color:#c3cbd0;font-size:11px;font-variant-numeric:tabular-nums}.operation-next-soc{display:grid;gap:3px;margin-inline-start:auto;text-align:end}.operation-next-soc strong{font-variant-numeric:tabular-nums}.operation-plan-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;padding:4px 8px;border:1px solid #386c51;border-radius:999px;background:#1e382a;color:#a8e5ba;font-size:10px;font-style:normal;white-space:nowrap}.operation-plan-badge.forecast{border-color:#765b37;background:#3a3020;color:#f4d78b}.operation-plan-panel{min-width:0}.operation-plan-panel .section-head>div{min-width:0}.operation-plan-panel .section-head>div>small{display:block;margin-top:5px}.operation-plan-summary{display:flex;align-items:center;gap:18px;margin:12px 0;padding:10px 12px;border:1px solid #343a40;border-radius:9px;background:#202428}.operation-plan-summary>div{display:grid;gap:4px;min-width:0}.operation-plan-summary>div:first-child{flex:1}.operation-plan-summary strong{font-size:14px}.operation-plan-summary span{font-size:11px;color:#c3cbd0;font-variant-numeric:tabular-nums}.operation-plan-chart-wrap{min-width:0;overflow-x:auto;border:1px solid #343a40;border-radius:10px;background:radial-gradient(ellipse at 50% 40%,#1d3038,#202428 72%)}.operation-plan-chart{display:block;width:100%;min-width:620px;height:auto;padding:12px;box-sizing:border-box;overflow:visible}.operation-plan-axis{stroke:#727b81;stroke-width:1}.operation-gridline{stroke:#3b4248;stroke-width:1;stroke-dasharray:3 5}.operation-zero-line{stroke:#68737a;stroke-width:1.2}.operation-axis-label{fill:#b9c1c6;font-size:12px;font-variant-numeric:tabular-nums}.operation-axis-label.price-label{font-size:11px}.operation-price-bar{fill:#16a9c8;opacity:.82}.operation-price-bar.past{opacity:.34}.operation-band-label{fill:#d8dfe2;font-size:12px}.operation-band-track{fill:#30363b;stroke:#41494f;stroke-width:1}.operation-window.charge.committed{fill:#42c982;stroke:#91efb5;stroke-width:1}.operation-window.charge.planned{fill:#2c9c69;stroke:#6ad69a;stroke-width:1}.operation-window.discharge.forecast{fill:#cf9d39;fill-opacity:.32;stroke:#e6b951;stroke-width:1.5;stroke-dasharray:5 4}.operation-now-line{stroke:#e7edf0;stroke-width:1.5;stroke-dasharray:4 4}.operation-now-label{fill:#f1f3f4;font-size:10px;font-weight:600}.operation-plan-legend{display:flex;flex-wrap:wrap;gap:8px 16px;padding:0 12px 12px;color:#c7cdd1;font-size:11px}.operation-plan-legend span{display:inline-flex;align-items:center;gap:6px}.operation-plan-legend i{display:inline-block;width:12px;height:12px;border-radius:3px}.operation-plan-legend i.price{background:#16a9c8}.operation-plan-legend i.charge{background:#42c982}.operation-plan-legend i.discharge{border:1px dashed #e6b951;background:#cf9d394d}.operation-plan-empty,.operation-plan-disclaimer{margin:10px 2px 0;color:var(--muted);font-size:11px;line-height:1.45}.operation-plan-disclaimer{padding-top:9px;border-top:1px solid var(--line)}
-        @media(max-width:620px){.operation-next-card{flex-wrap:wrap;gap:9px}.operation-next-soc{margin-inline-start:auto}.operation-plan-panel .section-head{align-items:flex-start}.operation-plan-summary{align-items:flex-start;gap:10px}.operation-plan-badge{font-size:9px;padding:4px 6px}}
+        .operation-plan-panel{min-width:0}
+        .operation-plan-heading{align-items:center;gap:12px}
+        .operation-plan-live{display:inline-flex;align-items:center;flex:none;padding:7px 11px;border:1px solid #236b69;border-radius:999px;background:#172d30;color:#62e8dd;font-size:12px;white-space:nowrap}
+        .operation-plan-chart-wrap{min-width:0;overflow-x:auto;border:1px solid #343a40;border-radius:12px;background:radial-gradient(ellipse at 50% 42%,#1d3038,#202428 74%)}
+        .operation-plan-chart-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:14px 18px 0}
+        .operation-plan-chart-heading>div:first-child{display:grid;gap:4px;min-width:0}
+        .operation-plan-chart-heading strong{font-size:17px;color:#e5e9eb}
+        .operation-plan-chart-heading small{font-size:12px;color:#b9c1c6}
+        .operation-plan-legend{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px 18px;color:#c7cdd1;font-size:12px}
+        .operation-plan-legend span{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+        .operation-plan-legend i{display:inline-block;width:17px;height:4px;border-radius:3px}
+        .operation-plan-legend i.price{background:#f1ad25}
+        .operation-plan-legend i.soc{background:#19d8c3}
+        .operation-plan-legend i.soc-forecast{height:0;border-top:3px dashed #19d8c3}
+        .operation-plan-legend i.actual-charge{height:11px;border:1px solid #55d5f4;background:#0a98d7}
+        .operation-plan-legend i.planned-charge{height:11px;border:1px dashed #55d5f4;background:#0a98d733}
+        .operation-plan-legend i.discharge{height:11px;border:1px dashed #72dd83;background:#53cb7133}
+        .operation-plan-chart{display:block;width:100%;min-width:960px;height:auto;padding:8px 12px;box-sizing:border-box;overflow:visible}
+        .operation-axis{stroke:#77828a;stroke-width:1}
+        .operation-gridline{stroke:#3b4248;stroke-width:1;stroke-dasharray:3 5}
+        .operation-hour-gridline{opacity:.42}
+        .operation-axis-label{fill:#b9c1c6;font-size:12px;font-variant-numeric:tabular-nums}
+        .operation-time-label{font-size:10px}
+        .operation-axis-label.price-label{font-size:11px}
+        .operation-axis-title{fill:#c5cdd1;font-size:12px}
+        .operation-window-shade.charge{fill:#108bd012}
+        .operation-window-shade.discharge{fill:#53cb7112}
+        .operation-price-line{fill:none;stroke:#f1ad25;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+        .operation-soc-line{fill:none;stroke:#19d8c3;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+        .operation-soc-line.forecast{stroke-dasharray:8 6;opacity:.82}
+        .operation-soc-marker{fill:#19d8c3;stroke:#d9fffa;stroke-width:2}
+        .operation-band-label{fill:#d8dfe2;font-size:12px}
+        .operation-band-track{fill:#30363b;stroke:#41494f;stroke-width:1}
+        .operation-event.actual-charge{fill:#0a98d7;stroke:#55d5f4;stroke-width:1}
+        .operation-event.planned-charge{fill:#0a98d733;stroke:#55d5f4;stroke-width:1.5;stroke-dasharray:5 4}
+        .operation-event.committed-charge{fill:#0a98d755;stroke:#75e4ff;stroke-width:1.5}
+        .operation-event.forecast-discharge{fill:#53cb7133;stroke:#72dd83;stroke-width:1.5;stroke-dasharray:6 4}
+        .operation-event-label{fill:#eef3f5;font-size:10px;font-weight:650;pointer-events:none}
+        .operation-now-line{stroke:#19d8c3;stroke-width:1.7;stroke-dasharray:4 4}
+        .operation-now-tag{fill:#17373a;stroke:#19d8c3;stroke-width:1}
+        .operation-now-label{fill:#7bf4e8;font-size:10px;font-weight:600}
+        .operation-plan-event-legend{justify-content:flex-start;padding:0 18px 14px}
+        .operation-plan-history-note,.operation-plan-empty,.operation-plan-disclaimer{margin:10px 2px 0;color:var(--muted);font-size:12px;line-height:1.45}
+        .operation-plan-disclaimer{padding-top:10px;border-top:1px solid var(--line)}
+        .operation-event-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+        .operation-event-card{min-width:0;padding:16px 18px;border:1px solid #2e7d92;border-radius:11px;background:linear-gradient(120deg,#153443,#1b2b32 72%)}
+        .operation-event-card.forecast{border-color:#398c53;background:linear-gradient(120deg,#18352c,#1c2927 72%)}
+        .operation-event-card h3{margin:0 0 12px;color:#e7edf0;font-size:17px}
+        .operation-event-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+        .operation-event-values p{display:grid;gap:4px;min-width:0;margin:0}
+        .operation-event-values small{color:#b9c1c6;font-size:11px}
+        .operation-event-values strong{color:#eef2f4;font-size:14px;font-variant-numeric:tabular-nums}
+        .operation-event-empty{margin:0;color:#c3cbd0;font-size:13px;line-height:1.45}
+        .operation-plan-auto-update{display:flex;align-items:center;gap:9px;margin:12px 0 0;padding:10px 13px;border:1px solid #2e7d92;border-radius:9px;color:#c8d3d8;font-size:12px}
+        @media(max-width:760px){.operation-plan-heading{align-items:flex-start;flex-direction:column}.operation-plan-chart-heading{flex-direction:column}.operation-plan-legend{justify-content:flex-start}.operation-event-cards{grid-template-columns:minmax(0,1fr)}.operation-event-values{grid-template-columns:repeat(2,minmax(0,1fr))}}
       </style>
       <main class="shell">
         ${this._portalNavigation()}
