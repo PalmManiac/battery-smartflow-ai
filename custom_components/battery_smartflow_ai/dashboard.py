@@ -59,7 +59,7 @@ _SF800PLUS_IMAGE_URL = "/battery_smartflow_ai/images/sf800plus.png"
 _PANEL_NAME = "battery-smartflow-ai-hems-dashboard"
 _STATIC_PATH_KEY = f"{DOMAIN}_dashboard_static_registered"
 _STATIC_PATH_LOCK_KEY = f"{DOMAIN}_dashboard_static_registration_lock"
-DASHBOARD_VERSION = "1.0.101"
+DASHBOARD_VERSION = "1.0.102"
 
 _SYSTEM_SIGNAL_SENSOR_KEYS = (
     "cell_voltage_soc_plausibility",
@@ -90,6 +90,14 @@ _DASHBOARD_SENSOR_KEYS = (
     "price_daily_average",
     "current_peak_threshold",
     "current_valley_threshold",
+    "operation_plan",
+    "planned_next_action",
+    "planned_next_action_time",
+    "planned_next_action_end",
+    "planned_charge_start",
+    "planned_charge_end",
+    "planned_discharge_start",
+    "planned_discharge_end",
     "learned_planning_required_charge_energy_kwh",
     "learned_planning_pv_forecast_credit_kwh",
     "learned_planning_coverage_end",

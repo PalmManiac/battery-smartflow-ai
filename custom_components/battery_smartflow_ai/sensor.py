@@ -47,6 +47,8 @@ from .const import (
     INTEGRATION_MODEL,
     INTEGRATION_VERSION,
     NEXT_ACTION_STATE_ENUMS,
+    OPERATION_PLAN_STATUS_ENUMS,
+    PLANNED_OPERATION_ENUMS,
     PV_OUTLOOK_ENUMS,
     RECO_ENUMS,
     SOURCE_AC_MODE_ENUMS,
@@ -694,6 +696,64 @@ _SENSOR_DESCRIPTIONS: tuple[ZendureSensorEntityDescription, ...] = (
         runtime_key="next_action_time",
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:clock-start",
+    ),
+    ZendureSensorEntityDescription(
+        key="operation_plan",
+        translation_key="operation_plan",
+        runtime_key="operation_plan_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=OPERATION_PLAN_STATUS_ENUMS,
+        icon="mdi:calendar-clock",
+    ),
+    ZendureSensorEntityDescription(
+        key="planned_next_action",
+        translation_key="planned_next_action",
+        runtime_key="planned_next_action",
+        device_class=SensorDeviceClass.ENUM,
+        options=PLANNED_OPERATION_ENUMS,
+        icon="mdi:calendar-arrow-right",
+    ),
+    ZendureSensorEntityDescription(
+        key="planned_next_action_time",
+        translation_key="planned_next_action_time",
+        runtime_key="planned_next_action_time",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:clock-start",
+    ),
+    ZendureSensorEntityDescription(
+        key="planned_next_action_end",
+        translation_key="planned_next_action_end",
+        runtime_key="planned_next_action_end",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:clock-end",
+    ),
+    ZendureSensorEntityDescription(
+        key="planned_charge_start",
+        translation_key="planned_charge_start",
+        runtime_key="planned_charge_start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:clock-start",
+    ),
+    ZendureSensorEntityDescription(
+        key="planned_charge_end",
+        translation_key="planned_charge_end",
+        runtime_key="planned_charge_end",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:clock-end",
+    ),
+    ZendureSensorEntityDescription(
+        key="planned_discharge_start",
+        translation_key="planned_discharge_start",
+        runtime_key="planned_discharge_start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:battery-arrow-down",
+    ),
+    ZendureSensorEntityDescription(
+        key="planned_discharge_end",
+        translation_key="planned_discharge_end",
+        runtime_key="planned_discharge_end",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:battery-arrow-down-outline",
     ),
     
     ZendureSensorEntityDescription(
@@ -3015,18 +3075,21 @@ class ZendureSmartFlowSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
+        runtime_key = self.entity_description.runtime_key
+        details = (self.coordinator.data or {}).get("details") or {}
+        if runtime_key == "operation_plan_status":
+            return details.get("operation_plan")
+        if runtime_key == "planned_next_action":
+            operation_plan = details.get("operation_plan") or {}
+            return operation_plan.get("next_action")
         if self.entity_description.runtime_key == "cell_voltage_soc_plausibility":
-            details = (self.coordinator.data or {}).get("details") or {}
             return {"adaptive_cell_notices": details.get("adaptive_cell_notices", []),
                     "entry_id": self.coordinator.entry.entry_id}
         if self.entity_description.runtime_key == "shadow_allocation_status":
-            details = (self.coordinator.data or {}).get("details") or {}
             return details.get("shadow_allocation")
         if self.entity_description.runtime_key == "phase_export_limit_status":
-            details = (self.coordinator.data or {}).get("details") or {}
             return details.get("phase_export_limit")
         if self.entity_description.runtime_key == "surplus_load_preview_status":
-            details = (self.coordinator.data or {}).get("details") or {}
             return details.get("surplus_load_preview")
         if self.entity_description.runtime_key == "external_cooling_status":
             return self.coordinator.external_cooling_status

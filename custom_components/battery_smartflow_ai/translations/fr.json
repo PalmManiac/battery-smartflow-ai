@@ -1161,6 +1161,29 @@
       "next_action_time": {
         "name": "Heure de démarrage de la prochaine action"
       },
+      "operation_plan": {
+        "name": "Plan de fonctionnement sur 24 heures",
+        "state": {
+          "available": "Données de planification disponibles",
+          "no_data": "Aucune donnée de planification"
+        }
+      },
+      "planned_next_action": {
+        "name": "Prochaine action prévue de la batterie",
+        "state": {
+          "none": "Aucune action prévue",
+          "charge": "Période de charge",
+          "discharge": "Période de décharge possible",
+          "charging_active": "Charge en cours",
+          "discharging_active": "Décharge en cours"
+        }
+      },
+      "planned_next_action_time": {"name": "Début de la prochaine action prévue"},
+      "planned_next_action_end": {"name": "Fin de la prochaine action prévue"},
+      "planned_charge_start": {"name": "Début de charge prévu"},
+      "planned_charge_end": {"name": "Fin de charge prévue"},
+      "planned_discharge_start": {"name": "Début de la période de décharge prévue"},
+      "planned_discharge_end": {"name": "Fin de la période de décharge prévue"},
       "house_load": {
         "name": "Charge maison"
       },

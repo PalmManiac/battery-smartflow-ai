@@ -1191,6 +1191,29 @@
       "next_action_time": {
         "name": "Startzeit nächste Aktion"
       },
+      "operation_plan": {
+        "name": "24-Stunden-Betriebsplan",
+        "state": {
+          "available": "Planungsdaten verfügbar",
+          "no_data": "Keine Planungsdaten"
+        }
+      },
+      "planned_next_action": {
+        "name": "Nächste geplante Akkuaktion",
+        "state": {
+          "none": "Keine Aktion geplant",
+          "charge": "Ladefenster",
+          "discharge": "Mögliches Entladefenster",
+          "charging_active": "Ladevorgang aktiv",
+          "discharging_active": "Entladevorgang aktiv"
+        }
+      },
+      "planned_next_action_time": {"name": "Start der nächsten geplanten Aktion"},
+      "planned_next_action_end": {"name": "Ende der nächsten geplanten Aktion"},
+      "planned_charge_start": {"name": "Geplanter Ladestart"},
+      "planned_charge_end": {"name": "Geplantes Ladeende"},
+      "planned_discharge_start": {"name": "Start des prognostizierten Entladefensters"},
+      "planned_discharge_end": {"name": "Ende des prognostizierten Entladefensters"},
       "house_load": {
         "name": "Hauslast"
       },

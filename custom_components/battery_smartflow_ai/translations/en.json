@@ -1605,6 +1605,29 @@
       "next_action_time": {
         "name": "Next action start time"
       },
+      "operation_plan": {
+        "name": "24-hour operation plan",
+        "state": {
+          "available": "Plan data available",
+          "no_data": "No plan data"
+        }
+      },
+      "planned_next_action": {
+        "name": "Next planned battery action",
+        "state": {
+          "none": "No action planned",
+          "charge": "Charging window",
+          "discharge": "Possible discharge window",
+          "charging_active": "Charging active",
+          "discharging_active": "Discharging active"
+        }
+      },
+      "planned_next_action_time": {"name": "Next planned action start"},
+      "planned_next_action_end": {"name": "Next planned action end"},
+      "planned_charge_start": {"name": "Planned charge start"},
+      "planned_charge_end": {"name": "Planned charge end"},
+      "planned_discharge_start": {"name": "Forecast discharge window start"},
+      "planned_discharge_end": {"name": "Forecast discharge window end"},
       "house_load": {
         "name": "House load"
       },

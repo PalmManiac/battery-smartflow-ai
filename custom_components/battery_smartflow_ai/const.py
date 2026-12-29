@@ -39,7 +39,7 @@ def virtual_device_model(language: str | None) -> str:
 
 INTEGRATION_MANUFACTURER = "PalmManiac"
 INTEGRATION_MODEL = "Home Assistant Integration"
-INTEGRATION_VERSION = "6.2.0-beta7"
+INTEGRATION_VERSION = "6.2.0-rc1"
 
 # V5 native Zendure discovery is observation-only in the first development
 # build. The App Token is account discovery material and must never be copied
@@ -411,6 +411,15 @@ NEXT_ACTION_STATE_ENUMS = [
     "manual_constant_discharge",
     "emergency_charge",
     "pv_house_load_passthrough_active",
+]
+
+OPERATION_PLAN_STATUS_ENUMS = ["available", "no_data"]
+PLANNED_OPERATION_ENUMS = [
+    "none",
+    "charge",
+    "discharge",
+    "charging_active",
+    "discharging_active",
 ]
 
 NEXT_PLANNED_ACTION_ENUMS = [

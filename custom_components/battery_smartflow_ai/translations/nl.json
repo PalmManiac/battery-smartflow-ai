@@ -1161,6 +1161,29 @@
       "next_action_time": {
         "name": "Starttijd volgende actie"
       },
+      "operation_plan": {
+        "name": "Bedrijfsplan voor 24 uur",
+        "state": {
+          "available": "Planningsgegevens beschikbaar",
+          "no_data": "Geen planningsgegevens"
+        }
+      },
+      "planned_next_action": {
+        "name": "Volgende geplande batterijactie",
+        "state": {
+          "none": "Geen actie gepland",
+          "charge": "Laadvenster",
+          "discharge": "Mogelijk ontlaadvenster",
+          "charging_active": "Bezig met laden",
+          "discharging_active": "Bezig met ontladen"
+        }
+      },
+      "planned_next_action_time": {"name": "Start van de volgende geplande actie"},
+      "planned_next_action_end": {"name": "Einde van de volgende geplande actie"},
+      "planned_charge_start": {"name": "Geplande laadstart"},
+      "planned_charge_end": {"name": "Gepland einde van laden"},
+      "planned_discharge_start": {"name": "Start van voorspeld ontlaadvenster"},
+      "planned_discharge_end": {"name": "Einde van voorspeld ontlaadvenster"},
       "house_load": {
         "name": "Huislast"
       },
