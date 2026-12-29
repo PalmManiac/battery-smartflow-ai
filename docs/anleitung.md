@@ -1998,10 +1998,12 @@ zusätzlichen Kosten:
   Berücksichtigung des bewerteten Ladepreises und der Gewinnmarge rechnet.
 * **Ø Ladepreis gesamt (Netz + PV):** gewichteter Durchschnitt der in der
   Economics-Bilanz erfassten Batterieladungen. Dieser Gesamtwert wird nicht bei
-  SoC-Min zurückgesetzt.
+  SoC-Min zurückgesetzt und dient als Rückfallwert für die Entladeschwelle,
+  wenn kein gültiger Preis des aktuellen Ladezyklus vorliegt.
 * **Ø Ladepreis aktuell (geschätzt):** SoC-basierte Schätzung für den aktuellen
-  Ladezyklus; sie wird bei bestätigtem SoC-Min zurückgesetzt und ist kein
-  exakter Preis der noch gespeicherten Restenergie.
+  Ladezyklus; sie wird bei bestätigtem SoC-Min zurückgesetzt und dient bevorzugt
+  als Basis der wirtschaftlichen Entladeschwelle. Sie ist kein exakter Preis der
+  noch gespeicherten Restenergie.
 * **Ø Wert der Batterieentladung:** durchschnittlicher wirtschaftlicher Wert der
   bisher abgegebenen Batterieenergie.
 
@@ -2084,8 +2086,10 @@ BSFAI zeigt zwei unterschiedliche Durchschnittswerte:
   Schätzung, keine Einzelverfolgung jeder gespeicherten Kilowattstunde.
 
 Für die ökonomische Entladeschwelle verwendet BSFAI bevorzugt **Ø Ladepreis
-gesamt (Netz + PV)**; **Ø Ladepreis aktuell (geschätzt)** dient als Rückfallwert,
-wenn der Gesamtwert nicht verfügbar ist.
+aktuell (geschätzt)**, wenn ein gültiger Wert für den aktuellen Ladezyklus
+vorliegt. **Ø Ladepreis gesamt (Netz + PV)** dient als Rückfallwert, wenn der
+aktuelle Zykluspreis fehlt oder noch keine gültige Ladung erfasst wurde. Die
+historische Economics-Gesamtbilanz bleibt davon unberührt.
 
 ---
 

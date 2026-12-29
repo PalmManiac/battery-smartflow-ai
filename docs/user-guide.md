@@ -1930,10 +1930,13 @@ costs:
 * **Economic discharge threshold:** The minimum price at which discharging pays
   off after the valued charging price and profit margin are considered.
 * **Avg. total charge price (grid + PV):** Weighted average of charging energy
-  recorded in the Economics ledger. This total is not reset at minimum SoC.
+  recorded in the Economics lifetime ledger. This total is not reset at minimum
+  SoC and is the fallback for the discharge threshold when no valid current
+  charge-cycle price is available.
 * **Current avg. charge price (estimated):** SoC-based estimate for the current
-  charge cycle. It resets at confirmed minimum SoC and is not an exact price for
-  the energy remaining in the battery.
+  charge cycle. It resets at confirmed minimum SoC and is preferred for the
+  economic discharge threshold when it has a valid value. It is not an exact
+  price for the energy remaining in the battery.
 * **Average battery discharge value:** Average economic value of the battery
   energy delivered so far.
 
@@ -2015,9 +2018,10 @@ BSFAI provides two different average values:
   charge cycle. It resets at confirmed minimum SoC and does not track the exact
   purchase price of each unit of energy in the battery.
 
-The economic discharge threshold uses **Avg. total charge price (grid + PV)**
-when available. **Current avg. charge price (estimated)** is the fallback when
-the total value is unavailable.
+The economic discharge threshold uses **Current avg. charge price (estimated)**
+when a valid current-cycle estimate is available. **Avg. total charge price
+(grid + PV)** is the fallback when the current-cycle estimate is missing or no
+valid charge has been recorded. The historical Economics ledger is unchanged.
 
 ---
 
