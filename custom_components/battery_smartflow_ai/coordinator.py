@@ -231,6 +231,7 @@ from .learned_planning import (
     evaluate_readiness,
     learned_typical_charge_power_w,
 )
+from .operation_plan import build_operation_plan
 from .grid_history import GridHistory, build_grid_history_config
 from .grid_sensor_grace import GridSensorGapGrace
 from .soc_sensor_grace import (
@@ -13063,6 +13064,84 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             economic_discharge_threshold = transparency_result.economic_discharge_threshold
             effective_discharge_threshold = transparency_result.effective_discharge_threshold
 
+            operation_charge_start = None
+            operation_charge_end = None
+            operation_charge_source = None
+            operation_charge_committed = False
+            operation_charge_target_soc = None
+            operation_charge_energy_kwh = None
+            operation_soc_pct = (
+                group_energy.soc_pct if group_energy else float(soc)
+            )
+            if (
+                learned_planning_enabled
+                and learned_charge_plan.optimal_charge_start is not None
+                and learned_charge_plan.optimal_charge_end is not None
+                and float(learned_charge_plan.required_charge_energy_kwh or 0.0) > 0.0
+            ):
+                operation_charge_start = learned_charge_plan.optimal_charge_start
+                operation_charge_end = learned_charge_plan.optimal_charge_end
+                operation_charge_source = "learned_plan"
+                operation_charge_target_soc = float(soc_max)
+                operation_charge_energy_kwh = float(
+                    learned_charge_plan.required_charge_energy_kwh
+                )
+            if charge_commit.active:
+                operation_charge_start = (
+                    charge_commit.optimal_start or charge_commit.started_at
+                )
+                if charge_commit.commit_type == "learned":
+                    operation_charge_end = (
+                        learned_charge_plan.optimal_charge_end
+                        or charge_commit.valid_until
+                        or charge_commit.deadline
+                    )
+                else:
+                    operation_charge_end = (
+                        charge_commit.valid_until or charge_commit.deadline
+                    )
+                operation_charge_source = (
+                    f"charge_commit_{charge_commit.commit_type}"
+                )
+                operation_charge_committed = True
+                operation_charge_target_soc = charge_commit.target_soc or float(soc_max)
+                operation_charge_energy_kwh = (
+                    float(learned_charge_plan.required_charge_energy_kwh or 0.0)
+                    if charge_commit.commit_type == "learned"
+                    else None
+                )
+            operation_plan = build_operation_plan(
+                now=now,
+                price_points=price_points,
+                price_unit=(
+                    f"{import_market_price.currency}/{import_market_price.unit}"
+                    if import_market_price.currency and import_market_price.unit
+                    else import_market_price.unit
+                ),
+                current_soc_pct=operation_soc_pct,
+                soc_min_pct=float(soc_min),
+                soc_max_pct=float(soc_max),
+                charge_start=operation_charge_start,
+                charge_end=operation_charge_end,
+                charge_source=operation_charge_source,
+                charge_committed=operation_charge_committed,
+                charge_target_soc_pct=operation_charge_target_soc,
+                charge_energy_kwh=operation_charge_energy_kwh,
+                discharge_threshold=effective_discharge_threshold,
+                allow_discharge_forecast=bool(
+                    ai_mode in {AI_MODE_AUTOMATIC, AI_MODE_ECONOMIC}
+                    and (ai_mode == AI_MODE_ECONOMIC or automatic_strategy_context.active)
+                    and operation_soc_pct is not None
+                    and float(operation_soc_pct) > float(soc_min)
+                ),
+                active_action=(
+                    str(self._persist.get("power_state"))
+                    if self._persist.get("power_state")
+                    in {"charging", "discharging"}
+                    else None
+                ),
+            )
+
             self._persist["debug"] = "OK"
             self._persist["last_ts"] = now.isoformat()
 
@@ -13160,6 +13239,31 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "avg_charge_price": self._persist.get("trade_avg_charge_price"),
                 "economic_discharge_threshold": economic_discharge_threshold,
                 "effective_discharge_threshold": effective_discharge_threshold,
+                "operation_plan": operation_plan,
+                "operation_plan_status": operation_plan["status"],
+                "planned_next_action": operation_plan["next_action"]["state"],
+                "planned_next_action_time": operation_plan["next_action"]["start"],
+                "planned_next_action_end": operation_plan["next_action"]["end"],
+                "planned_charge_start": (
+                    operation_plan["charging_windows"][0]["start"]
+                    if operation_plan["charging_windows"]
+                    else None
+                ),
+                "planned_charge_end": (
+                    operation_plan["charging_windows"][0]["end"]
+                    if operation_plan["charging_windows"]
+                    else None
+                ),
+                "planned_discharge_start": (
+                    operation_plan["discharging_windows"][0]["start"]
+                    if operation_plan["discharging_windows"]
+                    else None
+                ),
+                "planned_discharge_end": (
+                    operation_plan["discharging_windows"][0]["end"]
+                    if operation_plan["discharging_windows"]
+                    else None
+                ),
                 # Keep the existing entity runtime key stable so Home Assistant
                 # does not create a replacement entity during the update. The
                 # displayed monetary unit is supplied dynamically by sensor.py.
