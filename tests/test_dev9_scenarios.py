@@ -835,10 +835,53 @@ class Dev6ToDev8RegressionScenarios(unittest.TestCase):
 
 
 class Dev9Point1ChargePowerScenarios(unittest.TestCase):
-    def test_discharge_thresholds_prefer_blended_economics_price(self) -> None:
+    def test_discharge_threshold_prefers_current_cycle_price(self) -> None:
+        engine = DecisionEngine()
+        points = [
+            PricePoint(
+                start=NOW + timedelta(minutes=15 * index),
+                end=NOW + timedelta(minutes=15 * (index + 1)),
+                price=price,
+            )
+            for index, price in enumerate((0.2699, 0.28, 0.3035, 0.29))
+        ]
+        ctx = context(
+            avg_charge_price=0.219093865830298,
+            economics_average_battery_charge_price=0.311635183542317,
+            profit_margin_pct=20.0,
+            price_now=0.2699,
+            price_points=points,
+            peak_factor=1.35,
+            valley_factor=0.8,
+        )
+
+        self.assertAlmostEqual(
+            engine._compute_economic_discharge_threshold(ctx),
+            0.2629126389963576,
+        )
+        current_cycle_effective = engine._compute_effective_discharge_threshold(
+            ctx
+        )
+        lifetime_fallback_effective = engine._compute_effective_discharge_threshold(
+            context(
+                avg_charge_price=None,
+                economics_average_battery_charge_price=0.311635183542317,
+                profit_margin_pct=20.0,
+                price_now=0.2699,
+                price_points=points,
+                peak_factor=1.35,
+                valley_factor=0.8,
+            )
+        )
+        self.assertLess(current_cycle_effective, 0.3035)
+        self.assertGreater(lifetime_fallback_effective, 0.3035)
+
+    def test_discharge_threshold_falls_back_to_lifetime_economics_price(
+        self,
+    ) -> None:
         engine = DecisionEngine()
         ctx = context(
-            avg_charge_price=0.10,
+            avg_charge_price=None,
             economics_average_battery_charge_price=0.30,
             profit_margin_pct=20.0,
         )
@@ -847,13 +890,10 @@ class Dev9Point1ChargePowerScenarios(unittest.TestCase):
             engine._compute_economic_discharge_threshold(ctx),
             0.36,
         )
-        blended_effective = engine._compute_effective_discharge_threshold(ctx)
-        legacy_effective = engine._compute_effective_discharge_threshold(
-            context(avg_charge_price=0.10, profit_margin_pct=20.0)
-        )
-        self.assertGreater(blended_effective, legacy_effective)
 
-    def test_discharge_threshold_falls_back_without_economics_price(self) -> None:
+    def test_discharge_threshold_falls_back_to_current_price_without_lifetime(
+        self,
+    ) -> None:
         engine = DecisionEngine()
         ctx = context(
             avg_charge_price=0.10,

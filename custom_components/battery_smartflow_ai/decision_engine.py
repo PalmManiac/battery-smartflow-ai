@@ -1942,20 +1942,51 @@ class DecisionEngine:
         base_price = self._compute_base_price(prices)
         return base_price * valley_factor
 
-    def _compute_economic_discharge_threshold(self, ctx: DecisionContext) -> Optional[float]:
-        charge_price = (
-            ctx.economics_average_battery_charge_price
-            if ctx.economics_average_battery_charge_price is not None
-            else ctx.avg_charge_price
-        )
-        if charge_price is None:
+    @staticmethod
+    def _discharge_reference_charge_price(
+        ctx: DecisionContext,
+    ) -> Optional[float]:
+        """Use the current SoC-based charge cycle before the lifetime ledger.
+
+        A lifetime weighted average can remain high after older expensive
+        charging cycles, even when the current charge cycle was inexpensive.
+        Prefer the current estimate when it has a meaningful value and retain
+        the lifetime average as a fallback when the current estimate is absent.
+        """
+
+        fallback_price: float | None = None
+        for candidate in (
+            ctx.avg_charge_price,
+            ctx.economics_average_battery_charge_price,
+        ):
+            if candidate is None:
+                continue
+            try:
+                value = float(candidate)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if not math.isfinite(value) or value < 0.0:
+                continue
+            if value > 0.0001:
+                return value
+            if fallback_price is None:
+                fallback_price = value
+        return fallback_price
+
+    def _compute_economic_discharge_threshold(
+        self,
+        ctx: DecisionContext,
+    ) -> Optional[float]:
+        avg_charge_price = self._discharge_reference_charge_price(ctx)
+        if avg_charge_price is None:
             return None
         try:
-            avg_charge_price = float(charge_price)
             margin_pct = float(ctx.profit_margin_pct)
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return None
-        if avg_charge_price < 0:
+        if not math.isfinite(avg_charge_price) or avg_charge_price < 0.0:
+            return None
+        if not math.isfinite(margin_pct):
             return None
         return avg_charge_price * (1.0 + margin_pct / 100.0)
 
@@ -1979,19 +2010,7 @@ class DecisionEngine:
 
         configured_expensive_threshold = max(0.0, configured_expensive_threshold)
 
-        avg_charge_price = (
-            ctx.economics_average_battery_charge_price
-            if ctx.economics_average_battery_charge_price is not None
-            else ctx.avg_charge_price
-        )
-        try:
-            avg_charge_price_float = (
-                float(avg_charge_price)
-                if avg_charge_price is not None
-                else None
-            )
-        except Exception:
-            avg_charge_price_float = None
+        avg_charge_price_float = self._discharge_reference_charge_price(ctx)
 
         avg_price_missing_or_zero = (
             avg_charge_price_float is None
