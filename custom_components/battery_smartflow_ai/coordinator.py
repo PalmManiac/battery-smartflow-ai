@@ -1398,6 +1398,16 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
             )
         )
+        native_pv_wakeup = bool(
+            native_pv_passthrough
+            and isinstance(intent_metadata, Mapping)
+            and intent_metadata.get("pv_houseload_passthrough_wakeup_active")
+        )
+        native_pv_wakeup_device_id = (
+            intent_metadata.get("pv_houseload_passthrough_wakeup_device_id")
+            if isinstance(intent_metadata, Mapping)
+            else None
+        )
 
         from collections.abc import Sequence
 
@@ -1565,6 +1575,55 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 sources[device_id] = (
                     reading.value,
                     snapshot_by_id[device_id]["max_discharge_w"],
+                )
+            if native_pv_wakeup:
+                # The MPPT cannot expose its clipped PV until the selected
+                # SF800Pro receives a small output request. Keep this pulse on
+                # that device only; other group members must not discharge to
+                # manufacture the wake-up signal.
+                if (
+                    not isinstance(native_pv_wakeup_device_id, str)
+                    or native_pv_wakeup_device_id not in members
+                    or not snapshot_by_id[native_pv_wakeup_device_id].get(
+                        "supports_native_pv_passthrough"
+                    )
+                ):
+                    return ("group_native_pv_wakeup_target_unavailable", None)
+                pulse_w = min(
+                    max(0.0, float(command.output_limit_w or 0.0)),
+                    max(
+                        0.0,
+                        float(
+                            snapshot_by_id[native_pv_wakeup_device_id][
+                                "max_discharge_w"
+                            ]
+                        ),
+                    ),
+                )
+                return (
+                    "group_native_pv_wakeup",
+                    {
+                        device_id: replace(
+                            command,
+                            ac_mode="output",
+                            input_limit_w=0.0,
+                            output_limit_w=(
+                                pulse_w
+                                if device_id == native_pv_wakeup_device_id
+                                else 0.0
+                            ),
+                            should_write_mode=True,
+                            should_write_input=True,
+                            should_write_output=True,
+                            metadata={
+                                **command.metadata,
+                                "group_allocation": True,
+                                "group_native_pv_wakeup": True,
+                                "group_objective": objective,
+                            },
+                        )
+                        for device_id in members
+                    },
                 )
             allocation = allocate_native_pv_group(
                 float(command.output_limit_w or 0.0),
@@ -1980,6 +2039,58 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return True, sum(power)
         return False, None
 
+    def _native_group_pv_wakeup_device_id(self) -> str | None:
+        """Select an SF800Pro in the controlled group as the MPPT wake target."""
+
+        runtime = getattr(self, "native_zendure", None)
+        selected_id = getattr(runtime, "selected_device_id", None)
+        profile_key_for = getattr(runtime, "device_profile_key_for", None)
+        if (
+            not bool(getattr(runtime, "control_enabled", False))
+            or not callable(profile_key_for)
+            or not isinstance(selected_id, str)
+        ):
+            return None
+
+        from .battery_groups import reconcile_group_config
+
+        try:
+            config = reconcile_group_config(
+                self.entry.options.get(CONF_BATTERY_GROUPS)
+            )
+        except (TypeError, ValueError):
+            return None
+
+        groups = config.get("groups", {})
+        if not isinstance(groups, Mapping):
+            return None
+        for group in groups.values():
+            members = group.get("members", ()) if isinstance(group, Mapping) else ()
+            if (
+                not isinstance(members, (list, tuple))
+                or selected_id not in members
+                or len(members) < 2
+                or group.get("control_enabled") is not True
+                or group.get("objective", "near_zero") != "near_zero"
+            ):
+                continue
+            sf800pro_members = []
+            for member in members:
+                if not isinstance(member, str):
+                    continue
+                profile_key = profile_key_for(member)
+                if profile_key != "SF800Pro":
+                    continue
+                if get_device_profile(profile_key).as_legacy_mapping().get(
+                    "PV_HOUSELOAD_PASSTHROUGH_WAKEUP_ENABLED", False
+                ):
+                    sf800pro_members.append(member)
+            if selected_id in sf800pro_members:
+                return selected_id
+            if sf800pro_members:
+                return sf800pro_members[0]
+        return None
+
     def __init__(
         self,
         hass: HomeAssistant,
@@ -2350,6 +2461,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "pv_houseload_passthrough_export_counter": 0,
             "pv_houseload_passthrough_target_w": 0.0,
             "pv_houseload_passthrough_stop_reason": "none",
+            "pv_houseload_passthrough_wakeup_active": False,
+            "pv_houseload_passthrough_wakeup_started_ts": None,
+            "pv_houseload_passthrough_wakeup_last_attempt_ts": None,
+            "pv_houseload_passthrough_wakeup_stop_reason": "none",
 
             # SF800Pro passthrough output smoothing
             "sf800_passthrough_prev_output_w": 0.0,
@@ -7384,6 +7499,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cell_voltage_emergency_active: bool,
         additional_battery_charge_w: float,
         pv_charge_latched: bool,
+        pv_sensor_valid: bool,
+        current_output_limit_w: float | None,
+        wakeup_enabled: bool,
+        wakeup_device_id: str | None,
         automatic_mode_active: bool,
         price_now: float | None,
         very_expensive_threshold: float,
@@ -7399,6 +7518,21 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         started_ts_raw = self._persist.get("pv_houseload_passthrough_started_ts")
         export_counter = int(
             self._persist.get("pv_houseload_passthrough_export_counter", 0) or 0
+        )
+        wakeup_active = bool(
+            self._persist.get("pv_houseload_passthrough_wakeup_active", False)
+        )
+        wakeup_started_ts_raw = self._persist.get(
+            "pv_houseload_passthrough_wakeup_started_ts"
+        )
+        wakeup_last_attempt_ts_raw = self._persist.get(
+            "pv_houseload_passthrough_wakeup_last_attempt_ts"
+        )
+        wakeup_stop_reason = str(
+            self._persist.get(
+                "pv_houseload_passthrough_wakeup_stop_reason", "none"
+            )
+            or "none"
         )
 
         hold_seconds = float(
@@ -7416,6 +7550,34 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         stop_reason = "none"
         target_w = 0.0
+        wakeup_output_w = max(
+            1.0,
+            float(
+                profile.get(
+                    "PV_HOUSELOAD_PASSTHROUGH_WAKEUP_OUTPUT_W", 10.0
+                )
+                or 10.0
+            ),
+        )
+        wakeup_duration_s = max(
+            10.0,
+            float(
+                profile.get(
+                    "PV_HOUSELOAD_PASSTHROUGH_WAKEUP_DURATION_S", 30.0
+                )
+                or 30.0
+            ),
+        )
+        wakeup_cooldown_s = max(
+            wakeup_duration_s,
+            float(
+                profile.get(
+                    "PV_HOUSELOAD_PASSTHROUGH_WAKEUP_COOLDOWN_S", 1800.0
+                )
+                or 1800.0
+            ),
+        )
+        wakeup_enabled = bool(wakeup_enabled and wakeup_device_id)
         forced = False
         forced_prev = bool(
             self._persist.get(
@@ -7439,21 +7601,41 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             active = False
             target_w = 0.0
             stop_reason = "disabled"
+            if wakeup_active:
+                wakeup_last_attempt_ts_raw = dt_util.as_utc(now).isoformat()
+            wakeup_active = False
+            wakeup_started_ts_raw = None
+            wakeup_stop_reason = "passthrough_disabled"
 
         elif cell_protection_active:
             active = False
             target_w = 0.0
             stop_reason = "protection_active"
+            if wakeup_active:
+                wakeup_last_attempt_ts_raw = dt_util.as_utc(now).isoformat()
+            wakeup_active = False
+            wakeup_started_ts_raw = None
+            wakeup_stop_reason = "protection_active"
 
         elif soc_protection_active and not low_soc_passthrough:
             active = False
             target_w = 0.0
             stop_reason = "soc_min"
+            if wakeup_active:
+                wakeup_last_attempt_ts_raw = dt_util.as_utc(now).isoformat()
+            wakeup_active = False
+            wakeup_started_ts_raw = None
+            wakeup_stop_reason = "soc_min"
 
         elif float(additional_battery_charge_w or 0.0) > 0.0:
             active = False
             target_w = 0.0
             stop_reason = "additional_battery_charging"
+            if wakeup_active:
+                wakeup_last_attempt_ts_raw = dt_util.as_utc(now).isoformat()
+            wakeup_active = False
+            wakeup_started_ts_raw = None
+            wakeup_stop_reason = "additional_battery_charging"
 
         else:
             pv_val = max(0.0, float(pv_w or 0.0))
@@ -7537,6 +7719,89 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
             )
 
+            wakeup_house_conditions = bool(
+                wakeup_enabled
+                and automatic_mode_active
+                and bool(pv_sensor_valid)
+                and not bool(pv_charge_latched)
+                and battery_near_full
+                and daylight_available
+                and house_val >= min_house_load_w
+                and import_val >= max(60.0, min_house_load_w * 0.5)
+                and float(max_output_w or 0.0) >= wakeup_output_w
+            )
+            wakeup_output_limit_matches = bool(
+                current_output_limit_w is not None
+                and math.isfinite(float(current_output_limit_w))
+                and float(current_output_limit_w) <= wakeup_output_w + 5.0
+            )
+            wakeup_pv_detected_threshold_w = min_pv_w
+
+            if wakeup_active:
+                wakeup_started = None
+                try:
+                    wakeup_started = dt_util.parse_datetime(
+                        str(wakeup_started_ts_raw)
+                    )
+                except (TypeError, ValueError):
+                    wakeup_started = None
+                wakeup_elapsed_s = (
+                    (dt_util.as_utc(now) - dt_util.as_utc(wakeup_started)).total_seconds()
+                    if wakeup_started is not None
+                    else wakeup_duration_s
+                )
+                if pv_val >= wakeup_pv_detected_threshold_w:
+                    wakeup_active = False
+                    active = False
+                    started_ts_raw = None
+                    wakeup_started_ts_raw = None
+                    wakeup_last_attempt_ts_raw = dt_util.as_utc(now).isoformat()
+                    wakeup_stop_reason = "pv_recovered"
+                elif not wakeup_house_conditions or not wakeup_output_limit_matches:
+                    wakeup_active = False
+                    active = False
+                    started_ts_raw = None
+                    wakeup_started_ts_raw = None
+                    wakeup_last_attempt_ts_raw = dt_util.as_utc(now).isoformat()
+                    wakeup_stop_reason = "conditions_lost"
+                elif wakeup_elapsed_s >= wakeup_duration_s:
+                    wakeup_active = False
+                    active = False
+                    started_ts_raw = None
+                    wakeup_started_ts_raw = None
+                    wakeup_last_attempt_ts_raw = dt_util.as_utc(now).isoformat()
+                    wakeup_stop_reason = "timeout"
+
+            cooldown_ready = True
+            if wakeup_last_attempt_ts_raw:
+                try:
+                    wakeup_last_attempt = dt_util.parse_datetime(
+                        str(wakeup_last_attempt_ts_raw)
+                    )
+                    if wakeup_last_attempt is not None:
+                        cooldown_ready = (
+                            dt_util.as_utc(now) - dt_util.as_utc(wakeup_last_attempt)
+                        ).total_seconds() >= wakeup_cooldown_s
+                except (TypeError, ValueError):
+                    cooldown_ready = True
+
+            if (
+                not wakeup_active
+                and wakeup_house_conditions
+                and current_output_limit_w is not None
+                and math.isfinite(float(current_output_limit_w))
+                and float(current_output_limit_w) <= 5.0
+                and pv_val <= 5.0
+                and cooldown_ready
+            ):
+                wakeup_active = True
+                active = True
+                started_ts_raw = dt_util.as_utc(now).isoformat()
+                wakeup_started_ts_raw = started_ts_raw
+                wakeup_last_attempt_ts_raw = started_ts_raw
+                self._persist["pv_houseload_passthrough_started_ts"] = started_ts_raw
+                wakeup_stop_reason = "pulse_active"
+
             raw_target_w = min(
                 pv_val,
                 house_val,
@@ -7573,7 +7838,13 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 except Exception:
                     hold_active = False
 
-            if forced:
+            if wakeup_active:
+                active = True
+                export_counter = 0
+                target_w = wakeup_output_w
+                stop_reason = "wakeup_pulse"
+
+            elif forced:
                 if not active:
                     self._persist[
                         "pv_houseload_passthrough_started_ts"
@@ -7682,14 +7953,24 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             export_counter = 0
 
         if active:
-            target_w = self._compute_pv_houseload_passthrough_output(
-                profile=profile,
-                raw_target_w=float(target_w or 0.0),
-                max_output_w=float(max_output_w or 0.0),
-                latch_active=True,
-                force_zero=False,
-                strict_source_cap=low_soc_passthrough,
-            )
+            if wakeup_active:
+                # This deliberately bypasses the normal 80 W passthrough floor
+                # and smoothing. The pulse is the 10 W wake request itself.
+                target_w = min(
+                    wakeup_output_w,
+                    max(0.0, float(max_output_w or 0.0)),
+                )
+                self._persist["sf800_passthrough_prev_output_w"] = target_w
+                self._persist["sf800_passthrough_smoothed_target_w"] = target_w
+            else:
+                target_w = self._compute_pv_houseload_passthrough_output(
+                    profile=profile,
+                    raw_target_w=float(target_w or 0.0),
+                    max_output_w=float(max_output_w or 0.0),
+                    latch_active=True,
+                    force_zero=False,
+                    strict_source_cap=low_soc_passthrough,
+                )
         else:
             target_w = self._compute_pv_houseload_passthrough_output(
                 profile=profile,
@@ -7704,6 +7985,18 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._persist["pv_houseload_passthrough_export_counter"] = int(export_counter)
         self._persist["pv_houseload_passthrough_target_w"] = float(target_w or 0.0)
         self._persist["pv_houseload_passthrough_stop_reason"] = str(stop_reason)
+        self._persist["pv_houseload_passthrough_wakeup_active"] = bool(
+            wakeup_active
+        )
+        self._persist["pv_houseload_passthrough_wakeup_started_ts"] = (
+            str(wakeup_started_ts_raw) if wakeup_active else None
+        )
+        self._persist["pv_houseload_passthrough_wakeup_last_attempt_ts"] = (
+            wakeup_last_attempt_ts_raw
+        )
+        self._persist["pv_houseload_passthrough_wakeup_stop_reason"] = str(
+            wakeup_stop_reason
+        )
 
         return bool(active), float(target_w or 0.0), str(stop_reason)
 
@@ -9077,6 +9370,18 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     )
                 )
             )
+            native_passthrough_wakeup_device_id = (
+                self._native_group_pv_wakeup_device_id()
+                if native_passthrough_grouped and native_passthrough_source
+                else None
+            )
+            native_passthrough_wakeup_state = None
+            if native_passthrough_wakeup_device_id and native_runtime is not None:
+                native_passthrough_wakeup_state = (
+                    native_runtime.fresh_device_state_map().get(
+                        native_passthrough_wakeup_device_id
+                    )
+                )
 
             battery_capacity_kwh = self._get_battery_capacity()
             if native_runtime is not None and native_runtime.control_enabled and battery_capacity_kwh <= 0:
@@ -9996,8 +10301,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._persist["pv_houseload_passthrough_export_counter"] = 0
                 self._persist["pv_houseload_passthrough_target_w"] = 0.0
                 self._persist["pv_houseload_passthrough_stop_reason"] = sf800_stop_reason
+                self._persist["pv_houseload_passthrough_wakeup_active"] = False
+                self._persist["pv_houseload_passthrough_wakeup_started_ts"] = None
+                self._persist["pv_houseload_passthrough_wakeup_stop_reason"] = "manual_mode"
 
                 pv_houseload_passthrough_active = False
+                pv_houseload_passthrough_wakeup_active = False
                 pv_houseload_passthrough_target_w = 0.0
                 pv_houseload_passthrough_stop_reason = sf800_stop_reason
             else:
@@ -10007,6 +10316,24 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     # system's DC PV input. Do not mistake unrelated household
                     # PV production for power available to this device.
                     passthrough_pv_w = float(native_passthrough_pv_w or 0.0)
+                passthrough_pv_sensor_valid = bool(
+                    native_passthrough_group_w is not None
+                    if native_passthrough_grouped and native_passthrough_source
+                    else (
+                        native_pv_sensor_valid
+                        if native_passthrough_source
+                        else pv_sensor_valid
+                    )
+                )
+                current_output_limit_w = None
+                if (
+                    native_passthrough_wakeup_state is not None
+                    and native_passthrough_wakeup_state.setpoints.output_limit_w.valid
+                ):
+                    current_output_limit_w = _to_float(
+                        native_passthrough_wakeup_state.setpoints.output_limit_w.value,
+                        None,
+                    )
                 passthrough_group_limit = (
                     self._native_group_max_output_w(
                         native_runtime,
@@ -10040,6 +10367,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         cell_voltage_emergency_active=bool(cell_voltage_emergency_active),
                         additional_battery_charge_w=float(additional_battery_charge_w or 0.0),
                         pv_charge_latched=bool(pv_charge_latched),
+                        pv_sensor_valid=passthrough_pv_sensor_valid,
+                        current_output_limit_w=current_output_limit_w,
+                        wakeup_enabled=bool(
+                            native_passthrough_wakeup_device_id
+                        ),
+                        wakeup_device_id=native_passthrough_wakeup_device_id,
                         automatic_mode_active=(
                             ai_mode in {AI_MODE_AUTOMATIC, AI_MODE_ECONOMIC}
                         ),
@@ -10057,6 +10390,11 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         battery_capacity_kwh=float(battery_capacity_kwh),
                     )
                 )
+            pv_houseload_passthrough_wakeup_active = bool(
+                self._persist.get(
+                    "pv_houseload_passthrough_wakeup_active", False
+                )
+            )
 
             # The strategy computes its discharge request before the technical
             # group allocator runs. Give it the group's available ceiling so a
@@ -10467,7 +10805,10 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 pv_houseload_passthrough_selected
                 and native_passthrough_source
             )
-            if native_pv_passthrough_selected:
+            if (
+                native_pv_passthrough_selected
+                and not pv_houseload_passthrough_wakeup_active
+            ):
                 # The 2400Pro can route its own live PV input to AC output.
                 # Clamp once more at the final strategic decision boundary so
                 # neither an earlier target nor a stale smoothing value can
@@ -11798,6 +12139,14 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "pv_houseload_passthrough_native_pv_source": bool(
                         native_pv_passthrough_selected
                     ),
+                    "pv_houseload_passthrough_wakeup_active": bool(
+                        pv_houseload_passthrough_wakeup_active
+                    ),
+                    "pv_houseload_passthrough_wakeup_device_id": (
+                        native_passthrough_wakeup_device_id
+                        if pv_houseload_passthrough_wakeup_active
+                        else None
+                    ),
                     "charge_source_allocation_active": bool(
                         charge_source_allocation.active
                     ),
@@ -12126,6 +12475,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             phase_key = (
                 str(phase_status["entity_id"])
                 if grid_sensor_valid and group_max_output_w is None
+                and not pv_houseload_passthrough_wakeup_active
                 and phase_status.get("state") == "limiting"
                 and phase_status.get("entity_id")
                 and mode_arbiter_result.allowed
@@ -13883,6 +14233,28 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 "pv_houseload_passthrough_stop_reason": str(
                     pv_houseload_passthrough_stop_reason
+                ),
+                "pv_houseload_passthrough_wakeup_enabled": bool(
+                    native_passthrough_wakeup_device_id
+                ),
+                "pv_houseload_passthrough_wakeup_active": bool(
+                    pv_houseload_passthrough_wakeup_active
+                ),
+                "pv_houseload_passthrough_wakeup_device_id": (
+                    native_passthrough_wakeup_device_id
+                    if pv_houseload_passthrough_wakeup_active
+                    else None
+                ),
+                "pv_houseload_passthrough_wakeup_started_ts": self._persist.get(
+                    "pv_houseload_passthrough_wakeup_started_ts"
+                ),
+                "pv_houseload_passthrough_wakeup_last_attempt_ts": self._persist.get(
+                    "pv_houseload_passthrough_wakeup_last_attempt_ts"
+                ),
+                "pv_houseload_passthrough_wakeup_stop_reason": str(
+                    self._persist.get(
+                        "pv_houseload_passthrough_wakeup_stop_reason", "none"
+                    )
                 ),
                 "pv_houseload_passthrough_export_counter": int(
                     self._persist.get("pv_houseload_passthrough_export_counter", 0)

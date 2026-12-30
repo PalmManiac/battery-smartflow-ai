@@ -463,6 +463,19 @@ class NativeZendureRuntime:
 
         return self._selected_device
 
+    def device_profile_key_for(self, device_id: str) -> str | None:
+        """Return the verified model profile for one discovered Zendure device."""
+
+        device = self._inventory.devices.get(device_id)
+        if device is None:
+            return None
+        transport = self._selected_control_transport(device).transport
+        identity = _identity_for_transport(device, transport) if transport else None
+        matrix = resolve_zendure_device(identity) if identity is not None else None
+        if matrix is None or not matrix.native_control_approved:
+            return None
+        return str(matrix.profile_key)
+
     def regulation_training_context(self) -> dict[str, str | None] | None:
         """Return private identity context for per-device training storage."""
 
