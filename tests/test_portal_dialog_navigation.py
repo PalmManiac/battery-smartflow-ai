@@ -74,6 +74,30 @@ def test_cell_protection_settings_require_prerequisites_and_preserve_other_optio
     assert invalid_idle["errors"] == {"base": "invalid_cell_idle_thresholds"}
 
 
+def test_external_cooling_mapping_is_preserved_when_clear_mapping_is_false():
+    flow = load_flow_namespace()["ZendureSmartFlowOptionsFlow"]()
+    existing_mapping = {
+        "fan_entity_id": "switch.cooling",
+        "mode": "automatic",
+        "upper_temp_c": 40.0,
+        "lower_temp_c": 35.0,
+    }
+    flow.config_entry = SimpleNamespace(options={
+        "native_zendure_device_setups": {
+            "devices": {"system-1": {"display_name": "SolarFlow"}},
+        },
+        "external_cooling": {"system-1": existing_mapping},
+    })
+    flow._external_cooling_system_id = "system-1"
+
+    result = asyncio.run(flow.async_step_external_cooling_fan({
+        "fan_entity_id": "switch.cooling",
+        "clear_mapping": False,
+    }))
+
+    assert result["data"]["external_cooling"]["system-1"] == existing_mapping
+
+
 def test_portal_navigation_uses_valid_home_assistant_flow_routes():
     node = shutil.which("node")
     if not node:
@@ -82,4 +106,5 @@ def test_portal_navigation_uses_valid_home_assistant_flow_routes():
     if int(version.lstrip("v").split(".")[0]) < 18:
         pytest.skip("Node.js 18 or newer is required for the frontend navigation test")
     subprocess.run([node, str(ROOT / "tests" / "portal_dialog_navigation.cjs")], check=True)
+    subprocess.run([node, str(ROOT / "tests" / "portal_entity_selector_domains.cjs")], check=True)
     subprocess.run([node, str(ROOT / "tests" / "portal_sensor_search.cjs")], check=True)
