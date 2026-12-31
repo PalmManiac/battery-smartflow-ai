@@ -11971,15 +11971,18 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 group_max_input_w is not None
                 and group_max_input_w > float(max_ac_input) + 0.5
                 and str(strategy_intent.requested_mode).lower() == "input"
+                and (
+                    str(getattr(strategy_intent, "intent", "") or "")
+                    != "planned_charge"
+                )
                 and requested_charge_w is not None
                 and float(max_ac_input) > 0.0
                 and abs(requested_charge_w - float(max_ac_input)) <= 1.0
             ):
-                # A request exactly at the selected device's AC input ceiling
-                # represents its full charge capability. In an enabled group,
-                # lift that saturated target to the aggregate ceiling so the
-                # allocator can use the other members too. Explicit lower
-                # targets remain unchanged.
+                # Expand a saturated device-level request so the group allocator
+                # can use the other members too. A planned charge request is
+                # already the planner's aggregate target; expanding it here
+                # would override the selected plan and can cause charge swings.
                 strategy_intent.requested_power_w = group_max_input_w
                 strategy_intent.metadata.update(
                     {
