@@ -2838,8 +2838,15 @@ class BatterySmartFlowDashboard extends HTMLElement {
           return `<label class="option-field"><span>${label}</span><select data-option-field="${name}" ${multiple ? "multiple" : ""}>${multiple ? multiOptions : options}</select></label>`;
         }
         if (fieldType === "entity") {
-          const domain = config.domain || "sensor";
-          const entities = Object.keys(this._hass?.states || {}).filter((entityId) => !domain || entityId.startsWith(`${domain}.`)).sort();
+          const filterDomains = step.step_id === "external_cooling_fan" && Array.isArray(config.filter)
+            ? config.filter.flatMap((rule) => rule.domain ?? [])
+            : [];
+          const domains = filterDomains.length
+            ? filterDomains
+            : [].concat(config.domain || "sensor");
+          const entities = Object.keys(this._hass?.states || {})
+            .filter((entityId) => domains.includes(entityId.split(".", 1)[0]))
+            .sort();
           const multiple = Boolean(config.multiple);
           const required = field.required !== false;
           const selectedValues = multiple ? (Array.isArray(value) ? value.map(String) : []) : [String(value)];
