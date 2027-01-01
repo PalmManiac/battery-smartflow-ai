@@ -125,6 +125,7 @@ ZENSDK_OFFLINE_AFTER_FAILURES = 3
 ZENSDK_MAX_DATA_AGE = 30.0
 NATIVE_CONTROL_MAX_DATA_AGE = 30.0
 ZENSDK_MAX_RETRY_INTERVAL = 60.0
+CLOUD_DEVICE_LIST_REFRESH_INTERVAL = 15 * 60
 ZENSDK_DEBUG_ATTEMPT_LIMIT = 120
 SMART_MODE_STANDBY_DELAY_SECONDS = 60.0
 SMART_MODE_STANDBY_POLL_INTERVAL_SECONDS = 5.0
@@ -247,6 +248,12 @@ class NativeZendureRuntime:
         self._last_received_at: Any | None = None
         self._bootstrap: Any | None = None
         self._bootstrap_source = "unknown"
+        # The portal uses the live account list to avoid keeping systems that
+        # have since been removed from the Zendure account in its topology.
+        # ``None`` means that only an offline cached bootstrap is available.
+        self._cloud_device_public_ids: frozenset[str] | None = None
+        self._next_cloud_device_refresh_at = 0.0
+        self._cloud_device_refresh_task: asyncio.Task[None] | None = None
         self._zensdk_failures: dict[str, int] = {}
         self._zensdk_last_result: dict[str, str] = {}
         self._zensdk_last_success: dict[str, datetime] = {}
@@ -738,6 +745,16 @@ class NativeZendureRuntime:
             ready=False,
             reason="runtime_stopped",
         )
+        refresh_task, self._cloud_device_refresh_task = (
+            self._cloud_device_refresh_task,
+            None,
+        )
+        if refresh_task is not None:
+            refresh_task.cancel()
+            try:
+                await refresh_task
+            except asyncio.CancelledError:
+                pass
         task, self._task = self._task, None
         if task is not None:
             task.cancel()
@@ -966,6 +983,7 @@ class NativeZendureRuntime:
             "telemetry_age_bucket",
             "grid_connection_warning",
         )
+        account_ids = self._cloud_device_public_ids
         return {
             "systems": [
                 {
@@ -982,6 +1000,22 @@ class NativeZendureRuntime:
                 }
                 for system in overview.get("systems", [])
                 if isinstance(system, dict)
+                and (
+                    account_ids is None
+                    or system.get("id") in account_ids
+                    # Preserve explicitly local devices when they are not
+                    # represented by the Zendure account list.
+                    or system.get("configured_transport")
+                    in {
+                        ZendureTransport.LOCAL_MQTT.value,
+                        ZendureTransport.ZENSDK.value,
+                    }
+                    or system.get("transport")
+                    in {
+                        ZendureTransport.LOCAL_MQTT.value,
+                        ZendureTransport.ZENSDK.value,
+                    }
+                )
             ]
         }
 
@@ -2281,12 +2315,73 @@ class NativeZendureRuntime:
                 raise
             return bootstrap, True
 
+    def _schedule_cloud_device_membership_refresh(self, now_monotonic: float) -> None:
+        """Refresh only the portal membership view without blocking control."""
+
+        if not self._app_token or self._bootstrap_source != "cloud":
+            return
+        if now_monotonic < self._next_cloud_device_refresh_at:
+            return
+        task = self._cloud_device_refresh_task
+        if task is not None and not task.done():
+            return
+        self._next_cloud_device_refresh_at = (
+            now_monotonic + CLOUD_DEVICE_LIST_REFRESH_INTERVAL
+        )
+        self._cloud_device_refresh_task = asyncio.create_task(
+            self._async_refresh_cloud_device_membership()
+        )
+
+    async def _async_refresh_cloud_device_membership(self) -> None:
+        """Replace the portal's account membership after a successful read."""
+
+        try:
+            bootstrap = await ZendureCloudClient(self._post_json).async_discover(
+                self._app_token or ""
+            )
+        except ZendureCloudError as error:
+            # An empty device list is still a valid account snapshot. Other
+            # failures are inconclusive, so retain the last successful list.
+            if error.reason != "no_devices":
+                _LOGGER.debug(
+                    "Could not refresh Zendure account device list: %s",
+                    error.reason,
+                )
+                return
+            public_ids = frozenset()
+        except Exception as error:  # noqa: BLE001 - keep refresh failures isolated
+            _LOGGER.debug(
+                "Could not refresh Zendure account device list: %s",
+                _safe_reason(error),
+            )
+            return
+        else:
+            public_ids = frozenset(
+                _public_id("DEVICE", item.candidate.candidate_id)
+                for item in bootstrap.devices
+            )
+
+        if public_ids == self._cloud_device_public_ids:
+            return
+        self._cloud_device_public_ids = public_ids
+        self._entity_overview_cache = None
+        self._notify()
+
     async def _async_run(self) -> None:
         try:
             self._set_status(STATUS_DISCOVERING)
             bootstrap, offline_bootstrap = await self._discover_startup_bootstrap()
             self._bootstrap_source = "local_verified" if offline_bootstrap else "cloud"
             self._bootstrap = bootstrap
+            if not offline_bootstrap:
+                self._cloud_device_public_ids = frozenset(
+                    _public_id("DEVICE", item.candidate.candidate_id)
+                    for item in bootstrap.devices
+                )
+                self._next_cloud_device_refresh_at = (
+                    asyncio.get_running_loop().time()
+                    + CLOUD_DEVICE_LIST_REFRESH_INTERVAL
+                )
             bootstrap.register_candidates(self._inventory)
             for candidate_id in tuple(self._inventory.candidates):
                 self._inventory.add_observed_system(
@@ -2413,6 +2508,7 @@ class NativeZendureRuntime:
                 self._consume_messages()
                 self._consume_local_messages()
                 loop = asyncio.get_running_loop()
+                self._schedule_cloud_device_membership_refresh(loop.time())
                 await self._async_poll_zensdk(now_monotonic=loop.time())
                 self._refresh_snapshots()
                 await self._advance_local_handover()
