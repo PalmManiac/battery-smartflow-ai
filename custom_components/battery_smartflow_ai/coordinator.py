@@ -5754,23 +5754,53 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 if isinstance(old_item, Mapping)
                                 else 0.0
                             )
-                            if isinstance(old_item, Mapping) and (
-                                (old_value * target_value < -0.5)
-                                or abs(target_value) + 0.5 < abs(old_value)
-                            ):
-                                reductions.add(device_id)
-                            if (
-                                abs(target_value) > abs(old_value) + 0.5
-                                or old_value * target_value < -0.5
-                            ):
-                                increases.add(device_id)
-                            observed_direction, observed_w, _ = measured_flow(device_id)
+                            observed_direction, observed_w, observed_at = measured_flow(
+                                device_id
+                            )
                             target_direction = (
                                 "charge" if target_value > 0.5
                                 else "discharge" if target_value < -0.5
                                 else None
                             )
                             target_magnitude = abs(target_value)
+                            if isinstance(old_item, Mapping) and (
+                                (old_value * target_value < -0.5)
+                                or abs(target_value) + 0.5 < abs(old_value)
+                            ):
+                                same_direction_active_reduction = (
+                                    old_value * target_value > 0.5
+                                    and target_magnitude > 0.5
+                                )
+                                flow_age_seconds = (
+                                    (dt_util.as_utc(self._clock.utc_now())
+                                     - dt_util.as_utc(observed_at)).total_seconds()
+                                    if observed_at is not None
+                                    else None
+                                )
+                                flow_within_new_target = bool(
+                                    same_direction_active_reduction
+                                    and flow_age_seconds is not None
+                                    and 0 <= flow_age_seconds
+                                    <= GROUP_HANDOVER_FLOW_MAX_AGE_SECONDS
+                                    and observed_direction in (None, target_direction)
+                                    and observed_w <= (
+                                        target_magnitude
+                                        + GROUP_HANDOVER_POWER_TOLERANCE_W
+                                    )
+                                )
+                                # A same-direction reduction is already safe when
+                                # fresh physical flow is within its new target and
+                                # the existing handover tolerance.
+                                # Keep the existing zero handover for direction
+                                # changes, zero targets, stale data, and flow that
+                                # still exceeds the reduced target.
+                                if not flow_within_new_target:
+                                    reductions.add(device_id)
+                            if (
+                                abs(target_value) > abs(old_value) + 0.5
+                                or old_value * target_value < -0.5
+                            ):
+                                increases.add(device_id)
                             if observed_direction is not None and (
                                 observed_direction != target_direction
                                 or observed_w > target_magnitude
