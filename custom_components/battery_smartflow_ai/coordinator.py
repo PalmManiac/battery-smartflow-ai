@@ -3842,6 +3842,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         very_expensive_threshold: float | None,
         automatic_peak_reserve_allowed: bool,
         battery_charge_w: float,
+        group_max_charge_w: float | None = None,
     ) -> DecisionResult:
         """Start, hold or stop a strategic AC charge binding."""
         reason = str(decision.reason or "idle")
@@ -4020,6 +4021,19 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     requested_power_w=float(commit.requested_power_w or 0.0),
                     max_charge_w=float(max_charge_w),
                 )
+                # Existing learned commits may have been stored with the
+                # selected device's limit before group-aware planning was
+                # applied. Once active, let the verified group limit replace
+                # that stale single-device request so the stored price window
+                # can use the group's available charge power.
+                if group_max_charge_w is not None:
+                    commit.requested_power_w = min(
+                        float(max_charge_w),
+                        max(
+                            float(commit.requested_power_w or 0.0),
+                            max(0.0, float(group_max_charge_w)),
+                        ),
+                    )
                 commit.updated_at = now_utc
                 self._store_charge_commit(commit)
 
@@ -9490,6 +9504,30 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     native_pv_configured and native_pv_sensor_valid
                 ),
             )
+            group_max_input_w = self._native_group_max_input_w(
+                native_runtime,
+                selected_max_input_w=float(max_ac_input),
+                reserve_soc_pct=float(soc_min),
+                maximum_soc_pct=float(soc_max),
+            )
+            aggregate_charge_limit_w = (
+                float(group_max_input_w)
+                if group_max_input_w is not None
+                else float(max_charge)
+            )
+            aggregate_ac_input_limit_w = (
+                float(group_max_input_w)
+                if group_max_input_w is not None
+                else float(max_ac_input)
+            )
+            aggregate_total_charge_limit_w = (
+                max(
+                    float(max_battery_charge_limit),
+                    aggregate_charge_limit_w,
+                )
+                if group_max_input_w is not None
+                else float(max_battery_charge_limit)
+            )
             max_discharge = min(float(max_discharge), profile_max_out)
 
             soc_limits_valid = bool(
@@ -10003,9 +10041,17 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 current_soc=group_energy.soc_pct if group_energy else float(soc),
                 soc_min=float(soc_min),
                 soc_max=float(soc_max),
-                profile_charge_limit_w=float(max_charge),
-                current_effective_charge_cap_w=float(max_charge),
-                learned_typical_charge_power_w=learned_charge_power,
+                profile_charge_limit_w=float(aggregate_charge_limit_w),
+                current_effective_charge_cap_w=float(aggregate_charge_limit_w),
+                # The existing learned samples describe the selected system,
+                # not the aggregate charge rate of a controlled group. Use
+                # the verified sum of member input limits for group planning;
+                # single-device plans retain the learned estimate.
+                learned_typical_charge_power_w=(
+                    float(group_max_input_w)
+                    if group_max_input_w is not None
+                    else learned_charge_power
+                ),
                 force_active=False,
                 peak_factor=peak_factor,
                 available_energy_kwh_override=(
@@ -10422,7 +10468,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 soc_max=float(soc_max),
                 emergency_soc=float(emergency_soc),
                 emergency_charge_w=float(emergency_w),
-                max_charge_w=float(max_charge),
+                max_charge_w=float(aggregate_charge_limit_w),
                 max_discharge_w=float(strategy_max_discharge_w),
                 grid_import_w=float(grid_import),
                 grid_export_w=float(grid_export),
@@ -10736,7 +10782,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 decision,
                 maintenance_decision,
                 configured_soc_max=float(soc_max),
-                max_charge_w=float(max_charge),
+                max_charge_w=float(aggregate_charge_limit_w),
                 grid_export_w=(
                     maintenance_pv_share_w
                     if (
@@ -11191,7 +11237,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     learned_charge_plan=learned_charge_plan,
                     soc=float(soc),
                     soc_max=float(soc_max),
-                    max_charge_w=float(max_charge),
+                    max_charge_w=float(aggregate_charge_limit_w),
+                    group_max_charge_w=(
+                        float(group_max_input_w)
+                        if group_max_input_w is not None
+                        else None
+                    ),
                     ai_mode=str(ai_mode),
                     manual_action=str(manual_action),
                     additional_battery_discharge_w=float(
@@ -11831,8 +11882,8 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 pv_w=float(pv_w or 0.0),
                 house_load_w=float(house_load or 0.0),
-                max_grid_input_w=float(max_ac_input),
-                max_total_charge_w=float(max_battery_charge_limit),
+                max_grid_input_w=float(aggregate_ac_input_limit_w),
+                max_total_charge_w=float(aggregate_total_charge_limit_w),
                 native_pv_w=float(native_pv_w),
                 native_pv_valid=bool(
                     native_pv_configured and native_pv_sensor_valid
@@ -11880,12 +11931,13 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else:
                 self._persist["prev_charge_w"] = 0.0
 
-            self._remember_learned_charge_power_sample(
-                now,
-                decision=decision,
-                battery_charge_w=float(battery_charge_w),
-                max_charge_w=float(max_charge),
-            )
+            if group_max_input_w is None:
+                self._remember_learned_charge_power_sample(
+                    now,
+                    decision=decision,
+                    battery_charge_w=float(battery_charge_w),
+                    max_charge_w=float(max_charge),
+                )
             
             strategy_intent = decision_to_strategy_intent(
                 decision,
@@ -11952,12 +12004,6 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 }
             )
 
-            group_max_input_w = self._native_group_max_input_w(
-                native_runtime,
-                selected_max_input_w=float(max_ac_input),
-                reserve_soc_pct=float(soc_min),
-                maximum_soc_pct=float(soc_max),
-            )
             regulation_max_input_w = (
                 group_max_input_w
                 if group_max_input_w is not None
@@ -13274,7 +13320,7 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 soc_max=float(soc_max),
                 emergency_soc=float(emergency_soc),
                 emergency_charge_w=float(emergency_w),
-                max_charge_w=float(max_charge),
+                max_charge_w=float(aggregate_charge_limit_w),
                 max_discharge_w=float(max_discharge),
                 grid_import_w=float(grid_import),
                 grid_export_w=float(grid_export),
@@ -13709,6 +13755,12 @@ class ZendureSmartFlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 "max_charge": max_charge,
                 "max_ac_input": max_ac_input,
+                "group_max_ac_input": (
+                    float(group_max_input_w)
+                    if group_max_input_w is not None
+                    else None
+                ),
+                "aggregate_charge_limit": float(aggregate_charge_limit_w),
                 "configured_ac_charge_limit": configured_max_charge,
                 "max_battery_charge_limit": max_battery_charge_limit,
                 "max_discharge": max_discharge,
