@@ -63,6 +63,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     this._operationPlanHistoryError = false;
     this._operationPlanHistoryRetryAfter = 0;
     this._operationPlanLiveChargeStartedAt = 0;
+    this._operationPlanLiveDischargeStartedAt = 0;
     this._optionsFlowLoading = false;
     this._optionsRequestSerial = 0;
     this._optionsFlowError = "";
@@ -762,9 +763,11 @@ class BatterySmartFlowDashboard extends HTMLElement {
       operation_plan_prices: { de: "Strompreis", en: "Electricity price", fr: "Prix de l’électricité", nl: "Stroomprijs" },
       operation_plan_soc: { de: "Akku-SoC", en: "Battery SoC", fr: "SoC de la batterie", nl: "Accu-SoC" },
       operation_plan_charge: { de: "Laden", en: "Charging", fr: "Charge", nl: "Laden" },
+      operation_plan_today_tomorrow: { de: "Heute und morgen · 48-Stunden-Übersicht", en: "Today and tomorrow · 48-hour overview", fr: "Aujourd’hui et demain · aperçu sur 48 heures", nl: "Vandaag en morgen · overzicht van 48 uur" },
       operation_plan_charge_target: { de: "Laden · Ziel", en: "Charge · target", fr: "Charge · objectif", nl: "Laden · doel" },
       operation_plan_actions: { de: "Zeitfenster", en: "Windows", fr: "Périodes", nl: "Vensters" },
       operation_plan_actual_charge: { de: "Tatsächliche Ladung", en: "Actual charging", fr: "Charge réelle", nl: "Werkelijk laden" },
+      operation_plan_actual_discharge: { de: "Tatsächliche Entladung", en: "Actual discharge", fr: "Décharge réelle", nl: "Werkelijke ontlading" },
       operation_plan_planned_charge: { de: "Geplante Ladung", en: "Planned charging", fr: "Charge planifiée", nl: "Gepland laden" },
       operation_plan_discharge: { de: "Entladen (Prognose)", en: "Discharge (forecast)", fr: "Décharge (prévision)", nl: "Ontladen (prognose)" },
       operation_plan_discharge_target: { de: "Entladen · bis", en: "Discharge · to", fr: "Décharge · jusqu’à", nl: "Ontladen · tot" },
@@ -1454,10 +1457,10 @@ class BatterySmartFlowDashboard extends HTMLElement {
       });
     const powerSensors = source.battery_power
       ? [{ entity_id: source.battery_power, direction: "signed" }]
-      : nativePacks.filter((pack) => pack.charge_entity).map((pack) => ({
-        entity_id: pack.charge_entity,
-        direction: "charge",
-      }));
+      : nativePacks.flatMap((pack) => [
+        ...(pack.charge_entity ? [{ entity_id: pack.charge_entity, direction: "charge" }] : []),
+        ...(pack.discharge_entity ? [{ entity_id: pack.discharge_entity, direction: "discharge" }] : []),
+      ]);
     socSensors = socSensors.filter((item) => item.entity_id && this._hass.states[item.entity_id]);
     const usablePowerSensors = powerSensors.filter((item) => item.entity_id && this._hass.states[item.entity_id]);
     const entityIds = [...new Set([...socSensors, ...usablePowerSensors].map((item) => item.entity_id))];
@@ -1542,8 +1545,14 @@ class BatterySmartFlowDashboard extends HTMLElement {
     return points;
   }
 
-  _operationPlanChargeIntervals(history, dayStart, now) {
+  _operationPlanPowerIntervals(history, dayStart, now, action) {
     if (!history?.powerSensors?.length) return [];
+    const actionPower = (rawValue, direction) => {
+      const value = Number(rawValue);
+      if (!Number.isFinite(value)) return 0;
+      if (direction === "signed") return Math.max(0, action === "charge" ? -value : value);
+      return direction === action ? Math.max(0, value) : 0;
+    };
     const events = [];
     for (const sensor of history.powerSensors) {
       for (const row of history.histories[sensor.entity_id] || []) {
@@ -1555,27 +1564,38 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const intervals = [];
     let start = null;
     for (const event of events) {
-      currentValues.set(event.entity_id, event.direction === "signed" ? -event.value : event.value);
-      const chargePower = [...currentValues.values()].reduce((sum, value) => sum + Math.max(0, value), 0);
-      if (start === null && chargePower >= 35) start = event.time;
-      else if (start !== null && chargePower <= 15) {
+      currentValues.set(event.entity_id, actionPower(event.value, event.direction));
+      const totalPower = [...currentValues.values()].reduce((sum, value) => sum + value, 0);
+      if (start === null && totalPower >= 35) start = event.time;
+      else if (start !== null && totalPower <= 15) {
         intervals.push({ start, end: event.time, active: false });
         start = null;
       }
     }
-    const liveChargePower = history.powerSensors.reduce((sum, sensor) => {
+    const livePower = history.powerSensors.reduce((sum, sensor) => {
       const value = Number(this._hass?.states?.[sensor.entity_id]?.state);
       if (!Number.isFinite(value)) return sum;
-      return sum + Math.max(0, sensor.direction === "signed" ? -value : value);
+      return sum + actionPower(value, sensor.direction);
     }, 0);
-    if (liveChargePower >= 35) {
-      if (!this._operationPlanLiveChargeStartedAt) this._operationPlanLiveChargeStartedAt = now;
-      if (start === null) start = this._operationPlanLiveChargeStartedAt;
-    } else if (liveChargePower < 15) {
-      this._operationPlanLiveChargeStartedAt = 0;
+    const liveStartedAtKey = action === "charge"
+      ? "_operationPlanLiveChargeStartedAt"
+      : "_operationPlanLiveDischargeStartedAt";
+    if (livePower >= 35) {
+      if (!this[liveStartedAtKey]) this[liveStartedAtKey] = now;
+      if (start === null) start = this[liveStartedAtKey];
+    } else if (livePower < 15) {
+      this[liveStartedAtKey] = 0;
     }
-    if (start !== null) intervals.push({ start: Math.max(dayStart, start), end: now, active: liveChargePower >= 15 });
+    if (start !== null) intervals.push({ start: Math.max(dayStart, start), end: now, active: livePower >= 15 });
     return intervals;
+  }
+
+  _operationPlanChargeIntervals(history, dayStart, now) {
+    return this._operationPlanPowerIntervals(history, dayStart, now, "charge");
+  }
+
+  _operationPlanDischargeIntervals(history, dayStart, now) {
+    return this._operationPlanPowerIntervals(history, dayStart, now, "discharge");
   }
 
   _operationPlanView(entities) {
@@ -1586,7 +1606,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
       if (!Number.isFinite(stamp)) return "—";
       return new Date(stamp).toLocaleTimeString(
         this._hass?.locale?.language || undefined,
-        { hour: "2-digit", minute: "2-digit" },
+        { hour: "2-digit", minute: "2-digit", timeZone: this._hass?.config?.time_zone || undefined },
       );
     };
     if (!entity || plan.status === "no_data") {
@@ -1600,6 +1620,7 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const dayStart = Date.parse(plan.day_start || "");
     const dayEnd = Date.parse(plan.day_end || "");
     const now = Date.now();
+    const viewDays = Number(plan.view_days) === 2 ? 2 : 1;
     const validRange = Number.isFinite(dayStart) && Number.isFinite(dayEnd) && dayEnd > dayStart;
     const viewWidth = 1120;
     const left = 70;
@@ -1615,6 +1636,10 @@ class BatterySmartFlowDashboard extends HTMLElement {
       && this._operationPlanHistoryPending === this._operationPlanHistoryKey;
     const socPoints = this._operationPlanSocHistory(history, plan.current_soc_pct, now);
     const chargeIntervals = this._operationPlanChargeIntervals(history, dayStart, now);
+    const dischargeIntervals = this._operationPlanDischargeIntervals(history, dayStart, now);
+    const hasChargeHistorySensor = history?.powerSensors?.some((sensor) =>
+      sensor.direction === "signed" || sensor.direction === "charge"
+    );
     const lastCharge = chargeIntervals.at(-1) || null;
     const nextDischarge = discharging
       .filter((window) => Number.isFinite(Date.parse(window.start || "")) && Number.isFinite(Date.parse(window.end || "")) && Date.parse(window.end) > now)
@@ -1623,9 +1648,23 @@ class BatterySmartFlowDashboard extends HTMLElement {
     const percent = (value) => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value))
       ? `${Number(value).toLocaleString(locale, { maximumFractionDigits: 1 })} %`
       : "—";
+    const unit = String(plan.price_unit || "");
+    const timeZone = this._hass?.config?.time_zone || undefined;
+    const dateFormatter = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", timeZone });
+    const tomorrowBoundary = Date.parse(plan.next_day_start || "");
     const dateLabel = validRange
-      ? `${this._t("operation_plan_today")} · ${new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" }).format(new Date(dayStart))}`
+      ? viewDays === 2 && Number.isFinite(tomorrowBoundary)
+        ? `${this._t("operation_plan_today_tomorrow")} · ${dateFormatter.format(new Date(dayStart))} – ${dateFormatter.format(new Date(tomorrowBoundary))}`
+        : `${this._t("operation_plan_today")} · ${dateFormatter.format(new Date(dayStart))}`
       : this._t("operation_plan_day");
+    const fullDateTime = (stamp) => new Date(stamp).toLocaleString(locale, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone,
+    });
     const updatedAt = plan.updated_at || entity.last_updated;
     const updatedLabel = updatedAt
       ? `${this._t("operation_plan_live_updated")} ${dateTime(updatedAt)}`
@@ -1691,6 +1730,40 @@ class BatterySmartFlowDashboard extends HTMLElement {
       forecastEnd = window.endMs;
     }
     const forecastSocPath = forecastPoints.length > 1 ? socPath(forecastPoints) : "";
+    const seriesValueAt = (points, stamp) => {
+      const available = points.filter((point) => Number.isFinite(point.time) && Number.isFinite(point.value));
+      const before = [...available].reverse().find((point) => point.time <= stamp);
+      const after = available.find((point) => point.time >= stamp);
+      if (before && after && after.time > before.time) {
+        const ratio = (stamp - before.time) / (after.time - before.time);
+        return before.value + (after.value - before.value) * ratio;
+      }
+      return before?.value ?? after?.value ?? null;
+    };
+    const socAt = (stamp) => stamp <= now
+      ? seriesValueAt(socPoints, stamp)
+      : seriesValueAt(forecastPoints, stamp) ?? seriesValueAt(socPoints, stamp);
+    const priceAt = (stamp) => prices.find((point) => {
+      const start = Date.parse(point.start || "");
+      const end = Date.parse(point.end || "");
+      return Number.isFinite(start) && Number.isFinite(end) && start <= stamp && stamp < end;
+    }) || null;
+    const chartTooltip = (stamp) => {
+      const point = priceAt(stamp);
+      const priceValue = point && Number.isFinite(Number(point.price))
+        ? `${Number(point.price).toLocaleString(locale, { maximumFractionDigits: 4 })}${unit ? ` ${unit}` : ""}`
+        : "—";
+      return `${fullDateTime(stamp)}\n${this._t("operation_plan_prices")}: ${priceValue}\n${this._t("operation_plan_soc")}: ${percent(socAt(stamp))}`;
+    };
+    const priceTooltipRects = prices.map((point) => {
+      const start = Date.parse(point.start || "");
+      const end = Date.parse(point.end || "");
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return "";
+      const x1 = x(start);
+      const x2 = x(end);
+      const midpoint = start + (end - start) / 2;
+      return `<rect class="operation-chart-tooltip-target" x="${x1.toFixed(2)}" y="${priceTop}" width="${Math.max(1, x2 - x1).toFixed(2)}" height="${priceBottom - priceTop}"><title>${this._escape(chartTooltip(midpoint))}</title></rect>`;
+    }).join("");
     const actionY = 308;
     const actionHeight = 28;
     const windowShading = futureEvents.map((window) => {
@@ -1719,6 +1792,14 @@ class BatterySmartFlowDashboard extends HTMLElement {
       window.active,
       this._t("operation_plan_charge"),
     )).join("");
+    const actualDischargeRects = dischargeIntervals.map((window) => eventRect(
+      window.start,
+      window.end,
+      "actual-discharge",
+      `${this._t("operation_plan_actual_discharge")} · ${dateTime(window.start)}–${dateTime(window.end)}`,
+      window.active,
+      this._t("operation_plan_actual_discharge"),
+    )).join("");
     const plannedChargeRects = charging.filter((window) => Number.isFinite(Date.parse(window.start || "")) && Number.isFinite(Date.parse(window.end || "")) && Date.parse(window.end) > now).map((window) => {
       const start = Math.max(now, Date.parse(window.start || ""));
       const label = `${this._t("operation_plan_charge")} · ${dateTime(window.start)}–${dateTime(window.end)}${window.target_soc_pct != null ? ` · ${this._t("operation_plan_target_soc")} ${percent(window.target_soc_pct)}` : ""}`;
@@ -1730,33 +1811,49 @@ class BatterySmartFlowDashboard extends HTMLElement {
       const target = plan.soc_min_pct == null ? "" : ` ${percent(plan.soc_min_pct)}`;
       return eventRect(new Date(start).toISOString(), window.end, "forecast-discharge", `${this._t("operation_plan_discharge_forecast")} · ${dateTime(window.start)}–${dateTime(window.end)}`, false, `${this._t("operation_plan_discharge_target")}${target}`);
     }).join("");
-    const ticks = validRange ? Array.from({ length: 25 }, (_, step) => {
-      const xValue = left + plotWidth * step / 24;
-      const stamp = dayStart + ((dayEnd - dayStart) * step / 24);
-      const time = step === 24
-        ? "24:00"
-        : new Date(stamp).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
-      const grid = step === 0 || step === 24 ? "" : `<line class="operation-gridline operation-hour-gridline" x1="${xValue.toFixed(2)}" y1="${priceTop}" x2="${xValue.toFixed(2)}" y2="${actionY + actionHeight}"/>`;
-      return `${grid}<text class="operation-axis-label operation-time-label" x="${xValue.toFixed(2)}" y="370" text-anchor="${step === 0 ? "start" : step === 24 ? "end" : "middle"}">${this._escape(time)}</text>`;
-    }).join("") : "";
+    const ticks = validRange ? (() => {
+      const tickInterval = viewDays === 2 ? 2 * 60 * 60 * 1000 : 60 * 60 * 1000;
+      const stamps = [dayStart];
+      for (let stamp = dayStart + tickInterval; stamp < dayEnd; stamp += tickInterval) stamps.push(stamp);
+      if (viewDays === 2 && Number.isFinite(tomorrowBoundary) && tomorrowBoundary > dayStart && tomorrowBoundary < dayEnd) {
+        stamps.push(tomorrowBoundary);
+      }
+      stamps.push(dayEnd);
+      const uniqueStamps = [...new Set(stamps)].sort((a, b) => a - b);
+      return uniqueStamps.map((stamp, index) => {
+        const xValue = x(stamp);
+        const isFirst = index === 0;
+        const isLast = index === uniqueStamps.length - 1;
+        const time = isLast && viewDays === 1
+          ? "24:00"
+          : new Date(stamp).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", timeZone });
+        const grid = isFirst || isLast
+          ? ""
+          : `<line class="operation-gridline operation-hour-gridline" x1="${xValue.toFixed(2)}" y1="${priceTop}" x2="${xValue.toFixed(2)}" y2="${actionY + actionHeight}"/>`;
+        return `${grid}<text class="operation-axis-label operation-time-label" x="${xValue.toFixed(2)}" y="370" text-anchor="${isFirst ? "start" : isLast ? "end" : "middle"}"><title>${this._escape(chartTooltip(stamp))}</title>${this._escape(time)}</text>`;
+      }).join("");
+    })() : "";
+    const dayBoundary = viewDays === 2 && Number.isFinite(tomorrowBoundary) && tomorrowBoundary > dayStart && tomorrowBoundary < dayEnd
+      ? `<line class="operation-day-boundary" x1="${x(tomorrowBoundary).toFixed(2)}" y1="${priceTop}" x2="${x(tomorrowBoundary).toFixed(2)}" y2="${actionY + actionHeight}"><title>${this._escape(dateFormatter.format(new Date(tomorrowBoundary)))}</title></line>`
+      : "";
     const nowLine = validRange && now >= dayStart && now <= dayEnd
       ? `<line class="operation-now-line" x1="${x(now)}" y1="38" x2="${x(now)}" y2="${actionY + actionHeight}"/><rect class="operation-now-tag" x="${Math.max(left, Math.min(right - 58, x(now) - 29)).toFixed(2)}" y="18" width="58" height="20" rx="6"/><text class="operation-now-label" x="${x(now).toFixed(2)}" y="32" text-anchor="middle">${this._escape(dateTime(new Date(now).toISOString()))}</text>`
       : "";
     const gridLabels = [0, 20, 40, 60, 80, 100].map((value) => {
       const yValue = socY(value);
       const priceValue = minPrice + ((maxPrice - minPrice) * value / 100);
-      return `<line class="operation-gridline" x1="${left}" y1="${yValue.toFixed(2)}" x2="${right}" y2="${yValue.toFixed(2)}"/><text class="operation-axis-label" x="${left - 8}" y="${(yValue + 4).toFixed(2)}" text-anchor="end">${value} %</text><text class="operation-axis-label price-label" x="${right + 8}" y="${(yValue + 4).toFixed(2)}" text-anchor="start">${priceValue.toLocaleString(locale, { maximumFractionDigits: 2 })}</text>`;
+      const formattedPrice = priceValue.toLocaleString(locale, { maximumFractionDigits: 2 });
+      return `<line class="operation-gridline" x1="${left}" y1="${yValue.toFixed(2)}" x2="${right}" y2="${yValue.toFixed(2)}"/><text class="operation-axis-label" x="${left - 8}" y="${(yValue + 4).toFixed(2)}" text-anchor="end">${value} %<title>${this._escape(`${this._t("operation_plan_soc")}: ${value} %`)}</title></text><text class="operation-axis-label price-label" x="${right + 8}" y="${(yValue + 4).toFixed(2)}" text-anchor="start">${formattedPrice}<title>${this._escape(`${this._t("operation_plan_prices")}: ${formattedPrice}${unit ? ` ${unit}` : ""}`)}</title></text>`;
     }).join("");
     const lastSocAfterCharge = lastCharge
       ? [...socPoints].filter((point) => point.time <= lastCharge.end).at(-1)?.value
       : null;
     const lastChargeDetails = lastCharge
       ? `<div class="operation-event-values"><p><small>${this._escape(this._t(lastCharge.active ? "operation_plan_active_since" : "operation_plan_started"))}</small><strong>${this._escape(dateTime(new Date(lastCharge.start).toISOString()))}</strong></p>${lastCharge.active ? "" : `<p><small>${this._escape(this._t("operation_plan_ended"))}</small><strong>${this._escape(dateTime(new Date(lastCharge.end).toISOString()))}</strong></p>`}<p><small>${this._escape(this._t(lastCharge.active ? "operation_plan_soc_now" : "operation_plan_soc_after_charge"))}</small><strong>${this._escape(percent(lastCharge.active ? currentSoc : lastSocAfterCharge))}</strong></p></div>`
-      : `<p class="operation-event-empty">${this._escape(this._t(historyLoading ? "operation_plan_history_loading" : history?.powerSensors?.length ? "operation_plan_no_charge_detected" : "operation_plan_charge_history_unavailable"))}</p>`;
+      : `<p class="operation-event-empty">${this._escape(this._t(historyLoading ? "operation_plan_history_loading" : hasChargeHistorySensor ? "operation_plan_no_charge_detected" : "operation_plan_charge_history_unavailable"))}</p>`;
     const dischargeDetails = nextDischarge
       ? `<div class="operation-event-values"><p><small>${this._escape(this._t("operation_plan_started"))}</small><strong>${this._escape(dateTime(nextDischarge.start))}</strong></p><p><small>${this._escape(this._t("operation_plan_ended"))}</small><strong>${this._escape(dateTime(nextDischarge.end))}</strong></p><p><small>${this._escape(this._t("operation_plan_target_soc_min"))}</small><strong>${this._escape(percent(plan.soc_min_pct))}</strong></p></div>`
       : `<p class="operation-event-empty">${this._escape(this._t("operation_plan_no_discharge"))}</p>`;
-    const unit = String(plan.price_unit || "");
     const historyStatus = socPoints.length > 1
       ? ""
       : `<p class="operation-plan-history-note">${this._escape(this._t(historyLoading ? "operation_plan_history_loading" : "operation_plan_history_unavailable"))}</p>`;
@@ -1766,12 +1863,12 @@ class BatterySmartFlowDashboard extends HTMLElement {
       <div class="operation-plan-chart-wrap">
         <div class="operation-plan-chart-heading"><div><strong>${this._escape(dateLabel)}</strong><small>${this._escape(this._t("operation_plan_intro"))}</small></div><div class="operation-plan-legend"><span><i class="price"></i>${this._escape(this._t("operation_plan_prices"))}${unit ? ` · ${this._escape(unit)}` : ""}</span><span><i class="soc"></i>${this._escape(this._t("operation_plan_soc"))}</span><span><i class="soc-forecast"></i>${this._escape(this._t("operation_plan_forecast_badge"))}</span></div></div>
         <svg class="operation-plan-chart" viewBox="0 0 ${viewWidth} 390" role="img" aria-label="${this._escape(`${this._t("operation_plan_title")} · ${dateLabel}`)}">
-          ${windowShading}${gridLabels}<line class="operation-axis" x1="${left}" y1="${priceTop}" x2="${left}" y2="${priceBottom}"/><line class="operation-axis" x1="${right}" y1="${priceTop}" x2="${right}" y2="${priceBottom}"/>
+          ${windowShading}${gridLabels}${dayBoundary}<line class="operation-axis" x1="${left}" y1="${priceTop}" x2="${left}" y2="${priceBottom}"/><line class="operation-axis" x1="${right}" y1="${priceTop}" x2="${right}" y2="${priceBottom}"/>
           <text class="operation-axis-title" x="14" y="${(priceTop + priceBottom) / 2}" transform="rotate(-90 14 ${(priceTop + priceBottom) / 2})">${this._escape(this._t("operation_plan_soc"))}</text><text class="operation-axis-title" x="1108" y="${(priceTop + priceBottom) / 2}" transform="rotate(-90 1108 ${(priceTop + priceBottom) / 2})">${this._escape(`${this._t("operation_plan_prices")}${unit ? ` · ${unit}` : ""}`)}</text>
-          <path class="operation-price-line" d="${pricePathParts.join(" ")}"/><path class="operation-soc-line actual" d="${actualSoc}"/><path class="operation-soc-line forecast" d="${forecastSocPath}"/>${Number.isFinite(currentSoc) ? `<circle class="operation-soc-marker" cx="${x(now).toFixed(2)}" cy="${socY(currentSoc).toFixed(2)}" r="5"/>` : ""}
-          <rect class="operation-band-track" x="${left}" y="${actionY}" width="${plotWidth}" height="${actionHeight}" rx="5"/><text class="operation-band-label" x="8" y="${actionY + 19}">${this._escape(this._t("operation_plan_actions"))}</text>${actualChargeRects}${plannedChargeRects}${dischargeRects}${nowLine}${ticks}
+          <path class="operation-price-line" d="${pricePathParts.join(" ")}"/><path class="operation-soc-line actual" d="${actualSoc}"/><path class="operation-soc-line forecast" d="${forecastSocPath}"/>${Number.isFinite(currentSoc) ? `<circle class="operation-soc-marker" cx="${x(now).toFixed(2)}" cy="${socY(currentSoc).toFixed(2)}" r="5"/>` : ""}${priceTooltipRects}
+          <rect class="operation-band-track" x="${left}" y="${actionY}" width="${plotWidth}" height="${actionHeight}" rx="5"/><text class="operation-band-label" x="8" y="${actionY + 19}">${this._escape(this._t("operation_plan_actions"))}</text>${actualChargeRects}${actualDischargeRects}${plannedChargeRects}${dischargeRects}${nowLine}${ticks}
         </svg>
-        <div class="operation-plan-legend operation-plan-event-legend"><span><i class="actual-charge"></i>${this._escape(this._t("operation_plan_actual_charge"))}</span><span><i class="planned-charge"></i>${this._escape(this._t("operation_plan_planned_charge"))}</span><span><i class="discharge"></i>${this._escape(this._t("operation_plan_discharge_forecast"))}</span></div>
+        <div class="operation-plan-legend operation-plan-event-legend"><span><i class="actual-charge"></i>${this._escape(this._t("operation_plan_actual_charge"))}</span><span><i class="actual-discharge"></i>${this._escape(this._t("operation_plan_actual_discharge"))}</span><span><i class="planned-charge"></i>${this._escape(this._t("operation_plan_planned_charge"))}</span><span><i class="discharge"></i>${this._escape(this._t("operation_plan_discharge_forecast"))}</span></div>
       </div>
       ${prices.length ? "" : `<p class="operation-plan-history-note">${this._escape(this._t("operation_plan_no_prices"))}</p>`}
       ${historyStatus}
@@ -4487,12 +4584,15 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .operation-plan-legend i.soc{background:#19d8c3}
         .operation-plan-legend i.soc-forecast{height:0;border-top:3px dashed #19d8c3}
         .operation-plan-legend i.actual-charge{height:11px;border:1px solid #55d5f4;background:#0a98d7}
+        .operation-plan-legend i.actual-discharge{height:11px;border:1px solid #72dd83;background:#53cb71}
         .operation-plan-legend i.planned-charge{height:11px;border:1px dashed #55d5f4;background:#0a98d733}
         .operation-plan-legend i.discharge{height:11px;border:1px dashed #72dd83;background:#53cb7133}
         .operation-plan-chart{display:block;width:100%;min-width:960px;height:auto;padding:8px 12px;box-sizing:border-box;overflow:visible}
         .operation-axis{stroke:#77828a;stroke-width:1}
         .operation-gridline{stroke:#3b4248;stroke-width:1;stroke-dasharray:3 5}
         .operation-hour-gridline{opacity:.42}
+        .operation-day-boundary{stroke:#77828a;stroke-width:1.5;stroke-dasharray:3 4;pointer-events:stroke}
+        .operation-chart-tooltip-target{fill:#fff;fill-opacity:.001;pointer-events:all;cursor:crosshair}
         .operation-axis-label{fill:#b9c1c6;font-size:12px;font-variant-numeric:tabular-nums}
         .operation-time-label{font-size:10px}
         .operation-axis-label.price-label{font-size:11px}
@@ -4506,13 +4606,14 @@ class BatterySmartFlowDashboard extends HTMLElement {
         .operation-band-label{fill:#d8dfe2;font-size:12px}
         .operation-band-track{fill:#30363b;stroke:#41494f;stroke-width:1}
         .operation-event.actual-charge{fill:#0a98d7;stroke:#55d5f4;stroke-width:1}
+        .operation-event.actual-discharge{fill:#53cb71;stroke:#72dd83;stroke-width:1}
         .operation-event.planned-charge{fill:#0a98d733;stroke:#55d5f4;stroke-width:1.5;stroke-dasharray:5 4}
         .operation-event.committed-charge{fill:#0a98d755;stroke:#75e4ff;stroke-width:1.5}
         .operation-event.forecast-discharge{fill:#53cb7133;stroke:#72dd83;stroke-width:1.5;stroke-dasharray:6 4}
         .operation-event-label{fill:#eef3f5;font-size:10px;font-weight:650;pointer-events:none}
-        .operation-now-line{stroke:#19d8c3;stroke-width:1.7;stroke-dasharray:4 4}
-        .operation-now-tag{fill:#17373a;stroke:#19d8c3;stroke-width:1}
-        .operation-now-label{fill:#7bf4e8;font-size:10px;font-weight:600}
+        .operation-now-line{stroke:#19d8c3;stroke-width:1.7;stroke-dasharray:4 4;pointer-events:none}
+        .operation-now-tag{fill:#17373a;stroke:#19d8c3;stroke-width:1;pointer-events:none}
+        .operation-now-label{fill:#7bf4e8;font-size:10px;font-weight:600;pointer-events:none}
         .operation-plan-event-legend{justify-content:flex-start;padding:0 18px 14px}
         .operation-plan-history-note,.operation-plan-empty,.operation-plan-disclaimer{margin:10px 2px 0;color:var(--muted);font-size:12px;line-height:1.45}
         .operation-plan-disclaimer{padding-top:10px;border-top:1px solid var(--line)}
