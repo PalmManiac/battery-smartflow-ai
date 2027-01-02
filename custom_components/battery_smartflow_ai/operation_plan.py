@@ -1,4 +1,4 @@
-"""Build a user-facing, explicitly provisional 24-hour operation plan."""
+"""Build a user-facing, explicitly provisional 24- or 48-hour operation plan."""
 
 from __future__ import annotations
 
@@ -64,10 +64,27 @@ def build_operation_plan(
 
     now_local = dt_util.as_local(now)
     day_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-    day_end = day_start + timedelta(days=1)
+    today_end = day_start + timedelta(days=1)
+    tomorrow_end = today_end + timedelta(days=1)
+    price_point_list = tuple(price_points)
+    tomorrow_available = any(
+        _number(getattr(point, "price", None)) is not None
+        and isinstance(getattr(point, "start", None), datetime)
+        and isinstance(getattr(point, "end", None), datetime)
+        and _overlaps_day(
+            getattr(point, "start", None),
+            getattr(point, "end", None),
+            today_end,
+            tomorrow_end,
+        )
+        is not None
+        for point in price_point_list
+    )
+    view_days = 2 if tomorrow_available else 1
+    day_end = tomorrow_end if tomorrow_available else today_end
 
     prices: list[dict[str, Any]] = []
-    for point in price_points:
+    for point in price_point_list:
         price = _number(getattr(point, "price", None))
         start = getattr(point, "start", None)
         end = getattr(point, "end", None)
@@ -224,6 +241,8 @@ def build_operation_plan(
         "updated_at": _local_iso(now_local),
         "day_start": _local_iso(day_start),
         "day_end": _local_iso(day_end),
+        "next_day_start": _local_iso(today_end),
+        "view_days": view_days,
         "price_unit": str(price_unit or ""),
         "current_soc_pct": _number(current_soc_pct),
         "soc_min_pct": _number(soc_min_pct),
